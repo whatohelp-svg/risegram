@@ -113,3 +113,31 @@ nav svg {width:17px;height:17px;flex:none;fill:none;stroke:currentColor;stroke-w
 nav section {display:grid}
 nav h2 {margin:17px 10px 5px;color:#b8b8b8;font-size:11px;letter-spacing:.12em;text-transform:uppercase}
 @media(max-width:780px){nav section{display:flex;gap:4px}nav h2{display:none}}
+
+#auth {width:min(100%,470px)}
+.otp {min-width:0;padding:0;border:0;margin:20px 0 0}
+.otp legend {font-size:14px;font-weight:650}
+.otp-stage {position:relative;display:grid;align-items:center;min-height:88px}
+.otp-fields {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(4px,1.5vw,9px)}
+.otp-fields input,.otp-orbit i,.otp-check {
+  background:linear-gradient(145deg,#ffffff24,#131313aa);
+  border:1px solid #ffffff57;border-radius:12px;
+  box-shadow:inset 0 1px 1px #ffffff69,0 5px 14px #0003;
+}
+.otp-fields input {min-width:0;text-align:center;padding:14px 0;letter-spacing:.035em;font:600 clamp(13px,3.5vw,18px)/1.4 monospace}
+.otp-fields input:focus {border-color:#fff;outline:2px solid #ffffff59;outline-offset:2px}
+.otp-orbit,.otp-check {position:absolute;place-self:center;display:none}
+.otp-orbit {width:58px;height:58px}
+.otp-orbit i {width:23px;height:23px;position:absolute;border-radius:7px}
+.otp-orbit i:nth-child(1){left:0;top:0}.otp-orbit i:nth-child(2){right:0;top:0}
+.otp-orbit i:nth-child(3){right:0;bottom:0}.otp-orbit i:nth-child(4){left:0;bottom:0}
+.otp-check {width:46px;height:46px;place-items:center;font-size:27px;color:#fff}
+#auth[data-stage] .otp-fields {visibility:hidden}
+#auth[data-stage="checking"] .otp-orbit {display:block}
+#auth[data-stage="verified"] .otp-check {display:grid}
+@media(prefers-reduced-motion:no-preference){
+  #auth[data-stage="checking"] .otp-orbit {animation:otp-turn 1.15s cubic-bezier(.4,0,.35,1) infinite}
+  #auth[data-stage="verified"] .otp-check {animation:otp-seal .34s ease-out both}
+}
+@keyframes otp-turn {0%{transform:rotate(-45deg) scale(.78)}50%{transform:rotate(135deg) scale(1)}100%{transform:rotate(315deg) scale(.78)}}
+@keyframes otp-seal {from{transform:scale(.55);opacity:0}70%{transform:scale(1.08)}to{transform:scale(1);opacity:1}}

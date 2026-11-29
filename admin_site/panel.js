@@ -143,7 +143,66 @@ async function openPanel(mode,value,title) {
     if(!el('app').hidden)try{const current=await post('console',{mode:'current'});state=current;renderScreen();}catch{}
   }finally{busy=false;}
 }
-el('auth').onsubmit=async e=>{e.preventDefault();try{await post('login',{code:e.target.code.value});e.target.reset();await openPanel('overview','','Обзор');}catch(err){el('loginError').textContent=err.message;}};
+const auth = el('auth');
+const digits = [...auth.querySelectorAll('.otp-fields input')];
+function distribute(index, text) {
+  const code = text.replace(/\s/g,'');
+  if (!code || !/^[a-f0-9]+$/i.test(code)) return false;
+  if (code.length === 20) index = 0;
+  if (code.length > (digits.length-index)*5) return false;
+  let last = index;
+  for (let offset=0; offset<code.length; offset+=5) {
+    last=index+offset/5;
+    digits[last].value=code.slice(offset,offset+5);
+  }
+  digits[Math.min(last+(digits[last].value.length===5 ? 1 : 0),3)].focus();
+  return true;
+}
+digits.forEach((input,index)=>{
+  input.addEventListener('input',()=>{
+    el('loginError').textContent='';
+    if(input.value.length>=5 && !distribute(index,input.value)) input.value=input.value.slice(0,5);
+  });
+  input.addEventListener('paste',event=>{
+    const text=event.clipboardData.getData('text');
+    if(text.trim().length>5 && distribute(index,text)) event.preventDefault();
+  });
+  input.addEventListener('keydown',event=>{
+    if(event.key==='Backspace' && !input.value && index>0) {
+      event.preventDefault(); digits[index-1].focus(); digits[index-1].select();
+    }
+  });
+});
+auth.onsubmit=async event=>{
+  event.preventDefault();
+  if(auth.dataset.stage)return;
+  const code=digits.map(i=>i.value).join('');
+  const motion=!matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const pause=ms=>new Promise(resolve=>setTimeout(resolve,motion?ms:0));
+  el('loginError').textContent='';
+  auth.dataset.stage='checking';
+  digits.forEach(input=>input.disabled=true);
+  el('authSubmit').disabled=true;
+  el('authSubmit').textContent='Проверяем код…';
+  try {
+    await Promise.all([post('login',{code}),pause(650)]);
+    auth.dataset.stage='verified';
+    el('authTitle').textContent='Вход подтверждён';
+    el('authSubmit').textContent='Открываем панель…';
+    auth.reset();
+    await pause(600);
+    await openPanel('overview','','Обзор');
+  } catch(err) {
+    el('loginError').textContent=err.message;
+  } finally {
+    delete auth.dataset.stage;
+    digits.forEach(input=>input.disabled=false);
+    el('authTitle').textContent='Вход в панель';
+    el('authSubmit').disabled=false;
+    el('authSubmit').textContent='Подтвердить вход';
+    if(!el('login').hidden){ digits[0].focus(); digits[0].select(); }
+  }
+};
 el('inputForm').onsubmit=e=>{e.preventDefault();openPanel('input',e.target.elements.value.value);};
 el('cmd').onsubmit=e=>{e.preventDefault();openPanel('command',e.target.elements.value.value,'Команды администратора');};
 el('overviewNav').onclick=()=>openPanel('overview','','Обзор');
