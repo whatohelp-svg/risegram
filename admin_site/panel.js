@@ -8,6 +8,7 @@ async function post(url, data) {
   if (!res.ok) {
     if ([401,403].includes(res.status) && url==='console') {el('app').hidden=true;el('login').hidden=false;}
     const msg = {401:'Запросите новый код командой /webadmin.',403:'Доступ запрещён.',409:'Экран изменился. Откройте раздел заново.'};
+    if(res.status===400 && data.mode==='dropPreview') throw new Error(await res.text());
     throw new Error(msg[res.status] || 'Не удалось получить ответ. Перед повтором проверьте состояние операции.');
   }
   return res.json();
@@ -21,9 +22,83 @@ function button(item) {
   if(item.action===selected)b.className='active';
   return b;
 }
+const sectionIcons = {
+  users:'users', stats:'chart-column', grant:'wallet', localgifts:'gift', vermenu:'badge-check',
+  nftmenu:'at-sign', ban:'hammer', risks:'shield-alert', riskclear:'shield-check', mkt:'store',
+  buys:'receipt', recoverlist:'rotate-ccw', delphone:'trash-2', sup:'life-buoy', postmenu:'star',
+  feat:'toggle-left', tasks:'list-checks', testers:'flask-conical', scam:'shield-alert',
+  cast:'megaphone', logs:'scroll-text', legacy:'phone-forwarded', restorephone:'rotate-ccw',
+  autojoin:'user-round-plus', maint:'wrench', admins:'shield', dbmenu:'database'
+};
+function navButton(item) {
+  const b = button(item);
+  const icon = document.createElementNS('http://www.w3.org/2000/svg','svg');
+  const use = document.createElementNS(icon.namespaceURI,'use');
+  use.setAttribute('href','/admin/nav-icons.svg#'+(sectionIcons[item.action.split(':')[1]] || 'layout-grid'));
+  icon.setAttribute('aria-hidden','true');
+  icon.append(use); b.prepend(icon);
+  return b;
+}
+function giftImage(id) {
+  return '/admin/gifts/'+encodeURIComponent(id)+'.webp';
+}
+function renderScreen() {
+  const screen=state.screen, grid=el('giftGrid'), form=el('dropForm');
+  grid.hidden=!screen.gifts;
+  grid.replaceChildren(...(screen.gifts || []).map(gift=>{
+    const card=make('button',''), img=document.createElement('img');
+    img.alt=''; img.loading='lazy'; img.src=giftImage(gift.id);
+    card.append(img,make('span',gift.title));
+    card.onclick=()=>openPanel('action','adm:localgift:pick:'+gift.id,'Новый дроп');
+    return card;
+  }));
+  form.hidden=!screen.editor;
+  if(screen.editor) {
+    if(form.dataset.gift!==screen.editor.id)form.reset();
+    form.dataset.gift=screen.editor.id;
+    el('giftTitle').textContent=screen.editor.title;
+    el('giftImage').src=giftImage(screen.editor.id);
+    el('upgradeField').hidden=!screen.editor.upgrade;
+    form.elements.upgrade.disabled=!screen.editor.upgrade;
+    scheduleField();
+  } else delete form.dataset.gift;
+  el('bodyText').textContent=screen.text;
+  el('bodyText').hidden=!screen.text;
+  el('controls').replaceChildren(...screen.buttons.filter(i=>!screen.gifts || !i.action.startsWith('adm:localgift:pick:')).map(button));
+  el('inputForm').hidden=!state.input || Boolean(screen.editor) || screen.buttons.some(i=>i.action==='adm:localgift:publish');
+}
+function scheduleField(){
+  const form=el('dropForm'), later=form.elements.when.value==='later';
+  el('dateField').hidden=!later;
+  form.elements.start.required=later;
+}
+el('dropForm').onchange=scheduleField;
+el('dropForm').onsubmit=e=>{
+  e.preventDefault();
+  const f=e.target.elements;
+  openPanel('dropPreview',{qty:Number(f.qty.value),price:Number(f.price.value),upgrade:f.upgrade.checked && !f.upgrade.disabled,
+    when:f.when.value,start:f.start.value},'Подтверждение дропа');
+};
 function nav() {
   const query=el('search').value.toLocaleLowerCase('ru');
-  el('nav').replaceChildren(...state.nav.filter(i=>i.label.toLocaleLowerCase('ru').includes(query)).map(button));
+  const groups = new Map();
+  for (const item of state.nav) {
+    if (!item.label.toLocaleLowerCase('ru').includes(query)) continue;
+    const section=item.action.split(':')[1];
+    let group='Система';
+    if (['users','stats','vermenu','nftmenu','testers'].includes(section)) group='Аккаунты';
+    if (['grant','localgifts','mkt','buys','postmenu'].includes(section)) group='Экономика';
+    if (['sup','ban','scam','risks','riskclear','delphone','recoverlist','restorephone'].includes(section)) group='Модерация';
+    if (!groups.has(group)) groups.set(group,[]);
+    groups.get(group).push(navButton(item));
+  }
+  const sections=[];
+  for (const [name,items] of groups) {
+    const section=make('section','');
+    section.append(make('h2',name),...items);
+    sections.push(section);
+  }
+  el('nav').replaceChildren(...sections);
 }
 function summary(data) {
   const s=data.stats;
@@ -52,10 +127,8 @@ async function openPanel(mode,value,title) {
     else if(mode==='action')selected=value;
     el('login').hidden=true;el('app').hidden=false;
     nav();el('overview').hidden=!overview;el('operation').hidden=overview;
-    if(title)el('title').textContent=title;
-    el('bodyText').textContent=state.screen.text;
-    el('controls').replaceChildren(...state.screen.buttons.map(button));
-    el('inputForm').hidden=!state.input;
+    if(title)el('title').textContent=state.screen.gifts && !overview ? 'Подарки' : title;
+    renderScreen();
     el('notice').textContent=state.notice||'';
     el('inputForm').reset();
     if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -67,7 +140,7 @@ async function openPanel(mode,value,title) {
     }
   }catch(e){
     el(el('app').hidden?'loginError':'notice').textContent=e.message;
-    if(!el('app').hidden)try{const current=await post('console',{mode:'current'});state=current;el('controls').replaceChildren(...state.screen.buttons.map(button));el('inputForm').hidden=!state.input;el('bodyText').textContent=state.screen.text;}catch{}
+    if(!el('app').hidden)try{const current=await post('console',{mode:'current'});state=current;renderScreen();}catch{}
   }finally{busy=false;}
 }
 el('auth').onsubmit=async e=>{e.preventDefault();try{await post('login',{code:e.target.code.value});e.target.reset();await openPanel('overview','','Обзор');}catch(err){el('loginError').textContent=err.message;}};

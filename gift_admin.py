@@ -23,6 +23,8 @@ async def screen(event, page=0):
     page=min(max(0,page),pages-1)
     if not rows and count:
         rows, count = await asyncio.to_thread(gifts.catalog,page,PAGE)
+    if hasattr(event, "gift_catalog"):
+        return event.gift_catalog(rows, count, page, pages)
     start=page*PAGE
     text=(f"🎁 <b>Telegram NFT — каталог RiseGram</b>\n"
           f"Коллекций: <b>{count}</b> · страница {page+1}/{pages}\n\n"
@@ -143,6 +145,9 @@ async def on_callback(call,state,parts):
         if not gift:return await call.answer("Подарок не найден",show_alert=True)
         await state.set_state("Adm:input")
         await state.set_data({"act":"localgift_qty","gift_id":slug})
+        if hasattr(call, "gift_editor"):
+            from native_drops import ASSETS
+            return call.gift_editor(gift, bool(ASSETS.get(slug, (None, None))[1]))
         return await show(call,f"🎁 <b>{esc(gift['title'])}</b>\n\n"
              "📦 Введи количество подарков в дропе (от 1 до 2 147 483 647)",
              kb([btn("Отмена","adm:localgifts:0",style="danger")]))

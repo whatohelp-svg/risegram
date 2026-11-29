@@ -83,6 +83,23 @@ class BrowserMessage(Message):
 
 
 class BrowserCallback(CallbackQuery):
+    def gift_catalog(self, rows, count, page, pages):
+        items = [{"id": r["gift_id"], "title": r["title"]} for r in rows]
+        choices = [{"label": i["title"], "action": "adm:localgift:pick:" + i["id"]} for i in items]
+        if page:
+            choices.append({"label": "Назад", "action": f"adm:localgifts:{page-1}"})
+        if page + 1 < pages:
+            choices.append({"label": "Далее", "action": f"adm:localgifts:{page+1}"})
+        choices.extend([{"label": "Обновить каталог", "action": "adm:localgift:refresh"},
+                        {"label": "Мои дропы", "action": "adm:localgift:list"}])
+        output.get()["screen"] = {"text": f"{count} коллекций · Страница {page+1} из {pages}",
+                                  "buttons": choices, "gifts": items}
+
+    def gift_editor(self, gift, upgrade):
+        output.get()["screen"] = {"text": "", "editor": {"id": gift["gift_id"], "title": gift["title"],
+                                                          "upgrade": upgrade},
+                                  "buttons": [{"label": "В каталог", "action": "adm:localgifts:0"}]}
+
     async def answer(self, text=None, **kwargs):
         if text:
             output.get()["notice"] = text
@@ -183,6 +200,40 @@ async def console(request):
         if mode == "overview":
             result.update(await dashboard())
             nav = navigation(owner, result["stats"]["scam_pending"])
+        elif mode == "dropPreview":
+            from datetime import datetime, timezone
+            from gift_admin import ALMATY, confirmation
+            form = data.get("value")
+            editor = session.screen.get("editor")
+            draft = await fsm.get_data()
+            if data.get("revision") != session.revision or not editor or draft.get("act") != "localgift_qty" or draft.get("gift_id") != editor["id"]:
+                raise web.HTTPConflict()
+            if not isinstance(form, dict) or any(type(form.get(k)) is not int or not 1 <= form[k] <= 2**31-1 for k in ("qty", "price")):
+                raise web.HTTPBadRequest(text="Укажите целые цену и количество от 1 до 2 147 483 647.")
+            if type(form.get("upgrade")) is not bool or (form["upgrade"] and not editor["upgrade"]):
+                raise web.HTTPBadRequest(text="Улучшение недоступно.")
+            start = None
+            if form.get("when") == "later":
+                try:
+                    start_time = datetime.strptime(form["start"], "%Y-%m-%dT%H:%M").replace(tzinfo=ALMATY)
+                    if start_time <= datetime.now(timezone.utc):
+                        raise ValueError()
+                    start = start_time.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+                except (KeyError, TypeError, ValueError):
+                    raise web.HTTPBadRequest(text="Укажите будущую дату и время по UTC+5.")
+            elif form.get("when") != "now":
+                raise web.HTTPBadRequest(text="Выберите время начала продаж.")
+            await fsm.update_data(act="localgift_confirm", qty=form["qty"], price=form["price"],
+                                  upgrade=form["upgrade"], starts_at=start)
+            msg = BrowserMessage(message_id=1, chat=Chat(id=actor,type="private"), date=int(time.time()))
+            captured = {}
+            ctx = output.set(captured)
+            try:
+                await confirmation(msg, fsm)
+            finally:
+                output.reset(ctx)
+            session.screen = captured["screen"]
+            session.revision += 1
         elif mode in ("action", "input", "command"):
             if data.get("revision") != session.revision:
                 raise web.HTTPConflict()
@@ -237,7 +288,7 @@ async def console(request):
 def install(app):
     async def asset(request):
         name = request.path.rsplit("/", 1)[-1]
-        return web.FileResponse(ASSETS / (name if name in ("panel.css","panel.js") else "index.html"))
+        return web.FileResponse(ASSETS / (name if name in ("panel.css","panel.js","nav-icons.svg","lucide-LICENSE.txt") else "index.html"))
 
     async def headers(request, response):
         if request.path.startswith("/admin/"):
@@ -245,7 +296,8 @@ def install(app):
                 "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY",
                 "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'"})
     app.on_response_prepare.append(headers)
-    for path in ("/admin/", "/admin/panel.css", "/admin/panel.js"):
+    for path in ("/admin/", "/admin/panel.css", "/admin/panel.js", "/admin/nav-icons.svg", "/admin/lucide-LICENSE.txt"):
         app.router.add_get(path, asset)
+    app.router.add_static("/admin/gifts/", ASSETS / "gifts")
     app.router.add_post("/admin/login", login)
     app.router.add_post("/admin/console", console)

@@ -58,3 +58,27 @@ class AdminWebsite(AioHTTPTestCase):
     async def test_login_requires_private_linked_admin(self):
         self.assertEqual((await self.post("login", {"code":panel.issue_code(987654)})).status,403)
         self.assertEqual((await self.client.post("/admin/login", json={"code":"guess"})).status,403)
+
+    async def test_web_gift_form_publishes_only_after_confirmation(self):
+        import gift_drops
+        with patch.object(config, "DB_PATH", db.DB_PATH):
+            gift_drops.setup()
+            login = await self.post("login", {"code":panel.issue_code(config.OWNER_TELEGRAM_ID)})
+            self.cookie = f"{panel.COOKIE}={login.cookies[panel.COOKIE].value}"
+            async def submit(mode, value, revision):
+                return await self.post("console", {"mode":mode, "value":value, "revision":revision})
+            first = await (await submit("action", "adm:localgifts:0", 0)).json()
+            gift = first["screen"]["gifts"][0]
+            self.assertEqual((await self.client.get("/admin/gifts/"+gift["id"]+".webp")).status, 200)
+            editor = await (await submit("action", "adm:localgift:pick:"+gift["id"], 1)).json()
+            self.assertEqual(editor["screen"]["editor"]["title"], gift["title"])
+            form = dict(price=75, qty=10, upgrade=False, when="later", start="2001-01-01T10:00")
+            self.assertEqual((await submit("dropPreview", form, 2)).status, 400)
+            form["start"] = "2099-06-29T10:00"
+            preview = await (await submit("dropPreview", form, 2)).json()
+            self.assertIn("adm:localgift:publish", {b["action"] for b in preview["screen"]["buttons"]})
+            self.assertEqual(gift_drops.count_admin_drops(), 0)
+            self.assertEqual((await submit("action", "adm:localgift:publish", 3)).status, 200)
+            self.assertEqual((await submit("action", "adm:localgift:publish", 3)).status, 409)
+            row = gift_drops.list_admin_drops()[0]
+            self.assertEqual((row["price_stars"],row["supply"],row["starts_at"]), (75,10,"2099-06-29 05:00:00"))

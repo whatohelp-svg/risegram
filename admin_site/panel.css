@@ -91,3 +91,25 @@ output:not(:empty) { color: #161616; background: #f0f0f0; }
 @keyframes surface-rise { from { opacity: 0; transform: translateY(12px); } }
 @keyframes glass-glint { 0%,20% { background-position: 100% 50%; } 65%,100% { background-position: 0% 50%; } }
 @keyframes chart-rise { from { transform: scaleY(0); } }
+
+.workspace {margin-block:0}
+nav button {display:flex;align-items:center;gap:10px}
+nav svg {width:17px;height:17px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round}
+#operation {filter:none}
+#bodyText {filter:grayscale(1)}
+#giftGrid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(128px,100%),1fr));gap:12px;margin-bottom:20px}
+#giftGrid button {display:grid;align-content:start;justify-items:center;gap:8px;padding:12px 8px 14px;background:linear-gradient(145deg,#ffffff18,#15151570);border:1px solid #ffffff35;border-radius:16px;font-weight:600;line-height:1.25}
+#giftGrid img,.gift-heading img {display:block;width:92px;height:92px;object-fit:contain}
+#giftGrid button:hover {border-color:#ffffffa8;background:#ffffff20}
+#dropForm {display:grid;gap:18px;max-width:580px;margin-bottom:20px}
+.gift-heading {display:flex;align-items:center;gap:16px}
+.drop-fields {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+#dropForm fieldset {margin:0;border:0;padding:0;display:flex;flex-wrap:wrap;gap:10px}
+#dropForm legend {font-weight:650;margin-bottom:8px}
+#dropForm fieldset label {display:flex;align-items:center;gap:6px;border:1px solid #fff4;border-radius:10px;padding:9px 12px}
+#dropForm input:is([type=checkbox],[type=radio]) {display:inline;width:auto;margin:0;accent-color:#ddd}
+#upgradeField {display:flex;align-items:center;gap:8px}
+@media(max-width:600px){#giftGrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+nav section {display:grid}
+nav h2 {margin:17px 10px 5px;color:#b8b8b8;font-size:11px;letter-spacing:.12em;text-transform:uppercase}
+@media(max-width:780px){nav section{display:flex;gap:4px}nav h2{display:none}}
