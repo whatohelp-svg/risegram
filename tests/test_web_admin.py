@@ -34,7 +34,7 @@ class AdminWebsite(AioHTTPTestCase):
         return await self.client.post("/admin/"+path, json=data, headers=h)
 
     async def test_login_navigation_and_session(self):
-        self.assertEqual((await self.client.get("/admin")).status, 200)
+        self.assertEqual((await self.client.get("/admin/")).status, 200)
         self.assertEqual((await self.post("console", {"mode":"overview"})).status, 401)
         code = panel.issue_code(config.OWNER_TELEGRAM_ID)
         response = await self.post("login", {"code":code})

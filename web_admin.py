@@ -30,7 +30,7 @@ sessions = {}
 
 def panel_url():
     domain = os.environ.get("RAILWAY_PUBLIC_DOMAIN") or urlsplit(config.WEBAPP_URL).netloc
-    return f"https://{domain}/admin" if domain else ""
+    return f"https://{domain}/admin/" if domain else ""
 
 
 def expire():
@@ -240,12 +240,12 @@ def install(app):
         return web.FileResponse(ASSETS / (name if name in ("panel.css","panel.js") else "index.html"))
 
     async def headers(request, response):
-        if request.path == "/admin" or request.path.startswith("/admin/"):
+        if request.path.startswith("/admin/"):
             response.headers.update({"Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
                 "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY",
                 "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'"})
     app.on_response_prepare.append(headers)
-    for path in ("/admin", "/admin/", "/admin/panel.css", "/admin/panel.js"):
+    for path in ("/admin/", "/admin/panel.css", "/admin/panel.js"):
         app.router.add_get(path, asset)
     app.router.add_post("/admin/login", login)
     app.router.add_post("/admin/console", console)
