@@ -58,6 +58,13 @@ async function openPanel(mode,value,title) {
     el('inputForm').hidden=!state.input;
     el('notice').textContent=state.notice||'';
     el('inputForm').reset();
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const surface = el(overview ? 'overview' : 'operation');
+      surface.animate([
+        { opacity: 0, transform: 'translateY(9px)' },
+        { opacity: 1, transform: 'translateY(0)' }
+      ], { duration: 320, easing: 'cubic-bezier(.2,.8,.2,1)' });
+    }
   }catch(e){
     el(el('app').hidden?'loginError':'notice').textContent=e.message;
     if(!el('app').hidden)try{const current=await post('console',{mode:'current'});state=current;el('controls').replaceChildren(...state.screen.buttons.map(button));el('inputForm').hidden=!state.input;el('bodyText').textContent=state.screen.text;}catch{}
