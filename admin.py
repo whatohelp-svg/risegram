@@ -163,17 +163,7 @@ async def recovery_target(raw: str) -> str:
 # ════════════════════════════ главный экран ══════════════════════════════
 
 
-async def home_screen(event, user: dict, page: int = 0):
-    await db.ensure_owner()
-    me = await db.get_user(user["tg_id"])
-    maint = await db.get_meta("maintenance") == "1"
-    pending = await db.scalar("SELECT COUNT(*) FROM scam_requests WHERE status='pending'")
-    owner = event.from_user.id == config.OWNER_TELEGRAM_ID
-    page = 1 if page==1 else 0
-    text = (f"💎 <b>{config.BRAND} — GOD MODE</b>\n"
-            f"Страница {page+1}/2 · {'Управление' if page==0 else 'Система'}\n\n"
-            f"ID: <b>{me['rise_id']}</b>\n{await client_wallet_line(me)}\n"
-            f"Техработы: <b>{'ВКЛ' if maint else 'выкл'}</b>")
+def home_actions(owner, page, pending):
     scam_label = f"⚠️ SCAM ({pending})" if pending else "⚠️ SCAM-заявки"
     if page==0:
         rows=[
@@ -197,6 +187,24 @@ async def home_screen(event, user: dict, page: int = 0):
         ]
         if owner:
             rows.append([btn("🛡 Администраторы","adm:admins"),btn("💾 База данных","adm:dbmenu")])
+    return rows
+
+
+async def home_screen(event, user: dict, page: int = 0):
+    await db.ensure_owner()
+    me = await db.get_user(user["tg_id"])
+    maint = await db.get_meta("maintenance") == "1"
+    pending = await db.scalar("SELECT COUNT(*) FROM scam_requests WHERE status='pending'")
+    owner = event.from_user.id == config.OWNER_TELEGRAM_ID
+    page = 1 if page==1 else 0
+    text = (f"💎 <b>{config.BRAND} — GOD MODE</b>\n"
+            f"Страница {page+1}/2 · {'Управление' if page==0 else 'Система'}\n\n"
+            f"ID: <b>{me['rise_id']}</b>\n{await client_wallet_line(me)}\n"
+            f"Техработы: <b>{'ВКЛ' if maint else 'выкл'}</b>")
+    rows = home_actions(owner, page, pending)
+    from web_admin import panel_url
+    if panel_url():
+        rows.append([btn("🌐 Веб-панель", url=panel_url())])
     rows += [[btn("◀ 1/2" if page else "• 1/2","adm:home:0"),btn("2/2 ▶" if not page else "• 2/2","adm:home:1")],
              [btn("🏠 Выйти в меню","menu:main")]]
     await show(event,text,kb(*rows))
@@ -482,6 +490,15 @@ async def owner_database_space(message: Message):
     except Exception:
         log.exception("Read-only PostgreSQL space diagnostics failed")
         await message.answer("❌ Не удалось прочитать размер базы PostgreSQL — проверь её доступность")
+
+
+@admin_router.message(Command("webadmin"))
+async def web_admin_login(message: Message):
+    from web_admin import issue_code, panel_url
+    code = issue_code(message.from_user.id)
+    link = panel_url()
+    await message.answer(f"Код входа в веб-панель на 3 минуты: <code>{code}</code>",
+                         reply_markup=kb([btn("Открыть веб-панель", url=link)]) if link else None)
 
 
 @admin_router.message(Command(config.ADMIN_COMMAND))
