@@ -15,7 +15,7 @@ index ce9c2a5..7d28146 100644
 +  accent-color: var(--color-primary);
 +}
 diff --git a/src/components/modals/gift/GiftComposer.tsx b/src/components/modals/gift/GiftComposer.tsx
-index 9efaae5..789ffd6 100644
+index 9efaae5..e950354 100644
 --- a/src/components/modals/gift/GiftComposer.tsx
 +++ b/src/components/modals/gift/GiftComposer.tsx
 @@ -60,6 +60,7 @@ export type StateProps = {
@@ -63,7 +63,7 @@ index 9efaae5..789ffd6 100644
          : isPremiumGift ? formatCurrency(lang, gift.amount, gift.currency) : undefined;
  
      const giftsPerRound = giftAuction?.gift.giftsPerRound;
-@@ -408,6 +416,19 @@ function GiftComposer({
+@@ -408,10 +416,24 @@ function GiftComposer({
              }, { pluralValue: giftsPerRound, withNodes: true })}
            </div>
          )}
@@ -83,8 +83,13 @@ index 9efaae5..789ffd6 100644
          <Button
            size={auctionTimeLeft ? undefined : 'smaller'}
            onClick={handleMainButtonClick}
+           isLoading={isPaymentFormLoading}
++          disabled={isPaymentFormLoading}
+           inline
+           noForcedUpperCase
+         >
 diff --git a/src/global/actions/api/payments.ts b/src/global/actions/api/payments.ts
-index db003d8..efca4e9 100644
+index db003d8..7d129e5 100644
 --- a/src/global/actions/api/payments.ts
 +++ b/src/global/actions/api/payments.ts
 @@ -12,8 +12,10 @@ import { PaymentStep } from '../../../types';
@@ -102,6 +107,7 @@ index db003d8..efca4e9 100644
    setGlobal(global);
  });
  
+-addActionHandler('sendStarGift', (global, actions, payload): ActionReturnType => {
 +const MAX_GIFT_QUANTITY = 100;
 +const GIFT_SEND_INTERVAL_MS = 100;
 +let isGiftBatchRunning = false;
@@ -149,18 +155,19 @@ index db003d8..efca4e9 100644
 +  }
 +}
 +
- addActionHandler('sendStarGift', (global, actions, payload): ActionReturnType => {
++addActionHandler('sendStarGift', (global, _actions, payload): ActionReturnType => {
    const {
 -    gift, peerId, message, shouldHideName, shouldUpgrade, tabId = getCurrentTabId(),
 +    gift, peerId, message, shouldHideName, shouldUpgrade, quantity = 1, tabId = getCurrentTabId(),
    } = payload;
  
    const inputInvoice: ApiInputInvoiceStarGift = {
-@@ -168,6 +217,15 @@ addActionHandler('sendStarGift', (global, actions, payload): ActionReturnType =>
+@@ -168,6 +217,16 @@ addActionHandler('sendStarGift', (global, actions, payload): ActionReturnType =>
      shouldUpgrade: shouldUpgrade || undefined,
    };
  
-+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > MAX_GIFT_QUANTITY) return;
++  if (isGiftBatchRunning || selectTabState(global, tabId).isPaymentFormLoading
++    || !Number.isInteger(quantity) || quantity < 1 || quantity > MAX_GIFT_QUANTITY) return;
 +  if (quantity > 1) {
 +    if (shouldUpgrade || gift.isSoldOut || gift.isAuction
 +      || (gift.availabilityRemains !== undefined && quantity > gift.availabilityRemains)
@@ -172,6 +179,59 @@ index db003d8..efca4e9 100644
    payInputStarInvoice(global, inputInvoice, gift.stars, tabId);
  });
  
+diff --git a/src/styles/themes.json b/src/styles/themes.json
+index cd802fd..9a6afb4 100644
+--- a/src/styles/themes.json
++++ b/src/styles/themes.json
+@@ -1,25 +1,25 @@
+ {
+-  "--color-primary": ["#3390EC", "#8774E1"],
+-  "--color-primary-opacity": ["#50A2E91E", "#8378DB1E"],
+-  "--color-primary-opacity-hover": ["#50A2E940", "#8378DB40"],
+-  "--color-primary-tint": ["#3390ec1a", "#8774e11a"],
+-  "--color-primary-shade": ["#4a95d6", "#7b71c6"],
+-  "--color-background": ["#FFFFFF", "#212121"],
++  "--color-primary": ["#1161A4", "#72BEFF"],
++  "--color-primary-opacity": ["#1161A41E", "#72BEFF1E"],
++  "--color-primary-opacity-hover": ["#1161A440", "#72BEFF40"],
++  "--color-primary-tint": ["#1161A41A", "#72BEFF1A"],
++  "--color-primary-shade": ["#0F5590", "#52A5EC"],
++  "--color-background": ["#F8FAFE", "#142235"],
+   "--color-background-compact-menu": ["#FFFFFFBB", "#212121DD"],
+   "--color-web-app-browser": ["#FFFFFFBB", "#0303038F"],
+   "--color-background-compact-menu-reactions": ["#FFFFFFEB", "#212121DD"],
+   "--color-background-compact-menu-hover": ["#00000011", "#00000066"],
+-  "--color-background-secondary": ["#F4F4F5", "#0F0F0F"],
++  "--color-background-secondary": ["#EDF3FA", "#0D1725"],
+   "--color-background-secondary-accent": ["#E4E4E5", "#191919"],
+-  "--color-background-sidebar": ["#E4E4E5", "#0F0F0F"],
+-  "--color-background-own": ["#EEFFDE", "#766AC8"],
+-  "--color-background-own-apple": ["#DCF8C5", "#766AC8"],
+-  "--color-background-selected": ["#F4F4F5", "#2C2C2C"],
++  "--color-background-sidebar": ["#E2EBF7", "#0D1725"],
++  "--color-background-own": ["#DAEEFF", "#245B8A"],
++  "--color-background-own-apple": ["#DAEEFF", "#245B8A"],
++  "--color-background-selected": ["#E9F1FA", "#1E3550"],
+   "--color-background-own-selected": ["#d0ffac", "#6549d4"],
+-  "--color-chat-hover": ["#F4F4F5", "#2C2C2C"],
+-  "--color-chat-active": ["#3390EC", "#766AC8"],
++  "--color-chat-hover": ["#E9F1FA", "#1E3550"],
++  "--color-chat-active": ["#1161A4", "#245B8A"],
+   "--color-chat-active-greyed": ["#60a7f0", "#9288d3"],
+-  "--color-item-hover": ["#F4F4F5", "#2C2C2C"],
++  "--color-item-hover": ["#E9F1FA", "#1E3550"],
+   "--color-item-active": ["#EDEDED", "#292929"],
+   "--color-text": ["#000000", "#FFFFFF"],
+   "--color-text-secondary": ["#707579", "#AAAAAA"],
+@@ -29,7 +29,7 @@
+   "--color-borders-input": ["#DADCE0", "#5B5B5A"],
+   "--color-dividers": ["#C8C6CC", "#3B3B3D"],
+   "--color-dividers-android": ["#E7E7E7", "#0F0F0F"],
+-  "--color-links": ["#3390EC", "#8774E1"],
++  "--color-links": ["#1161A4", "#72BEFF"],
+   "--color-gray": ["#C4C9CC", "#717579"],
+   "--color-list-icon": ["#ABAFB1", "#A2A2A2"],
+   "--color-default-shadow": ["#72727240", "#1010109c"],
 diff --git a/src/types/index.ts b/src/types/index.ts
 index 26c6f30..c71695d 100644
 --- a/src/types/index.ts
