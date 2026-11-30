@@ -110,6 +110,7 @@ function login() {
     await openService();
   });
   phone.addEventListener('input', () => {
+    requestedPhone = undefined;
     code.value = '';
     code.disabled = true;
     code.parentElement.hidden = true;

@@ -3,6 +3,9 @@ on:
   push:
     branches: [risegram/platform-portal]
     paths: ['web-client/**', '.github/workflows/web-beta.yml']
+  pull_request:
+    branches: [risegram/platform-portal, feature/market-economy-sync]
+    paths: ['web-client/**', '.github/workflows/web-beta.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,7 +23,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: python3 web-client/configure.py web-upstream
+      - name: Configure RiseGram Web A
+        run: |
+          python3 web-client/configure.py web-upstream
+          git -C web-upstream apply "$GITHUB_WORKSPACE/web-client/regular-gift-quantity.patch"
       - name: Build full Web A client
         working-directory: web-upstream
         env:
@@ -43,6 +49,9 @@ jobs:
           fi
           [[ "$TELEGRAM_API_ID" =~ ^[1-9][0-9]*$ ]]
           [[ "$TELEGRAM_API_HASH" =~ ^[a-fA-F0-9]{32}$ ]]
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0=url.https://github.com/.insteadOf
+          export GIT_CONFIG_VALUE_0=ssh://git@github.com/
           npm ci
           npm run build:production
       - uses: actions/upload-artifact@v4

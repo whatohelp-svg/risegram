@@ -1,0 +1,186 @@
+diff --git a/src/components/modals/gift/GiftComposer.module.scss b/src/components/modals/gift/GiftComposer.module.scss
+index ce9c2a5..7d28146 100644
+--- a/src/components/modals/gift/GiftComposer.module.scss
++++ b/src/components/modals/gift/GiftComposer.module.scss
+@@ -229,3 +229,11 @@
+     }
+   }
+ }
++
++.giftQuantity {
++  display: grid;
++  gap: 0.375rem;
++  width: 100%;
++  text-align: start;
++  accent-color: var(--color-primary);
++}
+diff --git a/src/components/modals/gift/GiftComposer.tsx b/src/components/modals/gift/GiftComposer.tsx
+index 9efaae5..789ffd6 100644
+--- a/src/components/modals/gift/GiftComposer.tsx
++++ b/src/components/modals/gift/GiftComposer.tsx
+@@ -60,6 +60,7 @@ export type StateProps = {
+   giftAuction?: ApiStarGiftAuctionState;
+ };
+ 
++const MAX_GIFT_QUANTITY = 100;
+ const LIMIT_DISPLAY_THRESHOLD = 50;
+ const TEXT_TIMER_THRESHOLD = 48 * HOUR;
+ 
+@@ -89,6 +90,7 @@ function GiftComposer({
+ 
+   const lang = useLang();
+ 
++  const [quantity, setQuantity] = useState(1);
+   const [giftMessage, setGiftMessage] = useState<string>('');
+   const [shouldHideName, setShouldHideName] = useState<boolean>(false);
+   const [shouldPayForUpgrade, setShouldPayForUpgrade] = useState<boolean>(false);
+@@ -104,6 +106,11 @@ function GiftComposer({
+ 
+   const isStarGift = 'id' in gift && gift.type === 'starGift';
+   const isPremiumGift = 'months' in gift;
++  const maxQuantity = isStarGift && !gift.isAuction && !giftAuction && !shouldPayForUpgrade
++    ? Math.max(1, Math.min(MAX_GIFT_QUANTITY, gift.availabilityRemains ?? MAX_GIFT_QUANTITY,
++      gift.perUserRemains ?? MAX_GIFT_QUANTITY))
++    : 1;
++  const giftQuantity = Math.min(quantity, maxQuantity);
+   const hasPremiumByStars = giftByStars && 'amount' in giftByStars;
+   const isPeerUser = peer && isApiPeerUser(peer);
+   const isSelf = peerId === currentUserId;
+@@ -221,6 +228,7 @@ function GiftComposer({
+         peerId,
+         shouldHideName,
+         gift,
++        quantity: giftQuantity,
+         message: giftMessage ? { text: giftMessage } : undefined,
+         shouldUpgrade: shouldPayForUpgrade,
+       });
+@@ -378,7 +386,7 @@ function GiftComposer({
+     const amount = shouldPayByStars && hasPremiumByStars
+       ? formatStarsAsIcon(lang, giftByStars.amount, { asFont: true })
+       : isStarGift
+-        ? formatStarsAsIcon(lang, gift.stars + (shouldPayForUpgrade ? gift.upgradeStars! : 0), { asFont: true })
++        ? formatStarsAsIcon(lang, giftQuantity * (gift.stars + (shouldPayForUpgrade ? gift.upgradeStars! : 0)), { asFont: true })
+         : isPremiumGift ? formatCurrency(lang, gift.amount, gift.currency) : undefined;
+ 
+     const giftsPerRound = giftAuction?.gift.giftsPerRound;
+@@ -408,6 +416,19 @@ function GiftComposer({
+             }, { pluralValue: giftsPerRound, withNodes: true })}
+           </div>
+         )}
++        {maxQuantity > 1 && (
++          <label className={styles.giftQuantity}>
++            {lang.code === 'ru' ? 'Количество подарков' : 'Gift quantity'} · {giftQuantity}
++            <input
++              type="range"
++              min={1}
++              max={maxQuantity}
++              value={giftQuantity}
++              disabled={isPaymentFormLoading}
++              onChange={(event: ChangeEvent<HTMLInputElement>) => setQuantity(Number(event.target.value))}
++            />
++          </label>
++        )}
+         <Button
+           size={auctionTimeLeft ? undefined : 'smaller'}
+           onClick={handleMainButtonClick}
+diff --git a/src/global/actions/api/payments.ts b/src/global/actions/api/payments.ts
+index db003d8..efca4e9 100644
+--- a/src/global/actions/api/payments.ts
++++ b/src/global/actions/api/payments.ts
+@@ -12,8 +12,10 @@ import { PaymentStep } from '../../../types';
+ 
+ import { DEBUG_PAYMENT_SMART_GLOCAL, STARS_CURRENCY_CODE, TON_CURRENCY_CODE } from '../../../config';
+ import { getCurrentTabId } from '../../../util/establishMultitabRole';
++import { getTranslationFn } from '../../../util/localization';
+ import * as langProvider from '../../../util/oldLangProvider';
+ import { getStripeError } from '../../../util/payments/stripe';
++import { pause } from '../../../util/schedulers';
+ import { getServerTime } from '../../../util/serverTime';
+ import { extractCurrentThemeParams } from '../../../util/themeStyle';
+ import { callApi } from '../../../api/gramjs';
+@@ -154,9 +156,56 @@ addActionHandler('openInvoice', async (global, actions, payload): Promise<void>
+   setGlobal(global);
+ });
+ 
++const MAX_GIFT_QUANTITY = 100;
++const GIFT_SEND_INTERVAL_MS = 100;
++let isGiftBatchRunning = false;
++
++async function sendRegularGiftBatch(invoice: ApiInputInvoiceStarGift, price: number, quantity: number, tabId: number) {
++  const global = getGlobal();
++  const actions = getActions();
++  if (isGiftBatchRunning || selectTabState(global, tabId).isPaymentFormLoading) return;
++
++  const balance = global.stars?.balance;
++  if (!balance || balance.amount < price * quantity) {
++    actions.openStarsBalanceModal({ tabId });
++    return;
++  }
++  const inputInvoice = getRequestInputInvoice(global, invoice);
++  if (!inputInvoice) return;
++
++  isGiftBatchRunning = true;
++  setGlobal(updateTabState(global, { isPaymentFormLoading: true }, tabId));
++  const theme = extractCurrentThemeParams();
++  let sent = 0;
++  try {
++    while (sent < quantity) {
++      if (sent) await pause(GIFT_SEND_INTERVAL_MS);
++      const form = await callApi('getPaymentForm', inputInvoice, theme);
++      if (!form || 'error' in form || form.invoice.totalAmount !== price) break;
++      const receipt = await callApi('sendStarPaymentForm', { inputInvoice, formId: form.formId });
++      if (!receipt) break;
++      sent += 1;
++    }
++  } catch {
++    // Reconcile the confirmed count without resending an uncertain payment
++  } finally {
++    isGiftBatchRunning = false;
++    setGlobal(updateTabState(getGlobal(), { isPaymentFormLoading: false }, tabId));
++    actions.closeGiftModal({ tabId });
++    actions.reloadPeerSavedGifts({ peerId: invoice.peerId });
++    actions.loadStarStatus();
++    const isRussian = getTranslationFn().code === 'ru';
++    const summary = isRussian ? `Подтверждено подарков: ${sent} из ${quantity}.` : `Gifts confirmed: ${sent} of ${quantity}.`;
++    const retryHint = sent < quantity
++      ? isRussian ? ' Проверьте чат перед повторной отправкой.' : ' Check the chat before sending again.'
++      : '';
++    actions.showNotification({ message: summary + retryHint, tabId });
++  }
++}
++
+ addActionHandler('sendStarGift', (global, actions, payload): ActionReturnType => {
+   const {
+-    gift, peerId, message, shouldHideName, shouldUpgrade, tabId = getCurrentTabId(),
++    gift, peerId, message, shouldHideName, shouldUpgrade, quantity = 1, tabId = getCurrentTabId(),
+   } = payload;
+ 
+   const inputInvoice: ApiInputInvoiceStarGift = {
+@@ -168,6 +217,15 @@ addActionHandler('sendStarGift', (global, actions, payload): ActionReturnType =>
+     shouldUpgrade: shouldUpgrade || undefined,
+   };
+ 
++  if (!Number.isInteger(quantity) || quantity < 1 || quantity > MAX_GIFT_QUANTITY) return;
++  if (quantity > 1) {
++    if (shouldUpgrade || gift.isSoldOut || gift.isAuction
++      || (gift.availabilityRemains !== undefined && quantity > gift.availabilityRemains)
++      || (gift.perUserRemains !== undefined && quantity > gift.perUserRemains)) return;
++    void sendRegularGiftBatch(inputInvoice, gift.stars, quantity, tabId);
++    return;
++  }
++
+   payInputStarInvoice(global, inputInvoice, gift.stars, tabId);
+ });
+ 
+diff --git a/src/types/index.ts b/src/types/index.ts
+index 26c6f30..c71695d 100644
+--- a/src/types/index.ts
++++ b/src/types/index.ts
+@@ -618,6 +618,7 @@ export type ConfettiStyle = 'poppers' | 'top-down';
+ export type StarGiftInfo = {
+   peerId: string;
+   gift: ApiStarGiftRegular;
++  quantity?: number;
+   shouldHideName?: boolean;
+   message?: ApiFormattedText;
+   shouldUpgrade?: boolean;
