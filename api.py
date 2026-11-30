@@ -1542,6 +1542,21 @@ async def h_retired_web(request: web.Request):
     )
 
 
+PORTAL = Path(__file__).with_name("platform-portal")
+PORTAL_FILES = {
+    "/": "index.html",
+    "/wallet/": "wallet/index.html",
+    "/market/": "market/index.html",
+    "/games/": "games/index.html",
+    "/style.css": "style.css",
+    "/services.js": "services.js",
+}
+
+
+async def h_platform_portal(request: web.Request):
+    return web.FileResponse(PORTAL / PORTAL_FILES[request.path])
+
+
 async def start_api(bot) -> web.AppRunner | None:
     # Public auth endpoints are protected by per-phone cooldown and one-time codes.
     # API_SECRET is intentionally not required by a public APK.
@@ -1571,10 +1586,8 @@ async def start_api(bot) -> web.AppRunner | None:
     app.router.add_get("/terms", terms_policy.page)
     app.router.add_get("/privacy", terms_policy.page)
     app.router.add_get("/purchase-terms", terms_policy.page)
+    app.add_routes([web.get(path, h_platform_portal) for path in PORTAL_FILES])
     app.add_routes([
-        # Public web and Electron clients retired: keep JSON APIs and the
-        # bot miniapp only, as they are still used by the native ecosystem.
-        web.get("/", h_retired_web),
         web.get("/miniapp", h_local_miniapp),
         web.get("/desktop", h_retired_web),
         web.get("/api/profiles/{rise_id}/music", h_profile_music_get),
