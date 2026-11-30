@@ -1078,7 +1078,10 @@ async def h_public_link(request: web.Request):
             or not username.isascii() or not all(ch.isalnum() or ch == "_" for ch in username)):
         return web.Response(text="Not found", status=404)
     safe_name = html.escape(username)
-    deep_link = html.escape(f"tg://resolve?domain={username}", quote=True)
+    start = request.query.get("start", "")
+    if len(start) > 64 or not start.isascii() or any(not (ch.isalnum() or ch in "-_") for ch in start):
+        return web.Response(text="Invalid start parameter", status=400)
+    deep_link = html.escape(f"tg://resolve?domain={username}" + (f"&start={start}" if start else ""), quote=True)
     page = f"""<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>@{safe_name} — RiseGram</title><meta name="theme-color" content="#17232f"><style>body{{margin:0;background:#17232f;color:#fff;font:16px Arial,sans-serif;display:grid;min-height:100vh;place-items:center}}main{{max-width:420px;padding:32px;text-align:center}}a{{display:inline-block;margin-top:18px;padding:13px 22px;border-radius:14px;background:#229ed9;color:white;text-decoration:none;font-weight:700}}</style><main><h1>RiseGram</h1><p>Открыть <b>@{safe_name}</b> в приложении RiseGram</p><a href="{deep_link}">Открыть в RiseGram</a></main></html>"""
     return web.Response(text=page, content_type="text/html", charset="utf-8")
 
@@ -1562,7 +1565,11 @@ PORTAL_FILES = {
 
 
 async def h_platform_portal(request: web.Request):
-    return web.FileResponse(PORTAL / PORTAL_FILES[request.path])
+    return web.FileResponse(PORTAL / PORTAL_FILES[request.path], headers={
+        "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
+        "Referrer-Policy": "no-referrer",
+        "X-Content-Type-Options": "nosniff",
+    })
 
 
 async def start_api(bot) -> web.AppRunner | None:

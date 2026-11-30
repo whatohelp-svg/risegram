@@ -2009,12 +2009,14 @@ async def create_listing(seller_id: int, item_id: int, price: float) -> tuple[bo
     if not float(price).is_integer():
         return False, "Цена в звёздах должна быть целой.", 0
     price = int(price)
-    if not (config.MARKET_MIN_PRICE <= price <= config.MARKET_MAX_PRICE):
-        return False, f"Цена должна быть от {config.MARKET_MIN_PRICE:g} до {config.MARKET_MAX_PRICE:g} RiseStars.", 0
     it = await get_nft(item_id)
     u = await get_user(seller_id)
     if not it or not u or it["tg_id"] != seller_id:
         return False, "Предмет не найден.", 0
+    minimum = 1 if it["item_type"] == "username" else config.MARKET_MIN_PRICE
+    maximum = config.MARKET_MAX_PRICE
+    if not minimum <= price <= maximum:
+        return False, f"Цена должна быть от {minimum:g} до {maximum:g} RiseStars.", 0
     if it["item_type"] == "number":
         if not it["value"].startswith("888"):
             return False, "На маркете продаются только анонимные номера +888.", 0
