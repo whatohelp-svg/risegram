@@ -97,12 +97,15 @@ async def audit(text: str):
 
 def user_line(u: dict) -> str:
     flags = ("🚫" if u.get("banned") else "") + ("☑️" if u.get("verified_risegram") else "") + ("💠" if u.get("verified_major") else "")
-    return f"{esc(db.shown_username(u))} · <code>{u['tg_id']}</code> {flags}".strip()
+    return f"<code>{esc(u.get('phone') or '—')}</code> (@{esc(u.get('username') or '—')}) · ID <code>{u['tg_id']}</code> {flags}".strip()
 
 
 async def parse_target(text: str) -> dict | None:
     text = text.strip()
     if text.startswith("@") or re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{3,31}", text):
+        owners = await db.fetchall("SELECT tg_id FROM users WHERE lower(replace(username,'@',''))=? LIMIT 2", (db.norm_username(text),))
+        if len(owners) > 1:
+            return None
         from support_console import resolve, local_for_native
         try:
             nid = await resolve(text)
@@ -160,17 +163,7 @@ async def recovery_target(raw: str) -> str:
 # ════════════════════════════ главный экран ══════════════════════════════
 
 
-async def home_screen(event, user: dict, page: int = 0):
-    await db.ensure_owner()
-    me = await db.get_user(user["tg_id"])
-    maint = await db.get_meta("maintenance") == "1"
-    pending = await db.scalar("SELECT COUNT(*) FROM scam_requests WHERE status='pending'")
-    owner = event.from_user.id == config.OWNER_TELEGRAM_ID
-    page = 1 if page==1 else 0
-    text = (f"💎 <b>{config.BRAND} — GOD MODE</b>\n"
-            f"Страница {page+1}/2 · {'Управление' if page==0 else 'Система'}\n\n"
-            f"ID: <b>{me['rise_id']}</b>\n{await client_wallet_line(me)}\n"
-            f"Техработы: <b>{'ВКЛ' if maint else 'выкл'}</b>")
+def home_actions(owner, page, pending):
     scam_label = f"⚠️ SCAM ({pending})" if pending else "⚠️ SCAM-заявки"
     if page==0:
         rows=[
@@ -194,6 +187,24 @@ async def home_screen(event, user: dict, page: int = 0):
         ]
         if owner:
             rows.append([btn("🛡 Администраторы","adm:admins"),btn("💾 База данных","adm:dbmenu")])
+    return rows
+
+
+async def home_screen(event, user: dict, page: int = 0):
+    await db.ensure_owner()
+    me = await db.get_user(user["tg_id"])
+    maint = await db.get_meta("maintenance") == "1"
+    pending = await db.scalar("SELECT COUNT(*) FROM scam_requests WHERE status='pending'")
+    owner = event.from_user.id == config.OWNER_TELEGRAM_ID
+    page = 1 if page==1 else 0
+    text = (f"💎 <b>{config.BRAND} — GOD MODE</b>\n"
+            f"Страница {page+1}/2 · {'Управление' if page==0 else 'Система'}\n\n"
+            f"ID: <b>{me['rise_id']}</b>\n{await client_wallet_line(me)}\n"
+            f"Техработы: <b>{'ВКЛ' if maint else 'выкл'}</b>")
+    rows = home_actions(owner, page, pending)
+    from web_admin import panel_url
+    if panel_url():
+        rows.append([btn("🌐 Веб-панель", url=panel_url())])
     rows += [[btn("◀ 1/2" if page else "• 1/2","adm:home:0"),btn("2/2 ▶" if not page else "• 2/2","adm:home:1")],
              [btn("🏠 Выйти в меню","menu:main")]]
     await show(event,text,kb(*rows))
@@ -481,6 +492,15 @@ async def owner_database_space(message: Message):
         await message.answer("❌ Не удалось прочитать размер базы PostgreSQL — проверь её доступность")
 
 
+@admin_router.message(Command("webadmin"))
+async def web_admin_login(message: Message):
+    from web_admin import issue_code, panel_url
+    code = issue_code(message.from_user.id)
+    link = panel_url()
+    await message.answer(f"Код входа в веб-панель на 3 минуты: <code>{code}</code>",
+                         reply_markup=kb([btn("Открыть веб-панель", url=link)]) if link else None)
+
+
 @admin_router.message(Command(config.ADMIN_COMMAND))
 async def cmd_admin(message: Message, state: FSMContext, user: dict):
     await state.clear()
@@ -585,13 +605,14 @@ async def screen_stats(call: CallbackQuery):
 
 
 async def screen_users(call: CallbackQuery, page: int, search: str = ""):
+    await db.reconcile_number_accounts()
     total = await db.count_users(search)
     rows = await db.list_users(PAGE, page * PAGE, search)
     text = f"👥 <b>Игроки</b> ({total})" + (f"\n🔎 Поиск: <code>{esc(search)}</code>" if search else "") + "\n\n"
     buttons = []
     for u in rows:
         text += f"• {user_line(u)}\n"
-        buttons.append([btn(f"{db.shown_username(u)} · {u['tg_id']}", f"adm:u:{u['tg_id']}")])
+        buttons.append([btn(f"{u.get('phone')} (@{u.get('username') or '—'}) · {u['tg_id']}"[:60], f"adm:u:{u['tg_id']}")])
     if not rows:
         text += "Никого не найдено."
     await show(call, text, kb(*buttons, pager("adm:users", page, total), [btn("🔎 Поиск", "adm:usearch")], home_row()))
@@ -626,7 +647,7 @@ async def screen_user(event, uid: int, note: str = ""):
         [btn("⭐ RiseStars ±", f"adm:g:{uid}:stars"), btn("💎 Gram ±", f"adm:g:{uid}:gram")],
         [btn(ban_label, f"adm:uban:{uid}", style="success" if u["banned"] else "danger")],
         [btn(rise_label, f"adm:uverrise:{uid}:{0 if u.get('verified_risegram') else 1}"), btn(major_label, f"adm:uvermajor:{uid}:{0 if u.get('verified_major') else 1}")],
-        [btn("📞 Сменить номер", f"adm:unum:{uid}"), btn("🏷 Выдать юзернейм", f"adm:uun:{uid}")],
+        [btn("📞 Выдать номер", f"adm:unum:{uid}"), btn("🏷 Выдать юзернейм", f"adm:uun:{uid}")],
         [btn("📞 Выдать +888", f"adm:uph:{uid}"), btn("🗂 NFT/номера", f"adm:nfts:{uid}")],
         [btn("🔑 Выдать код входа", f"adm:ucode:{uid}"), btn("✉️ Написать", f"adm:umsg:{uid}")],
         [btn("🗑 Удалить игрока", f"adm:udel:{uid}", style="danger")],
@@ -689,8 +710,11 @@ async def remove_nft(item_id: int, *, force: bool = False) -> str:
     it = await db.get_nft(item_id)
     if not it:
         return "Уже удалено."
-    if it["item_type"] == "number" and not force:
-        return "Анонимные номера нельзя удалять: они связаны с входом и привязкой аккаунта."
+    if it["item_type"] == "number":
+        if await db.fetchone("SELECT tg_id FROM users WHERE phone_digits=?", (it["value"],)):
+            return "Номер используется отдельным аккаунтом: отзыв требует ручной проверки, аккаунт не изменён."
+        if not force:
+            return "Анонимные номера нельзя удалять: они связаны с входом и привязкой аккаунта."
     uid = it["tg_id"]
     await db.delete_nft(item_id)
     u = await db.get_user(uid)
@@ -1257,7 +1281,12 @@ async def on_input(message: Message, state: FSMContext, user: dict):
         return await restoration_preview(message, state, text)
     if act == "usearch":
         await state.clear()
-        if text.startswith("@") or re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{3,31}", text):
+        await db.reconcile_number_accounts()
+        if text.startswith("+"):
+            exact = await db.find_user(text)
+            if exact:
+                return await screen_user(message, int(exact["tg_id"]))
+        if (text.startswith("@") or re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{3,31}", text)) and len(await db.fetchall("SELECT tg_id FROM users WHERE lower(replace(username,'@',''))=? LIMIT 2", (db.norm_username(text),))) < 2:
             exact = await parse_target(text)
             if exact:
                 return await screen_user(message, int(exact["tg_id"]))
@@ -1270,13 +1299,15 @@ async def on_input(message: Message, state: FSMContext, user: dict):
         total = await db.count_users(text)
         rows_db = await db.list_users(PAGE, 0, text)
         out = f"🔎 <b>Поиск «{esc(text)}»</b> ({total})\n\n"
-        rows = [[btn(f"{db.shown_username(u)} · {u['tg_id']}", f"adm:u:{u['tg_id']}")] for u in rows_db]
+        rows = [[btn(f"{u.get('phone')} (@{u.get('username') or '—'}) · {u['tg_id']}"[:60], f"adm:u:{u['tg_id']}")] for u in rows_db]
         out += "\n".join(f"• {user_line(u)}" for u in rows_db) or "Ничего не найдено."
         await message.answer(out, reply_markup=kb(*rows, home_row()))
         return
     if act in ("grant_target", "inv_target", "ban_target", "admin_add"):
         t = await parse_target(text)
         if not t:
+            if len(await db.fetchall("SELECT tg_id FROM users WHERE lower(replace(username,'@',''))=? LIMIT 2", (db.norm_username(text),))) > 1:
+                return await again("Несколько аккаунтов. Введите точный номер с + или внутренний ID.")
             if act == "inv_target" and message.from_user.id == config.OWNER_TELEGRAM_ID:
                 from support_console import resolve, native_label
                 nid = await resolve(text)
@@ -1364,7 +1395,7 @@ async def on_input(message: Message, state: FSMContext, user: dict):
             return await again("❌ Номер занят другим игроком:")
         ok = await db.grant_number_to_user(data["uid"], d, 0, True)
         await audit(f"Номер {data['uid']} → {d}")
-        return await done("✅ Номер изменён." if ok else "❌ Не удалось.", kb([btn("👤 Карточка", f"adm:u:{data['uid']}")], home_row()))
+        return await done("✅ Номер выдан. Отдельный аккаунт доступен в «Мои аккаунты»." if ok else "❌ Не удалось.", kb([btn("👤 Карточка", f"adm:u:{data['uid']}")], home_row()))
     if act == "uun":
         names = parse_usernames(text)
         if not names:
@@ -1417,13 +1448,13 @@ async def on_input(message: Message, state: FSMContext, user: dict):
                 skipped.append(f"{d} — не +888 или длина не 7–15")
             elif await db.number_taken(d):
                 skipped.append(f"{db.fmt_number(d)} — занят")
-            elif await db.add_nft(uid, "number", d, 0):
+            elif await db.grant_number_to_user(uid, d, 0):
                 given.append(d)
             else:
                 skipped.append(f"{db.fmt_number(d)} — не удалось")
         if given:
             await audit(f"Номера {', '.join(given)} → {uid}")
-            await safe_send(bot, uid, "🎁 Вам выдали анонимные номера: " + ", ".join(f"<b>{esc(db.fmt_number(g))}</b>" for g in given) + ".\nВыбрать текущий можно в «Мои NFT и номера».")
+            await safe_send(bot, uid, "🎁 Вам выдали анонимные номера: " + ", ".join(f"<b>{esc(db.fmt_number(g))}</b>" for g in given) + ".\nОтдельные аккаунты доступны в «Мои аккаунты».")
         out = f"✅ Выдано ({len(given)}): " + (", ".join(esc(db.fmt_number(g)) for g in given) or "—")
         if skipped:
             out += "\n⚠️ Пропущено:\n" + "\n".join(esc(x) for x in skipped)
@@ -1888,7 +1919,7 @@ async def adm_cb(call: CallbackQuery, state: FSMContext, user: dict):
                 call, state, "uph",
                 f"📞 Номера +888 для {user_line(u)}:\n\nПришлите один или несколько (до 30) через пробел, запятую или с новой строки, "
                 "например <code>8881234 8880001</code> или <code>+888 0123 4567</code> (один номер в строке, если с пробелами). "
-                "Номера попадут в «Мои NFT и номера»; сделать текущим игрок может сам.",
+                "Номера появятся отдельными аккаунтами в «Мои аккаунты».",
                 back, uid=uid,
             )
         if route == "unum":

@@ -142,6 +142,13 @@ async def execute(sql: str, params: Iterable[Any] = ()) -> int:
 # ─────────────────────────────── схема ──────────────────────────────────────
 
 SCHEMA = [
+    """CREATE TABLE IF NOT EXISTS telegram_subaccounts (
+        tg_id INTEGER PRIMARY KEY, telegram_chat_id INTEGER NOT NULL, linked_at TEXT NOT NULL,
+        FOREIGN KEY(tg_id) REFERENCES users(tg_id) ON DELETE CASCADE)""",
+    """CREATE INDEX IF NOT EXISTS ix_telegram_subaccounts_chat ON telegram_subaccounts(telegram_chat_id)""",
+    """CREATE TABLE IF NOT EXISTS telegram_active_accounts (
+        telegram_chat_id INTEGER PRIMARY KEY, tg_id INTEGER NOT NULL,
+        FOREIGN KEY(tg_id) REFERENCES users(tg_id) ON DELETE CASCADE)""",
     """CREATE TABLE IF NOT EXISTS rg_terms_acceptance (
         tg_id INTEGER NOT NULL, version TEXT NOT NULL, document_hash TEXT NOT NULL,
         accepted_at TEXT NOT NULL, PRIMARY KEY(tg_id,version))""",
@@ -572,7 +579,7 @@ INDEXES = [
 
 async def _migrate_legacy_telegram_keys(db, rows) -> None:
     """Move legacy Telegram-keyed rows to internal RiseGram IDs and preserve delivery links."""
-    cur = await db.execute("SELECT COUNT(*) FROM telegram_links")
+    cur = await db.execute("SELECT (SELECT COUNT(*) FROM telegram_links)+(SELECT COUNT(*) FROM telegram_subaccounts)")
     linked_count = (await cur.fetchone())[0]
     await cur.close()
     if linked_count or not rows:
@@ -704,6 +711,7 @@ async def init_db() -> None:
         await db.execute("UPDATE market_listings SET status='cancelled' WHERE status='active' AND item_id NOT IN (SELECT id FROM user_nft_inventory)")
         await db.commit()
     await ensure_owner()
+    await reconcile_number_accounts()
 
 
 def _new_rise_id(used: set) -> int:
@@ -730,15 +738,111 @@ async def get_user(tg_id: int) -> dict | None:
     return await fetchone("SELECT * FROM users WHERE tg_id=?", (tg_id,))
 
 
-async def get_by_telegram(telegram_chat_id: int) -> dict | None:
+async def get_primary_by_telegram(telegram_chat_id: int) -> dict | None:
     return await fetchone(
         "SELECT u.* FROM telegram_links l JOIN users u ON u.tg_id=l.tg_id WHERE l.telegram_chat_id=?",
         (int(telegram_chat_id),),
     )
 
 
+async def accounts_for_telegram(telegram_chat_id: int) -> list[dict]:
+    return await fetchall("""SELECT u.* FROM users u WHERE u.tg_id IN (
+        SELECT tg_id FROM telegram_links WHERE telegram_chat_id=?
+        UNION SELECT tg_id FROM telegram_subaccounts WHERE telegram_chat_id=?)
+        ORDER BY u.created_at, u.tg_id""", (int(telegram_chat_id), int(telegram_chat_id)))
+
+
+async def get_by_telegram(telegram_chat_id: int) -> dict | None:
+    chat = int(telegram_chat_id)
+    selected = await fetchone("""SELECT u.* FROM telegram_active_accounts a JOIN users u ON u.tg_id=a.tg_id
+        WHERE a.telegram_chat_id=? AND (EXISTS(SELECT 1 FROM telegram_links l WHERE l.tg_id=u.tg_id AND l.telegram_chat_id=a.telegram_chat_id)
+        OR EXISTS(SELECT 1 FROM telegram_subaccounts l WHERE l.tg_id=u.tg_id AND l.telegram_chat_id=a.telegram_chat_id))""", (chat,))
+    primary = await get_primary_by_telegram(chat) if not selected else None
+    if selected or primary:
+        return selected or primary
+    accounts = await accounts_for_telegram(chat)
+    return accounts[0] if accounts else None
+
+
 async def telegram_chat_id(user_id: int) -> int | None:
-    return await scalar("SELECT telegram_chat_id FROM telegram_links WHERE tg_id=?", (int(user_id),), None)
+    return await scalar("""SELECT telegram_chat_id FROM telegram_links WHERE tg_id=?
+        UNION SELECT telegram_chat_id FROM telegram_subaccounts WHERE tg_id=?""", (int(user_id), int(user_id)), None)
+
+
+async def select_telegram_account(chat_id: int, uid: int) -> bool:
+    async with connect() as conn:
+        await conn.execute("BEGIN IMMEDIATE")
+        member = await (await conn.execute("""SELECT 1 FROM telegram_links WHERE telegram_chat_id=? AND tg_id=?
+            UNION SELECT 1 FROM telegram_subaccounts WHERE telegram_chat_id=? AND tg_id=?""",
+            (chat_id, uid, chat_id, uid))).fetchone()
+        if not member:
+            return False
+        await conn.execute("""INSERT INTO telegram_active_accounts(telegram_chat_id,tg_id) VALUES(?,?)
+            ON CONFLICT(telegram_chat_id) DO UPDATE SET tg_id=excluded.tg_id""", (chat_id, uid))
+        await conn.commit()
+        return True
+
+
+async def activate_number_account(chat_id: int, source_id: int, item_id: int, *, select: bool = True, backfill: bool = False) -> dict | None:
+    """Use an owned, unlisted number to create an independent login. Never change the old phone."""
+    async with connect() as conn:
+        await conn.execute("BEGIN IMMEDIATE")
+        owner = await (await conn.execute("""SELECT u.* FROM users u WHERE u.tg_id=? AND (u.banned=0 OR ?=1) AND
+            (EXISTS(SELECT 1 FROM telegram_links l WHERE l.tg_id=u.tg_id AND l.telegram_chat_id=?)
+             OR EXISTS(SELECT 1 FROM telegram_subaccounts l WHERE l.tg_id=u.tg_id AND l.telegram_chat_id=?))""",
+            (source_id, int(backfill), chat_id, chat_id))).fetchone()
+        item = await (await conn.execute("""SELECT * FROM user_nft_inventory WHERE id=? AND tg_id=?
+            AND item_type='number' AND NOT EXISTS(SELECT 1 FROM market_listings m WHERE m.item_id=user_nft_inventory.id AND m.status='active')""",
+            (item_id, source_id))).fetchone()
+        if not owner or not item:
+            return None
+        digits = digits_of(item["value"])
+        if not 7 <= len(digits) <= 15:
+            return None
+        occupied = await (await conn.execute("SELECT tg_id FROM users WHERE phone_digits=?", (digits,))).fetchone()
+        if occupied:
+            return None
+        pending = await (await conn.execute("""SELECT 1 FROM admin_account_deletions
+            WHERE (local_id=? OR phone_digits=?) AND status IN ('preparing','active','executing','completed') LIMIT 1""",
+            (source_id, digits))).fetchone()
+        if pending:
+            return None
+        used = {r[0] for r in await (await conn.execute("SELECT rise_id FROM users")).fetchall()}
+        stamp = now()
+        cur = await conn.execute("""INSERT INTO users(user_id,rise_id,name,username,phone,phone_digits,created_at,last_seen,banned)
+            VALUES(?,?,?,?,?,?,?,?,?)""", (str(uuid.uuid4()), _new_rise_id(used), owner["name"], owner["username"],
+            fmt_number(digits), digits, stamp, stamp, int(owner["banned"])))
+        uid = cur.lastrowid
+        await conn.execute("INSERT INTO telegram_subaccounts(tg_id,telegram_chat_id,linked_at) VALUES(?,?,?)", (uid, chat_id, stamp))
+        await conn.execute("UPDATE user_nft_inventory SET tg_id=? WHERE id=? AND tg_id=?", (uid, item_id, source_id))
+        if select:
+            await conn.execute("""INSERT INTO telegram_active_accounts(telegram_chat_id,tg_id) VALUES(?,?)
+                ON CONFLICT(telegram_chat_id) DO UPDATE SET tg_id=excluded.tg_id""", (chat_id, uid))
+        await conn.commit()
+    return await get_user(uid)
+
+
+async def reconcile_number_accounts(source_id: int | None = None) -> int:
+    """Materialize issued numbers as separate accounts without changing active selection.
+
+    Existing phone accounts and market listings remain untouched. Ownership is
+    verified again inside the write transaction; moderation state is preserved.
+    """
+    rows = await fetchall("""SELECT n.id,n.tg_id, l.telegram_chat_id FROM user_nft_inventory n
+        JOIN (SELECT tg_id,telegram_chat_id FROM telegram_links
+              UNION SELECT tg_id,telegram_chat_id FROM telegram_subaccounts) l ON l.tg_id=n.tg_id
+        WHERE n.item_type='number' AND (? IS NULL OR n.tg_id=?)
+          AND NOT EXISTS(SELECT 1 FROM users u WHERE u.phone_digits=n.value)
+          AND NOT EXISTS(SELECT 1 FROM market_listings m WHERE m.item_id=n.id AND m.status='active')
+        ORDER BY n.id""", (source_id, source_id))
+    created = 0
+    for row in rows:
+        if await activate_number_account(int(row["telegram_chat_id"]), int(row["tg_id"]), int(row["id"]),
+                                         select=False, backfill=True):
+            created += 1
+    if created:
+        log.info("Materialized %s issued number accounts", created)
+    return created
 
 
 async def get_or_create_user(telegram_id: int, name: str, username: str | None) -> dict:
@@ -807,12 +911,15 @@ async def find_user(query: str) -> dict | None:
     if not q:
         return None
     if q.startswith("@") or any(ch.isalpha() for ch in q) or not digits_of(q):
-        return await fetchone(
+        matches = await fetchall(
             "SELECT * FROM users WHERE lower(replace(username,'@',''))=? OR lower(replace(active_username,'@',''))=? "
-            "OR tg_id IN (SELECT tg_id FROM user_nft_inventory WHERE item_type='username' AND is_active=1 AND value=?) LIMIT 1",
+            "OR tg_id IN (SELECT tg_id FROM user_nft_inventory WHERE item_type='username' AND is_active=1 AND value=?) LIMIT 2",
             (norm_username(q), norm_username(q), norm_username(q)),
         )
+        return matches[0] if len(matches) == 1 else None
     d = digits_of(q)
+    if q.startswith("+"):
+        return await fetchone("SELECT * FROM users WHERE phone_digits=?", (d,))
     if len(d) <= 12:
         row = await fetchone("SELECT * FROM users WHERE tg_id=?", (int(d),))
         if row:
@@ -825,6 +932,8 @@ async def find_user(query: str) -> dict | None:
 
 async def count_users(search: str = "") -> int:
     if search:
+        if search.strip().startswith("+"):
+            return await scalar("SELECT COUNT(*) FROM users WHERE phone_digits=?", (digits_of(search),))
         like = f"%{norm_username(search)}%"
         return await scalar(
             "SELECT COUNT(*) FROM users WHERE lower(COALESCE(username,'')) LIKE ? OR lower(COALESCE(name,'')) LIKE ?",
@@ -835,6 +944,8 @@ async def count_users(search: str = "") -> int:
 
 async def list_users(limit: int = 8, offset: int = 0, search: str = "") -> list[dict]:
     if search:
+        if search.strip().startswith("+"):
+            return await fetchall("SELECT * FROM users WHERE phone_digits=? LIMIT ? OFFSET ?", (digits_of(search),limit,offset))
         like = f"%{norm_username(search)}%"
         return await fetchall(
             """SELECT * FROM users WHERE lower(COALESCE(username,'')) LIKE ? OR lower(COALESCE(name,'')) LIKE ?
@@ -863,6 +974,7 @@ async def set_verification(tg_id: int, kind: str, enabled: bool) -> None:
             "UPDATE users SET verified=CASE WHEN verified_risegram=1 OR verified_major=1 THEN 1 ELSE 0 END WHERE tg_id=?",
             (tg_id,),
         )
+        await conn.commit()
 
 
 async def set_verified(tg_id: int, verified: bool) -> None:
@@ -884,7 +996,8 @@ async def delete_user(tg_id: int, *, expected_phone: str) -> None:
             raise ValueError("account changed")
         await db.execute("UPDATE market_listings SET status='cancelled' WHERE seller_id=? AND status='active'", (tg_id,))
         for table, col in [
-            ("admins", "tg_id"), ("telegram_links", "tg_id"), ("verified_peer_links", "account_id"),
+            ("admins", "tg_id"), ("telegram_links", "tg_id"), ("telegram_subaccounts", "tg_id"),
+            ("telegram_active_accounts", "tg_id"), ("verified_peer_links", "account_id"),
             ("user_nft_inventory", "tg_id"),
             ("task_claims", "tg_id"), ("auth_codes", "tg_id"), ("sessions", "tg_id"),
             ("reservations", "tg_id"), ("games", "tg_id"), ("testers", "tg_id"), ("users", "tg_id"),
@@ -1486,18 +1599,15 @@ async def set_nft_username_active(tg_id: int, item_id: int, active: bool) -> tup
 
 
 async def grant_number_to_user(tg_id: int, digits: str, price: int = 0, make_active: bool = True) -> bool:
-    """Записывает номер в инвентарь и (по желанию) делает текущим. Старый номер остаётся у пользователя."""
+    """Grant a number without replacing the existing login (legacy make_active is ignored)."""
     digits = digits_of(digits)
     user = await get_user(tg_id)
     if not user:
         return False
-    old = user.get("phone_digits")
+    # Persist the owned number first, then materialize its separate login.
     if not await add_nft(tg_id, "number", digits, price):
         return False
-    if old and old != digits:
-        await add_nft(tg_id, "number", old, 0)  # вернуть старый можно в «Мои NFT и номера»
-    if make_active:
-        return await set_phone(tg_id, digits)
+    await reconcile_number_accounts(tg_id)
     return True
 
 
@@ -1706,16 +1816,17 @@ async def claim_dox_bonus(tg_id: int, digits: str) -> bool:
                                       (tg_id,))).fetchone()
         if not old:
             return False
+        chat = await (await db.execute("""SELECT telegram_chat_id FROM telegram_links WHERE tg_id=? UNION
+            SELECT telegram_chat_id FROM telegram_subaccounts WHERE tg_id=?""", (tg_id,tg_id))).fetchone()
+        if not chat or await (await db.execute("""SELECT 1 FROM users WHERE dox_claimed=1 AND tg_id IN (
+            SELECT tg_id FROM telegram_links WHERE telegram_chat_id=? UNION SELECT tg_id FROM telegram_subaccounts WHERE telegram_chat_id=?)""", (chat[0],chat[0]))).fetchone():
+            return False
         try:
             await db.execute("INSERT INTO user_nft_inventory(tg_id,item_type,value,created_at) VALUES(?,'number',?,?)",
                              (tg_id,digits,now()))
-            await db.execute("UPDATE users SET dox_claimed=1,phone=?,phone_digits=? WHERE tg_id=?",
-                             (fmt_number(digits),digits,tg_id))
+            await db.execute("UPDATE users SET dox_claimed=1 WHERE tg_id=?", (tg_id,))
         except sqlite3.IntegrityError:
             return False
-        if old["phone_digits"] and old["phone_digits"] != digits:
-            await db.execute("INSERT OR IGNORE INTO user_nft_inventory(tg_id,item_type,value,created_at) VALUES(?,'number',?,?)",
-                             (tg_id,old["phone_digits"],now()))
         await economy.queue(db, key, [(peer,"stars",economy.units("stars",config.DOXNUMBER_BONUS))], "Бонус за номер")
         await db.commit()
     await economy.deliver(key)
@@ -1913,6 +2024,12 @@ async def create_listing(seller_id: int, item_id: int, price: float) -> tuple[bo
         return False, "Этот NFT-юзернейм активен. Сначала отключите его в инвентаре.", 0
     try:
         async with connect() as db:
+            await db.execute("BEGIN IMMEDIATE")
+            # The backfill can move a number while this handler is preparing a listing.
+            current = await (await db.execute("""SELECT n.*,u.phone_digits FROM user_nft_inventory n
+                JOIN users u ON u.tg_id=n.tg_id WHERE n.id=? AND n.tg_id=?""", (item_id,seller_id))).fetchone()
+            if not current or (current["item_type"] == "number" and current["value"] == current["phone_digits"]) or (current["item_type"] == "username" and current["is_active"]):
+                return False, "Предмет уже активирован или недоступен.", 0
             cur = await db.execute(
                 "INSERT INTO market_listings (seller_id,item_id,item_type,value,price,status,created_at) VALUES (?,?,?,?,?,'active',?)",
                 (seller_id, item_id, it["item_type"], it["value"], price, now()),

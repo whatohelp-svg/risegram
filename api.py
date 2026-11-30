@@ -1005,10 +1005,15 @@ async def sync_mtproto_verification(user_id: int, force: bool = False) -> dict:
                     # The MTProto peer can appear after this bot update. Retry shortly.
                     _verification_sync_last[int(user_id)] = time.monotonic() - 270
                     return {"configured": True, "synced": False, "pending_account": True}
-                await db.execute(
-                    "INSERT OR REPLACE INTO verified_peer_links(peer_id,account_id,phone_digits) VALUES(?,?,?)",
-                    (int(resolved["user_id"]), user_id, digits),
-                )
+                # Never rebind an existing peer to another local identity or move flags to a new phone.
+                native_id = int(resolved["user_id"])
+                async with db.connect() as conn:
+                    await conn.execute("BEGIN IMMEDIATE")
+                    links = await (await conn.execute("SELECT * FROM verified_peer_links WHERE peer_id=? OR account_id=?", (native_id, user_id))).fetchall()
+                    if any(int(link["peer_id"]) != native_id or int(link["account_id"]) != user_id or link["phone_digits"] != digits for link in links):
+                        return {"configured": True, "synced": False, "identity_conflict": True}
+                    await conn.execute("INSERT OR IGNORE INTO verified_peer_links(peer_id,account_id,phone_digits) VALUES(?,?,?)", (native_id,user_id,digits))
+                    await conn.commit()
                 payload = {
                     "command_id": f"risegram-verified-{int(user_id)}-{time.time_ns()}",
                     "actor": "risegram-bot",
@@ -1181,7 +1186,7 @@ async def sync_collectible_usernames(user_id: int) -> dict:
         return {"synced": 0, "skipped": 0, "configured": True}
     phone = str(user.get("phone") or "")
     phone_digits = db.digits_of(phone)
-    if not phone_digits.startswith("888") or len(phone_digits) < 7:
+    if not 7 <= len(phone_digits) <= 15:
         return {"synced": 0, "skipped": 0, "configured": True}
 
     inventory = await db.list_nft(int(user_id), "username")
@@ -1234,6 +1239,9 @@ async def sync_collectible_usernames(user_id: int) -> dict:
                     _username_sync_last[int(user_id)] = time.monotonic() - 165
                     return {"synced": 0, "skipped": len(fingerprint), "configured": True}
                 mt_user_id = int(resolved["user_id"])
+                links = await db.fetchall("SELECT * FROM verified_peer_links WHERE peer_id=? OR account_id=?", (mt_user_id,int(user_id)))
+                if any(int(link["peer_id"]) != mt_user_id or int(link["account_id"]) != int(user_id) or link["phone_digits"] != phone_digits for link in links):
+                    return {"synced": 0, "skipped": len(fingerprint), "configured": True, "identity_conflict": True}
 
                 async with session.get(
                     f"{base}/v1/collectible-usernames",
@@ -1564,6 +1572,8 @@ async def start_api(bot) -> web.AppRunner | None:
     app["bot"] = bot
     import web_mtproto_proxy
     web_mtproto_proxy.install(app)
+    import web_admin
+    web_admin.install(app)
     # Route the public Bot API to the native MTProto identity store used by Android.
     # The legacy SQLite bot registry remains for data migration, not public bot tokens.
     app.on_startup.append(native_bot_proxy.install)

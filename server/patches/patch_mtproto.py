@@ -505,3 +505,106 @@ patch_go_file(
 """,
     "ordinary NFT crafting remains available without optional AI cross-craft",
 )
+
+
+# A versioned, idempotent reaction asset replacement: import the new catalog
+# even when the old Noto catalog is present. Do not delete message reactions.
+patch_go_file(
+    "internal/app/files/seed.go",
+    """	// reactions
+	if n, err := s.media.CountAvailableReactions(ctx); err != nil {
+		return stats, err
+	} else if n == 0 {
+""",
+    """	// reactions
+	reactionSeedVersion := "risegram-telegram-assets-v1"
+	reactionSeedReady, err := s.seedStateMatches(ctx, "risegram_reaction_assets", reactionSeedVersion)
+	if err != nil {
+		return stats, err
+	}
+	if n, err := s.media.CountAvailableReactions(ctx); err != nil {
+		return stats, err
+	} else if n == 0 || !reactionSeedReady {
+""",
+    "versioned Telegram reaction asset import",
+)
+patch_go_file(
+    "internal/app/files/seed.go",
+    """	s.logSeedPhase("reactions", phaseStarted, phaseBefore, stats)
+""",
+    """	if stats.Reactions > phaseBefore.Reactions {
+		if err := s.putSeedState(ctx, "risegram_reaction_assets", reactionSeedVersion); err != nil {
+			return stats, err
+		}
+	}
+	s.logSeedPhase("reactions", phaseStarted, phaseBefore, stats)
+""",
+    "record completed reaction asset import",
+)
+
+
+# Accept genuine crafted-only model tiers through the multipart drop publisher.
+# Preserve the existing validation and do not make crafted models upgrade rolls.
+patch_go_file(
+    "internal/admin/service.go",
+    """type StarGiftCollectibleAnimationUpload struct {
+\tName           string `json:"name"`
+\tRarityPermille int    `json:"rarity_permille"`
+""",
+    """type StarGiftCollectibleAnimationUpload struct {
+\tName           string `json:"name"`
+\tRarityPermille int    `json:"rarity_permille"`
+\tRarityKind     string `json:"rarity_kind,omitempty"`
+\tCrafted        bool   `json:"crafted,omitempty"`
+""",
+    "accept crafted model metadata",
+)
+patch_go_file(
+    "internal/admin/service.go",
+    """\t\t\tattributes[i] = domain.StarGiftCollectibleAttribute{
+\t\t\t\tKind: kind, Name: strings.TrimSpace(uploads[i].Name), RarityKind: domain.StarGiftRarityPermille,
+\t\t\t\tRarityPermille: uploads[i].RarityPermille,
+""",
+    """\t\t\trarityKind := domain.StarGiftRarityPermille
+\t\t\tif uploads[i].Crafted {
+\t\t\t\tif kind != domain.StarGiftCollectibleModel || uploads[i].RarityPermille != 0 {
+\t\t\t\t\treturn nil, domain.ErrStarGiftCollectibleInvalid
+\t\t\t\t}
+\t\t\t\tswitch uploads[i].RarityKind {
+\t\t\t\tcase "uncommon", "rare", "epic", "legendary":
+\t\t\t\t\trarityKind = domain.StarGiftAttributeRarityKind(uploads[i].RarityKind)
+\t\t\t\tdefault:
+\t\t\t\t\treturn nil, domain.ErrStarGiftCollectibleInvalid
+\t\t\t\t}
+\t\t\t} else if uploads[i].RarityKind != "" && uploads[i].RarityKind != "permille" {
+\t\t\t\treturn nil, domain.ErrStarGiftCollectibleInvalid
+\t\t\t}
+\t\t\tattributes[i] = domain.StarGiftCollectibleAttribute{
+\t\t\t\tKind: kind, Name: strings.TrimSpace(uploads[i].Name), RarityKind: rarityKind,
+\t\t\t\tRarityPermille: uploads[i].RarityPermille, Crafted: uploads[i].Crafted,
+""",
+    "publish true crafted model rarity",
+)
+
+
+patch_go_file(
+    "internal/admin/service.go",
+    """\t\t\t"name": strings.TrimSpace(upload.Name), "rarity_permille": upload.RarityPermille,
+""",
+    """\t\t\t"name": strings.TrimSpace(upload.Name), "rarity_permille": upload.RarityPermille,
+\t\t\t"rarity_kind": upload.RarityKind, "crafted": upload.Crafted,
+""",
+    "report crafted metadata in validation receipts",
+)
+
+
+# Temporary reversible message-reaction visibility gate; no data migration.
+Path("internal/rpc/risegram_hide_reactions.go").write_text('package rpc\n\nimport "os"\n\nfunc risegramHideReactions() bool { return os.Getenv("RISEGRAM_HIDE_REACTIONS") == "1" }\n')
+patch_go_file("internal/rpc/stickers.go", "func (r *Router) onMessagesGetAvailableReactions(ctx context.Context, hash int) (tg.MessagesAvailableReactionsClass, error) {", "func (r *Router) onMessagesGetAvailableReactions(ctx context.Context, hash int) (tg.MessagesAvailableReactionsClass, error) {\n\tif risegramHideReactions() {\n\t\treturn &tg.MessagesAvailableReactions{Hash: 0, Reactions: []tg.AvailableReaction{}}, nil\n\t}", "temporary hide reactions")
+patch_go_file("internal/rpc/convert_messages.go", "func tgMessageReactions(viewerUserID int64, in *domain.ChannelMessageReactions) *tg.MessageReactions {", "func tgMessageReactions(viewerUserID int64, in *domain.ChannelMessageReactions) *tg.MessageReactions {\n\tif risegramHideReactions() { return nil }", "temporary hide reactions")
+patch_go_file("internal/rpc/messages_reactions_send.go", "func (r *Router) onMessagesSendReaction(ctx context.Context, req *tg.MessagesSendReactionRequest) (tg.UpdatesClass, error) {", "func (r *Router) onMessagesSendReaction(ctx context.Context, req *tg.MessagesSendReactionRequest) (tg.UpdatesClass, error) {\n\tif risegramHideReactions() { return nil, reactionInvalidErr() }", "temporary hide reactions")
+patch_go_file("internal/rpc/messages_reactions_privacy.go", "func (r *Router) onMessagesSendPaidReaction(ctx context.Context, req *tg.MessagesSendPaidReactionRequest) (tg.UpdatesClass, error) {", "func (r *Router) onMessagesSendPaidReaction(ctx context.Context, req *tg.MessagesSendPaidReactionRequest) (tg.UpdatesClass, error) {\n\tif risegramHideReactions() { return nil, reactionInvalidErr() }", "temporary hide reactions")
+patch_go_file("internal/rpc/messages_reactions_catalog.go", "func (r *Router) onMessagesGetTopReactions(ctx context.Context, req *tg.MessagesGetTopReactionsRequest) (tg.MessagesReactionsClass, error) {", "func (r *Router) onMessagesGetTopReactions(ctx context.Context, req *tg.MessagesGetTopReactionsRequest) (tg.MessagesReactionsClass, error) {\n\tif risegramHideReactions() { return messagesReactionsEmpty(req.Hash), nil }", "temporary hide reactions")
+patch_go_file("internal/rpc/messages_reactions_catalog.go", "func (r *Router) onMessagesGetRecentReactions(ctx context.Context, req *tg.MessagesGetRecentReactionsRequest) (tg.MessagesReactionsClass, error) {", "func (r *Router) onMessagesGetRecentReactions(ctx context.Context, req *tg.MessagesGetRecentReactionsRequest) (tg.MessagesReactionsClass, error) {\n\tif risegramHideReactions() { return messagesReactionsEmpty(req.Hash), nil }", "temporary hide reactions")
+patch_go_file("internal/rpc/messages_reactions_lists.go", "func (r *Router) onMessagesGetMessageReactionsList(ctx context.Context, req *tg.MessagesGetMessageReactionsListRequest) (*tg.MessagesMessageReactionsList, error) {", "func (r *Router) onMessagesGetMessageReactionsList(ctx context.Context, req *tg.MessagesGetMessageReactionsListRequest) (*tg.MessagesMessageReactionsList, error) {\n\tif risegramHideReactions() { return &tg.MessagesMessageReactionsList{}, nil }", "temporary hide reactions")
+patch_go_file("internal/rpc/messages_reactions_lists.go", "func (r *Router) onMessagesGetUnreadReactions(ctx context.Context, req *tg.MessagesGetUnreadReactionsRequest) (tg.MessagesMessagesClass, error) {", "func (r *Router) onMessagesGetUnreadReactions(ctx context.Context, req *tg.MessagesGetUnreadReactionsRequest) (tg.MessagesMessagesClass, error) {\n\tif risegramHideReactions() { return &tg.MessagesMessages{}, nil }", "temporary hide reactions")
