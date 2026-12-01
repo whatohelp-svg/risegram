@@ -261,6 +261,7 @@ async function games(user) {
   function render(next) {
     clearInterval(timer);
     clearTimeout(poll);
+    const previousCard = round?.card;
     round = next;
     updateControls();
     if (!next) return;
@@ -269,6 +270,10 @@ async function games(user) {
     const active = next.status === 'active';
     const rocket = next.kind === 'crash';
     icon.textContent = rocket ? (next.status === 'lost' ? '💥' : '🚀') : next.card;
+    if (!rocket && previousCard && previousCard !== next.card
+        && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      icon.animate([{ transform: 'rotateY(90deg)', opacity: 0.4 }, { transform: 'rotateY(0)' }], { duration: 240 });
+    }
     result.textContent = ({
       won: 'Выигрыш: ' + next.payout + (next.currency === 'gram' ? ' GRAM' : ' RiseStars'),
       lost: 'Раунд проигран.',
