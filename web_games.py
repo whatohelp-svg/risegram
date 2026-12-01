@@ -1,7 +1,7 @@
 """Authenticated browser rounds backed by the same transaction ledger as bot games."""
 import math
 import secrets
-from decimal import Decimal, InvalidOperation, ROUND_HALF_EVEN
+from decimal import Decimal, InvalidOperation, ROUND_DOWN, ROUND_HALF_EVEN
 from uuid import UUID
 
 from aiohttp import web
@@ -126,8 +126,9 @@ async def advance(conn, round_, timestamp, action=None, version=None):
         new_rank = state["card"]["rank"]
         correct = new_rank > old_rank if action == "hi" else new_rank < old_rank
         if correct:
-            factor = math.floor(state["multiplier"] * (1 - config.HL_HOUSE_EDGE) / (better_ranks / 13) * 100) / 100
-            state["multiplier"] = min(config.HL_MAX_MULTIPLIER, factor)
+            edge = Decimal(str(config.HL_HOUSE_EDGE))
+            factor = Decimal(str(state["multiplier"])) * (1 - edge) * 13 / better_ranks
+            state["multiplier"] = min(config.HL_MAX_MULTIPLIER, float(factor.quantize(Decimal("0.01"), rounding=ROUND_DOWN)))
             state["deadline"] = timestamp + config.HL_IDLE_SECONDS
             if state["multiplier"] >= config.HL_MAX_MULTIPLIER:
                 await finalize(conn, round_, True, state["multiplier"])
