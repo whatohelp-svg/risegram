@@ -8,10 +8,11 @@ RUN git init upstream \
     && git -C upstream checkout --detach FETCH_HEAD
 COPY web-client /build/web-client
 RUN python3 /build/web-client/configure.py /build/upstream \
-    && git -C upstream apply /build/web-client/regular-gift-quantity.patch /build/web-client/phone-auth.patch
+    && git -C upstream apply /build/web-client/regular-gift-quantity.patch /build/web-client/phone-auth.patch /build/web-client/internal-wallet.patch
 WORKDIR /build/upstream
 RUN git config --global url.https://github.com/.insteadOf ssh://git@github.com/ \
-    && npm ci --no-audit --no-fund
+    && npm ci --no-audit --no-fund \
+    && npm run gramjs:tl
 RUN APP_NAME=RiseGram APP_TITLE=RiseGram \
     BASE_URL=https://risegram-risegram.up.railway.app/web/ \
     TELESRV_WEB_DC_HOST=risegram-risegram.up.railway.app TELESRV_WEB_DC_PORT=443 \

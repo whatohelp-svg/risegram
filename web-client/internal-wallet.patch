@@ -1,0 +1,419 @@
+diff --git a/src/api/gramjs/methods/index.ts b/src/api/gramjs/methods/index.ts
+index 34b447d..a529368 100644
+--- a/src/api/gramjs/methods/index.ts
++++ b/src/api/gramjs/methods/index.ts
+@@ -52,3 +52,5 @@ export * from './stars';
+ export * from './forum';
+ 
+ export * from './misc';
++
++export * from './risegramWallet';
+diff --git a/src/api/gramjs/methods/risegramWallet.ts b/src/api/gramjs/methods/risegramWallet.ts
+new file mode 100644
+index 0000000..c3ebf53
+--- /dev/null
++++ b/src/api/gramjs/methods/risegramWallet.ts
+@@ -0,0 +1,149 @@
++import { Api as GramJs } from '../../../lib/gramjs';
++
++import { IS_TELESRV_WEB_DC } from '../../../config';
++import { buildJson } from '../apiBuilders/misc';
++import { getTmpPassword, invokeRequest } from './client';
++
++const WALLET_LAYER = 230;
++const NANOGRAM = 1_000_000_000n;
++const MAX_NANOGRAM = 9_223_372_036_854_775_807n;
++let isTransferInProgress = false;
++
++function walletRequest(query: GramJs.AnyRequest) {
++  return invokeRequest(new GramJs.InvokeWithLayer({ layer: WALLET_LAYER, query }), {
++    shouldThrow: true,
++    shouldIgnoreUpdates: true,
++    shouldRetryOnTimeout: false,
++  });
++}
++
++async function hasInternalTransfers() {
++  if (!IS_TELESRV_WEB_DC) return false;
++  const response = await invokeRequest(new GramJs.help.GetAppConfig({ hash: 0 }));
++  if (!(response instanceof GramJs.help.AppConfig)) return false;
++  const config = buildJson(response.config);
++  return config?.wallet_internal_gram === true && config.wallet_internal_gram_transfer_version === 1
++    && config.wallet_transfer_requires_password === true;
++}
++
++function formatGram(amount: bigint) {
++  const whole = amount / NANOGRAM;
++  const fraction = (amount % NANOGRAM).toString().padStart(9, '0').replace(/0+$/, '');
++  return fraction ? `${whole}.${fraction}` : whole.toString();
++}
++
++function parseAmount(value: string) {
++  const [, whole, fraction = ''] = /^(\d{1,10})(?:[.,](\d{1,9}))?$/.exec(value.trim()) || [];
++  if (!whole) throw new Error('Укажите сумму с точностью до 9 знаков после запятой.');
++  const amount = BigInt(whole) * NANOGRAM + BigInt(fraction.padEnd(9, '0'));
++  if (amount <= 0n || amount > MAX_NANOGRAM) throw new Error('Недопустимая сумма перевода.');
++  return amount;
++}
++
++export async function fetchRiseGramWallet() {
++  try {
++    if (!await hasInternalTransfers()) return { status: 'disabled' } as const;
++    const wallet = await walletRequest(new GramJs.wallet.GetState());
++    if (!(wallet instanceof GramJs.WalletState)) return { status: 'unavailable' } as const;
++    return { status: 'ready', address: wallet.address, balance: formatGram(wallet.balance) } as const;
++  } catch {
++    return { status: 'unavailable' } as const;
++  }
++}
++
++async function getRecipient(username: string) {
++  const response = await invokeRequest(new GramJs.contacts.ResolveUsername({ username }));
++  if (!response || !(response.peer instanceof GramJs.PeerUser)) throw new Error('Получатель не найден.');
++  const peer = response.peer;
++  const user = response.users.find((entry): entry is GramJs.User => (
++    entry instanceof GramJs.User && entry.id === peer.userId
++  ));
++  const accessHash = user?.accessHash;
++  if (!user || accessHash === undefined || user.self || user.bot || user.deleted) {
++    throw new Error('Выберите другого пользователя RiseGram.');
++  }
++  const input = new GramJs.InputUser({ userId: user.id, accessHash });
++  const links = await walletRequest(new GramJs.wallet.GetUserAddresses({ id: [input], addresses: [] }));
++  if (!(links instanceof GramJs.wallet.UserAddresses)) throw new Error('Кошелёк получателя недоступен.');
++  const wallet = links.addresses.find((entry) => entry.userId === user.id);
++  if (!wallet?.address) throw new Error('У получателя ещё нет кошелька RiseGram.');
++  return { input, wallet };
++}
++
++export async function prepareRiseGramTransfer({ recipient, amount }: { recipient: string; amount: string }) {
++  try {
++    if (!await hasInternalTransfers()) return { error: 'Переводы отключены на сервере.' } as const;
++    const username = recipient.trim().replace(/^@/, '');
++    if (!/^[A-Za-z][A-Za-z0-9_]{4,31}$/.test(username)) {
++      return { error: 'Укажите @имя получателя.' } as const;
++    }
++    const nano = parseAmount(amount);
++    const { input, wallet } = await getRecipient(username);
++    return { username, address: wallet.address, recipientId: input.userId.toString(), amount: formatGram(nano) } as const;
++  } catch (error) {
++    return { error: error instanceof Error ? error.message : 'Подготовить перевод не удалось.' } as const;
++  }
++}
++
++export async function sendRiseGramTransfer({
++  username, recipientId, address, amount, password,
++}: { username: string; recipientId: string; address: string; amount: string; password: string }) {
++  if (isTransferInProgress) return { error: 'Перевод уже обрабатывается.' } as const;
++  isTransferInProgress = true;
++  let submitted = false;
++  try {
++    if (!await hasInternalTransfers()) return { error: 'Переводы отключены на сервере.' } as const;
++    const nano = parseAmount(amount);
++    const { input, wallet } = await getRecipient(username);
++    if (input.userId.toString() !== recipientId || wallet.address !== address) {
++      return { error: 'Кошелёк получателя изменился. Подготовьте перевод ещё раз.' } as const;
++    }
++    if (!password) return { error: 'Введите пароль двухэтапной аутентификации.' } as const;
++    const approval = await getTmpPassword(password, 60);
++    if (!(approval instanceof GramJs.account.TmpPassword) || approval.tmpPassword.length !== 32) {
++      return { error: 'Подтвердить перевод паролем не удалось.' } as const;
++    }
++    try {
++      const bytes = new BigInt64Array(1);
++      const randomId = crypto.getRandomValues(bytes)[0] || 1n;
++      const secret = btoa(String.fromCharCode(...approval.tmpPassword));
++      // Use integer JSON numbers without rounding long IDs or amounts through JS Number.
++      const envelope = new TextEncoder().encode(
++        `{"version":1,"recipient_user_id":${input.userId},"random_id":${randomId},`
++          + `"amount_nanoton":${nano},"tmp_password":${JSON.stringify(secret)}}`,
++      );
++      try {
++        submitted = true;
++        const response = await walletRequest(new GramJs.wallet.SendTransfer({
++          dataNormal: envelope, userId: input, randomId,
++        }));
++        if (response instanceof GramJs.Updates) {
++          const receipt = response.updates.find((item): item is GramJs.UpdateSentWalletTransaction => (
++            item instanceof GramJs.UpdateSentWalletTransaction
++          ));
++          const transaction = receipt?.transaction;
++          if (transaction?.id && !transaction.failed && transaction.amount === -nano
++            && transaction.peer instanceof GramJs.WalletTransactionPeerUser
++            && transaction.peer.userId === input.userId) {
++            return { receipt: transaction.id } as const;
++          }
++        }
++        return { error: 'Подтверждение не получено. Проверьте историю в приложении перед повтором.' } as const;
++      } finally {
++        envelope.fill(0);
++      }
++    } finally {
++      approval.tmpPassword.fill(0);
++    }
++  } catch (error) {
++    const code = error instanceof Error ? error.message : '';
++    if (code.includes('BALANCE_TOO_LOW')) return { error: 'Недостаточно GRAM.' } as const;
++    if (code.includes('PASSWORD_HASH_INVALID')) return { error: 'Пароль двухэтапной аутентификации неверен.' } as const;
++    if (code.includes('WALLET_TRANSFER_DISABLED')) return { error: 'Переводы отключены на сервере.' } as const;
++    return { error: submitted
++      ? 'Подтверждение не получено. Проверьте историю в приложении перед повтором.'
++      : 'Подготовить перевод не удалось.' } as const;
++  } finally {
++    isTransferInProgress = false;
++  }
++}
+diff --git a/src/components/main/Main.tsx b/src/components/main/Main.tsx
+index 161e6de..a49dec6 100644
+--- a/src/components/main/Main.tsx
++++ b/src/components/main/Main.tsx
+@@ -78,6 +78,7 @@ import AudioPlayer from '../middle/panes/AudioPlayer';
+ import ModalContainer from '../modals/ModalContainer';
+ import PaymentModal from '../payment/PaymentModal.async';
+ import ReceiptModal from '../payment/ReceiptModal.async';
++import RiseGramWalletModal from './RiseGramWalletModal';
+ import RightColumn from '../right/RightColumn';
+ import StoryViewer from '../story/StoryViewer.async';
+ import AttachBotRecipientPicker from './AttachBotRecipientPicker.async';
+@@ -629,6 +630,7 @@ const Main = ({
+       <LeftColumn ref={leftColumnRef} isFoldersSidebarShown={isFoldersSidebarShown} />
+       <MiddleColumn leftColumnRef={leftColumnRef} isMobile={isMobile} />
+       <RightColumn isMobile={isMobile} />
++      <RiseGramWalletModal />
+       <MediaViewer isOpen={isMediaViewerOpen} />
+       <StoryViewer isOpen={isStoryViewerOpen} />
+       <ForwardRecipientPicker isOpen={isForwardModalOpen} />
+diff --git a/src/components/main/RiseGramWalletModal.module.scss b/src/components/main/RiseGramWalletModal.module.scss
+new file mode 100644
+index 0000000..55b2840
+--- /dev/null
++++ b/src/components/main/RiseGramWalletModal.module.scss
+@@ -0,0 +1,42 @@
++.content,
++.balance,
++.form,
++.form label {
++  display: grid;
++  gap: 0.75rem;
++}
++
++.balance {
++  padding: 1rem;
++  border-radius: 1rem;
++  color: white;
++  background: linear-gradient(140deg, #145eab, #16376c);
++}
++
++.balance strong {
++  font-size: 1.5rem;
++}
++
++.content code {
++  overflow-wrap: anywhere;
++}
++
++.form input,
++.form button {
++  width: 100%;
++  min-height: 2.75rem;
++  padding: 0.5rem 0.75rem;
++  border: 1px solid var(--color-borders-input);
++  border-radius: 0.625rem;
++  color: var(--color-text);
++  background: var(--color-background);
++}
++
++.form button[type="submit"] {
++  color: #fff;
++  background: #1469b0;
++}
++
++.form button:disabled {
++  opacity: 0.6;
++}
+diff --git a/src/components/main/RiseGramWalletModal.tsx b/src/components/main/RiseGramWalletModal.tsx
+new file mode 100644
+index 0000000..62a0db8
+--- /dev/null
++++ b/src/components/main/RiseGramWalletModal.tsx
+@@ -0,0 +1,132 @@
++import type React from '../../lib/teact/teact';
++import { memo, useEffect, useState } from '../../lib/teact/teact';
++
++import { callApi } from '../../api/gramjs';
++import { IS_TELESRV_WEB_DC } from '../../config';
++
++import Modal from '../ui/Modal';
++
++import styles from './RiseGramWalletModal.module.scss';
++
++type Wallet = NonNullable<Awaited<ReturnType<typeof loadWallet>>>;
++type Transfer = { username: string; address: string; recipientId: string; amount: string };
++
++function loadWallet() {
++  return callApi('fetchRiseGramWallet');
++}
++
++function RiseGramWalletModal() {
++  const [isOpen, setIsOpen] = useState(IS_TELESRV_WEB_DC && new URLSearchParams(window.location.search).has('wallet'));
++  const [wallet, setWallet] = useState<Wallet>();
++  const [transfer, setTransfer] = useState<Transfer>();
++  const [message, setMessage] = useState('');
++  const [isBusy, setIsBusy] = useState(false);
++
++  useEffect(() => {
++    if (!isOpen) return undefined;
++    let isMounted = true;
++    void loadWallet().then((result) => {
++      if (isMounted) setWallet(result ?? { status: 'unavailable' });
++    });
++    return () => { isMounted = false; };
++  }, [isOpen]);
++
++  function handleClose() {
++    if (isBusy) return;
++    const url = new URL(window.location.href);
++    url.searchParams.delete('wallet');
++    window.history.replaceState(window.history.state, '', url);
++    setTransfer(undefined);
++    setMessage('');
++    setIsOpen(false);
++  }
++
++  async function handlePrepare(event: React.FormEvent<HTMLFormElement>) {
++    event.preventDefault();
++    if (isBusy) return;
++    const form = new FormData(event.currentTarget);
++    setMessage('');
++    setIsBusy(true);
++    try {
++      const planned = await callApi('prepareRiseGramTransfer', {
++        recipient: String(form.get('recipient') || ''),
++        amount: String(form.get('amount') || ''),
++      });
++      if (!planned || planned.error) {
++        setMessage(planned?.error || 'Подготовить перевод не удалось.');
++        return;
++      }
++      const { username, address, recipientId, amount } = planned;
++      if (username && address && recipientId && amount) setTransfer({ username, address, recipientId, amount });
++    } finally {
++      setIsBusy(false);
++    }
++  }
++
++  async function handleSend(event: React.FormEvent<HTMLFormElement>) {
++    event.preventDefault();
++    if (isBusy || !transfer) return;
++    const form = event.currentTarget;
++    const password = String(new FormData(form).get('password') || '');
++    form.reset();
++    setMessage('');
++    setIsBusy(true);
++    try {
++      const sent = await callApi('sendRiseGramTransfer', { ...transfer, password });
++      setTransfer(undefined);
++      if (!sent || sent.error) {
++        setMessage(sent?.error || 'Подтверждение не получено. Проверьте историю перед повтором.');
++        return;
++      }
++      setMessage(`Перевод подтверждён. Квитанция ${sent.receipt}`);
++      setWallet(await loadWallet());
++    } finally {
++      setIsBusy(false);
++    }
++  }
++
++  return (
++    <Modal
++      title="Кошелёк RiseGram"
++      isOpen={isOpen}
++      isSlim
++      hasCloseButton
++      onClose={handleClose}
++    >
++      <div className={styles.content}>
++        {!wallet && <p>Загрузка кошелька…</p>}
++        {wallet?.status === 'disabled' && <p>Переводы GRAM пока отключены на сервере.</p>}
++        {wallet?.status === 'unavailable' && <p>Кошелёк недоступен. Откройте его в приложении RiseGram.</p>}
++        {wallet?.status === 'ready' && (
++          <>
++            <div className={styles.balance}>
++              <strong>{wallet.balance} GRAM</strong>
++              <code>{wallet.address}</code>
++            </div>
++            {transfer ? (
++              <form className={styles.form} onSubmit={handleSend} autoComplete="off">
++                <p>Перевод {transfer.amount} GRAM для @{transfer.username}</p>
++                <code>{transfer.address}</code>
++                <label>
++                  Пароль двухэтапной аутентификации
++                  <input name="password" type="password" autoComplete="current-password" required disabled={isBusy} />
++                </label>
++                <button type="submit" disabled={isBusy}>Подтвердить перевод</button>
++                <button type="button" disabled={isBusy} onClick={() => setTransfer(undefined)}>Изменить</button>
++              </form>
++            ) : (
++              <form className={styles.form} onSubmit={handlePrepare}>
++                <label>Получатель<input name="recipient" placeholder="@username" required disabled={isBusy} /></label>
++                <label>Сумма GRAM<input name="amount" inputMode="decimal" required disabled={isBusy} /></label>
++                <button type="submit" disabled={isBusy}>Проверить кошелёк</button>
++              </form>
++            )}
++          </>
++        )}
++        {message && <p role="status">{message}</p>}
++      </div>
++    </Modal>
++  );
++}
++
++export default memo(RiseGramWalletModal);
+diff --git a/src/lib/gramjs/tl/static/api.json b/src/lib/gramjs/tl/static/api.json
+index e9b8d1f..92c31f5 100644
+--- a/src/lib/gramjs/tl/static/api.json
++++ b/src/lib/gramjs/tl/static/api.json
+@@ -458,5 +458,8 @@
+     "aicompose.deleteTone",
+     "aicompose.getTone",
+     "aicompose.getTones",
+-    "aicompose.getToneExample"
++    "aicompose.getToneExample",
++    "wallet.getState",
++    "wallet.getUserAddresses",
++    "wallet.sendTransfer"
+ ]
+diff --git a/src/lib/gramjs/tl/static/api.tl b/src/lib/gramjs/tl/static/api.tl
+index fe10b22..752d092 100644
+--- a/src/lib/gramjs/tl/static/api.tl
++++ b/src/lib/gramjs/tl/static/api.tl
+@@ -2220,6 +2220,21 @@ inputRichMessageMarkdown#4b572c flags:# rtl:flags.0?true noautolink:flags.1?true
+ 
+ richMessage#baf39d8b flags:# rtl:flags.0?true part:flags.1?true blocks:Vector<PageBlock> photos:Vector<Photo> documents:Vector<Document> = RichMessage;
+ 
++messageActionGramTransfer#9329ea33 flags:# comment_encrypted:flags.1?true amount:long peer_address:string transaction_id:string comment:flags.0?string = MessageAction;
++updateWalletState#6ac3f2aa state:WalletState = Update;
++updateSentWalletTransaction#b1434d4a flags:# gasless:flags.0?true msg_hash:string transaction:flags.1?WalletTransaction = Update;
++walletStateEmpty#9cb9b2ec flags:# creating:flags.0?true = WalletState;
++walletState#95c5346b flags:# backup_enabled:flags.0?true can_export_phrase:flags.1?true can_enable_backup:flags.2?true address:string public_key:bytes balance:long = WalletState;
++walletUserAddress#fe78eecc flags:# user_id:flags.0?long address:string public_key:bytes = WalletUserAddress;
++wallet.userAddresses#928e7b55 addresses:Vector<WalletUserAddress> users:Vector<User> = wallet.UserAddresses;
++walletTransactionPeerUser#d4ea706d flags:# user_id:long address:string domain:flags.0?string = WalletTransactionPeer;
++walletTransactionPeerAddress#62cc1bc flags:# address:string domain:flags.0?string = WalletTransactionPeer;
++walletTransactionPeerOnramp#e595186e flags:# address:string domain:flags.0?string provider_name:string = WalletTransactionPeer;
++walletTransactionPeerUnsupported#728bed5a = WalletTransactionPeer;
++walletTransaction#952dc143 flags:# incoming:flags.0?true gasless:flags.1?true failed:flags.2?true key_change:flags.5?true comment_encrypted:flags.6?true id:string amount:long fee:long date:int peer:WalletTransactionPeer comment:flags.3?string tx_hash:flags.4?string nft:flags.7?wallet.NftItem = WalletTransaction;
++wallet.nftAttribute#4c1ef10e trait_type:string value:string = wallet.NftAttribute;
++wallet.nftItem#3441fd1c flags:# collection_address:flags.0?string address:string owner_address:string index:string name:flags.1?string description:flags.2?string image:flags.3?WebDocument image_small:flags.4?WebDocument content_url:flags.5?WebDocument lottie:flags.6?WebDocument attributes:flags.7?Vector<wallet.NftAttribute> extra:flags.8?DataJSON = wallet.NftItem;
++
+ ---functions---
+ 
+ invokeAfterMsg#cb9f372d {X:Type} msg_id:long query:!X = X;
+@@ -3035,3 +3050,7 @@ aicompose.deleteTone#dd39316a tone:InputAiComposeTone = Bool;
+ aicompose.getTone#b2e8ba03 tone:InputAiComposeTone = aicompose.Tones;
+ aicompose.getTones#abd59201 hash:long = aicompose.Tones;
+ aicompose.getToneExample#d1b4ab14 tone:InputAiComposeTone num:int = AiComposeToneExample;
++
++wallet.getState#ab83b33a = WalletState;
++wallet.getUserAddresses#5275dfdd flags:# force:flags.0?true id:Vector<InputUser> addresses:Vector<string> = wallet.UserAddresses;
++wallet.sendTransfer#d9e5d9e2 flags:# data_normal:bytes data_gasless:flags.0?bytes user_id:InputUser random_id:long = Updates;
