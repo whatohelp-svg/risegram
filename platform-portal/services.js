@@ -129,6 +129,7 @@ function wallet(user) {
     stars.textContent = balances.risestars == null ? 'RiseStars недоступны' : balances.risestars + ' RiseStars';
   }
   showBalance(user);
+  element('a', 'Перевод между кошельками').href = '/web/?wallet=1';
   const form = element('form', '', panel('Обмен'));
   const select = element('select', '', element('label', 'Направление', form));
   element('option', 'GRAM → RiseStars', select).value = 'gram_to_stars';

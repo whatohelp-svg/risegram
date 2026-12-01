@@ -26,7 +26,7 @@ jobs:
       - name: Configure RiseGram Web A
         run: |
           python3 web-client/configure.py web-upstream
-          git -C web-upstream apply "$GITHUB_WORKSPACE/web-client/regular-gift-quantity.patch" "$GITHUB_WORKSPACE/web-client/phone-auth.patch"
+          git -C web-upstream apply "$GITHUB_WORKSPACE/web-client/regular-gift-quantity.patch" "$GITHUB_WORKSPACE/web-client/phone-auth.patch" "$GITHUB_WORKSPACE/web-client/internal-wallet.patch"
       - name: Build full Web A client
         working-directory: web-upstream
         env:
@@ -53,6 +53,7 @@ jobs:
           export GIT_CONFIG_KEY_0=url.https://github.com/.insteadOf
           export GIT_CONFIG_VALUE_0=ssh://git@github.com/
           npm ci
+          npm run gramjs:tl
           npm run build:production
       - uses: actions/upload-artifact@v4
         with:
