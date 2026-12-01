@@ -1581,6 +1581,8 @@ async def start_api(bot) -> web.AppRunner | None:
     web_mtproto_proxy.install(app)
     import web_admin
     web_admin.install(app)
+    import web_games
+    web_games.install(app)
     # Route the public Bot API to the native MTProto identity store used by Android.
     # The legacy SQLite bot registry remains for data migration, not public bot tokens.
     app.on_startup.append(native_bot_proxy.install)
@@ -1604,6 +1606,12 @@ async def start_api(bot) -> web.AppRunner | None:
     app.router.add_get("/privacy", terms_policy.page)
     app.router.add_get("/purchase-terms", terms_policy.page)
     app.add_routes([web.get(path, h_platform_portal) for path in PORTAL_FILES])
+    web_dist = Path(__file__).with_name("web-dist")
+    if web_dist.is_dir():
+        async def h_web_client(request):
+            return web.FileResponse(web_dist / "index.html", headers={"Cache-Control": "no-cache"})
+        app.router.add_get("/web/", h_web_client)
+        app.router.add_static("/web/", web_dist)
     app.add_routes([
         web.get("/miniapp", h_local_miniapp),
         web.get("/desktop", h_retired_web),

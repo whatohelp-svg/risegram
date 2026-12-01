@@ -26,13 +26,13 @@ jobs:
       - name: Configure RiseGram Web A
         run: |
           python3 web-client/configure.py web-upstream
-          git -C web-upstream apply "$GITHUB_WORKSPACE/web-client/regular-gift-quantity.patch"
+          git -C web-upstream apply "$GITHUB_WORKSPACE/web-client/regular-gift-quantity.patch" "$GITHUB_WORKSPACE/web-client/phone-auth.patch"
       - name: Build full Web A client
         working-directory: web-upstream
         env:
           APP_NAME: RiseGram
           APP_TITLE: RiseGram
-          BASE_URL: https://whatohelp-svg.github.io/risegram/web/
+          BASE_URL: https://risegram-risegram.up.railway.app/web/
           TELESRV_WEB_DC_HOST: risegram-risegram.up.railway.app
           TELESRV_WEB_DC_PORT: '443'
           TELEGRAM_API_ID: ${{ vars.RISEGRAM_WEB_API_ID }}

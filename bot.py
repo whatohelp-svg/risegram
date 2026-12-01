@@ -1964,24 +1964,12 @@ def in_game(uid: int) -> bool:
 async def games_hub(event, user: dict):
     if not await need_feature(event, "games"):
         return
-    st = await db.game_stats(user["tg_id"])
-    text = (
-        "🎮 <b>Игровой зал</b>\n\n"
-        "🚀 <b>Crash Rocket</b> — заберите выигрыш до того, как ракета упадёт.\n"
-        "🃏 <b>Хай-Лоу</b> — угадывайте, будет ли следующая карта выше или ниже.\n\n"
-        "Ставки: 💎 Gram или ⭐ RiseStars. Это внутриигровые валюты, вывода нет. "
-        f"Шансы честные, возврат игроку ≈ {round((1 - config.CRASH_HOUSE_EDGE) * 100)}%.\n\n"
-        f"💎 <b>{fmt_num(user['gram_balance'])}</b> · ⭐ <b>{fmt_num(user['risestars'])}</b>\n"
-        f"Сыграно: {st['played']} · побед: {st['wins']}"
-    )
+    url = local_miniapp_url().removesuffix("/miniapp") or "https://risegram-risegram.up.railway.app"
     await show(
         event,
-        text,
-        kb(
-            [btn("🚀 Crash Rocket", "game:pick:crash", style="success"), btn("🃏 Хай-Лоу", "game:pick:hl", style="primary")],
-            [btn("🎁 Ежедневный бонус", "more:bonus")],
-            back_row("menu:more"),
-        ),
+        "🎮 <b>Игровой зал</b>\n\nCrash Rocket и Хай-Лоу доступны на сайте RiseGram.",
+        kb([btn("🎮 Открыть игры", url=url + "/games/", style="primary")],
+           [btn("🎁 Ежедневный бонус", "more:bonus")], back_row("menu:more")),
     )
 
 
@@ -1998,83 +1986,19 @@ async def cb_games(call: CallbackQuery, user: dict):
 
 @router.callback_query(F.data.startswith("game:pick:"))
 async def cb_game_pick(call: CallbackQuery, user: dict):
-    if not await need_feature(call, "games"):
-        return
-    game = call.data.split(":")[2]
-    if game not in GAME_TITLES:
-        return
-    if in_game(user["tg_id"]):
-        await call.answer("У вас уже идёт игра.", show_alert=True)
-        return
-    await show(
-        call,
-        f"{GAME_TITLES[game]}\n\nВыберите валюту ставки:\n{await client_wallet_line(user)}",
-        kb(
-            [btn("💎 Gram", f"game:bet:{game}:gram", style="primary"), btn("⭐ RiseStars", f"game:bet:{game}:stars", style="success")],
-            back_row("games:hub"),
-        ),
-    )
+    await games_hub(call, user)
 
 
 @router.callback_query(F.data.startswith("game:bet:"))
 async def cb_game_bet(call: CallbackQuery, user: dict, state: FSMContext):
-    if not await need_feature(call, "games"):
-        return
-    parts = call.data.split(":")
-    game, cur = parts[2], parts[3]
-    if game not in GAME_TITLES or cur not in CUR:
-        return
-    if in_game(user["tg_id"]):
-        await call.answer("У вас уже идёт игра.", show_alert=True)
-        return
-    lo, hi = bet_limits(cur)
-    await state.set_state(Flow.game_bet)
-    await state.update_data(game=game, cur=cur)
-    await show(
-        call,
-        f"{GAME_TITLES[game]} · {cur_sym(cur)} {cur_name(cur)}\n\n"
-        f"Введите ставку от {fmt_num(lo)} до {fmt_num(hi)} {cur_sym(cur)}.\n"
-        f"Баланс: <b>{money(cur, user[cur_col(cur)])}</b>",
-        cancel_kb("games:hub"),
-    )
+    await state.clear()
+    await games_hub(call, user)
 
 
 @router.message(StateFilter(Flow.game_bet), F.text)
 async def msg_game_bet(message: Message, state: FSMContext, user: dict):
-    if not await need_feature(message, "games"):
-        return
-    data = await state.get_data()
-    game, cur = data.get("game"), data.get("cur")
-    if game not in GAME_TITLES or cur not in CUR:
-        await state.clear()
-        await message.answer("Сессия устарела. Откройте /games заново.")
-        return
-    try:
-        bet = float(message.text.replace(" ", "").replace(",", "."))
-        if cur == "stars" and not bet.is_integer():
-            await message.answer("Ставка в звёздах должна быть целой.")
-            return
-        bet = round(bet, 2)
-    except ValueError:
-        await message.answer("Введите число.")
-        return
-    lo, hi = bet_limits(cur)
-    if not math.isfinite(bet) or not lo <= bet <= hi:
-        await message.answer(f"Ставка от {fmt_num(lo)} до {fmt_num(hi)} {cur_sym(cur)}.")
-        return
-    uid = user["tg_id"]
-    if in_game(uid):
-        await message.answer("У вас уже идёт игра.")
-        return
     await state.clear()
-    starting.add(uid)
-    try:
-        if game == "crash":
-            await start_crash(message, uid, bet, cur)
-        else:
-            await start_hl(message, uid, bet, cur)
-    finally:
-        starting.discard(uid)
+    await games_hub(message, user)
 
 
 # ─── Crash Rocket ───────────────────────────────────────────────────────────

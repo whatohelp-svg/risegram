@@ -33,6 +33,9 @@ async def setup():
             request_key text NOT NULL UNIQUE, currency text NOT NULL, stake bigint NOT NULL CHECK(stake>0),
             game text NOT NULL, status text NOT NULL, payout bigint NOT NULL DEFAULT 0, instance text NOT NULL,
             lease_until timestamptz NOT NULL DEFAULT now()+interval '3 minutes')""")
+        await conn.execute("""CREATE TABLE IF NOT EXISTS risegram_web_rounds(
+            game_id bigint PRIMARY KEY REFERENCES risegram_bot_games(id),
+            kind text NOT NULL CHECK(kind IN ('crash','hl')), state jsonb NOT NULL)""")
         await conn.execute("""CREATE UNIQUE INDEX IF NOT EXISTS risegram_one_active_game
                               ON risegram_bot_games(bot_account) WHERE status='active'""")
 
@@ -146,12 +149,14 @@ async def deliver_result(gid):
 
 
 async def maintain_games(live_ids):
+    import web_games
     async with transaction() as conn:
+        await web_games.maintain(conn)
         if live_ids:
             await conn.execute("""UPDATE risegram_bot_games SET lease_until=now()+interval '3 minutes'
                               WHERE instance=%s AND status='active' AND id=ANY(%s)""", (INSTANCE,list(live_ids)))
         rows = await (await conn.execute("""SELECT id FROM risegram_bot_games WHERE status='active'
-                        AND lease_until<now() FOR UPDATE SKIP LOCKED""")).fetchall()
+                        AND instance<>'web' AND lease_until<now() FOR UPDATE SKIP LOCKED""")).fetchall()
         for row in rows:
             await settle(row["id"],False,0,status="refunded",conn=conn)
 

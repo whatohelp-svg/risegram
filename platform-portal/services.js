@@ -179,56 +179,141 @@ async function market() {
   });
 }
 
-function games() {
-  element('p', 'Тренировочные игры без ставок.');
-  const rocket = panel('Crash Rocket');
-  const stage = element('div', '', rocket);
-  stage.className = 'game-stage';
-  const icon = element('span', '🚀', stage);
-  const multiplier = element('output', ' 1,00×', stage);
-  let timer;
-  let value = 1;
-  const start = button(rocket, 'Запустить', () => {
-    if (timer) return;
-    value = 1;
-    const started = performance.now();
-    const crashAt = 1.1 + Math.random() * 3.9;
-    stage.classList.add('is-running');
-    icon.textContent = '🚀';
-    multiplier.textContent = ' 1,00×';
-    timer = setInterval(() => {
-      value = Math.min(crashAt, 1 + (performance.now() - started) / 1300);
-      multiplier.textContent = ' ' + value.toFixed(2).replace('.', ',') + '×';
-      if (value >= crashAt) finish('Ракета упала.', '💥');
-    }, 50);
-  });
-  function finish(message, symbol) {
-    clearInterval(timer);
-    timer = null;
-    stage.classList.remove('is-running');
-    icon.textContent = symbol;
-    status.textContent = message;
-    start.focus();
+async function games(user) {
+  const balance = element('p');
+  function showBalance(account) {
+    balance.textContent = 'Баланс: ' + (account.gram_balance ?? '—') + ' GRAM · ' +
+      (account.risestars ?? '—') + ' RiseStars';
   }
-  button(rocket, 'Зафиксировать', () => {
-    if (timer) finish('Результат ' + value.toFixed(2).replace('.', ',') + '×', '✓');
+  showBalance(user);
+  element('p', 'Ставки и выигрыши используют общий баланс RiseGram.');
+  const form = element('form', '', panel('Новый раунд'));
+  const kind = element('select', '', element('label', 'Игра', form));
+  element('option', 'Crash Rocket', kind).value = 'crash';
+  element('option', 'Хай-Лоу', kind).value = 'hl';
+  const currency = element('select', '', element('label', 'Валюта', form));
+  element('option', 'RiseStars', currency).value = 'stars';
+  element('option', 'GRAM', currency).value = 'gram';
+  const bet = input(form, 'Ставка', { type: 'number', min: '1', max: '100000000', step: '1' });
+  currency.addEventListener('change', () => {
+    bet.step = currency.value === 'gram' ? '0.01' : '1';
   });
 
-  const cards = panel('Хай-Лоу');
-  const face = element('div', '', cards);
-  face.className = 'game-stage';
-  const draw = () => 1 + Math.floor(Math.random() * 13);
-  const names = ['','Туз','2','3','4','5','6','7','8','9','10','Валет','Дама','Король'];
-  let current = draw();
-  face.textContent = names[current] + ' ♠';
-  function guess(higher) {
-    const next = draw();
-    status.textContent = next === current ? 'Ничья.' : (next > current) === higher ? 'Угадали.' : 'Попробуйте ещё.';
-    current = next;
-    face.textContent = names[current] + ' ♠';
+  const table = panel('Текущий раунд');
+  const stage = element('div', '', table);
+  stage.className = 'game-stage';
+  const icon = element('span', '', stage);
+  const output = element('output', '', stage);
+  const result = element('p', '', table);
+  let round;
+  let serverOffset = 0;
+  let pendingStart;
+  let busy = false;
+  let timer;
+  let poll;
+  const higher = button(table, 'Выше', () => play('hi'));
+  const lower = button(table, 'Ниже', () => play('lo'));
+  const cash = button(table, 'Забрать', () => play('cash'));
+  submit(form, 'Поставить', async () => {
+    if (busy) return;
+    const body = { kind: kind.value, currency: currency.value, bet: bet.value };
+    const intent = JSON.stringify(body);
+    if (!pendingStart || pendingStart.intent !== intent) pendingStart = { intent, key: crypto.randomUUID() };
+    busy = true;
+    try {
+      const data = await request('games/round', body, pendingStart.key);
+      pendingStart = undefined;
+      render(data.round);
+      showBalance((await request('me')).user);
+    } finally {
+      busy = false;
+      updateControls();
+    }
+  });
+
+  async function play(action) {
+    if (busy || !round || round.status !== 'active') return;
+    busy = true;
+    updateControls();
+    try {
+      const { round: updated } = await request('games/round/' + round.id, { action, version: round.version });
+      render(updated);
+      if (updated.status !== 'active') showBalance((await request('me')).user);
+    } finally {
+      busy = false;
+      updateControls();
+    }
   }
-  button(cards, 'Выше', () => guess(true));
-  button(cards, 'Ниже', () => guess(false));
+
+  function updateControls() {
+    const active = round?.status === 'active';
+    const isCards = round?.kind === 'hl';
+    form.parentElement.hidden = Boolean(active);
+    table.hidden = !round;
+    higher.hidden = lower.hidden = !active || !isCards;
+    higher.disabled = busy || !round?.can_guess_higher;
+    lower.disabled = busy || !round?.can_guess_lower;
+    cash.hidden = !active;
+    cash.disabled = busy || !active || (!isCards && Date.now() / 1000 + serverOffset < round.starts_at);
+  }
+
+  function render(next) {
+    clearInterval(timer);
+    clearTimeout(poll);
+    round = next;
+    updateControls();
+    if (!next) return;
+    serverOffset = next.server_time - Date.now() / 1000;
+    updateControls();
+    const active = next.status === 'active';
+    const rocket = next.kind === 'crash';
+    icon.textContent = rocket ? (next.status === 'lost' ? '💥' : '🚀') : next.card;
+    result.textContent = ({
+      won: 'Выигрыш: ' + next.payout + (next.currency === 'gram' ? ' GRAM' : ' RiseStars'),
+      lost: 'Раунд проигран.',
+      refunded: 'Ставка возвращена.',
+    })[next.status] || '';
+    const setFactor = (factor) => {
+      output.textContent = ' · ' + factor.toFixed(2).replace('.', ',') + '×';
+    };
+    setFactor(next.multiplier);
+    stage.classList.remove('is-running');
+    if (!active || !rocket) return;
+    const animate = () => {
+      if (!token || !stage.isConnected) {
+        clearInterval(timer);
+        clearTimeout(poll);
+        return;
+      }
+      const elapsed = Date.now() / 1000 + serverOffset - next.starts_at;
+      stage.classList.toggle('is-running', elapsed >= 0);
+      if (elapsed < 0) output.textContent = ' Старт через ' + Math.ceil(-elapsed) + ' с';
+      else setFactor(Math.min(100, Math.exp(next.growth * elapsed)));
+      updateControls();
+    };
+    timer = setInterval(animate, 60);
+    animate();
+    async function check() {
+      if (!token || !stage.isConnected || round !== next) return;
+      if (!busy) {
+        try {
+          const { round: updated } = await request('games/round');
+          if (round !== next) return;
+          if (updated?.status !== 'active' || updated.id !== next.id) {
+            render(updated);
+            showBalance((await request('me')).user);
+            return;
+          }
+        } catch (error) {
+          status.textContent = error.message;
+        }
+      }
+      poll = setTimeout(check, 400);
+    }
+    poll = setTimeout(check, 400);
+  }
+
+  render((await request('games/round')).round);
 }
 
 async function openService() {
@@ -239,12 +324,11 @@ async function openService() {
     login();
   });
   if (service === 'wallet') wallet(user);
+  else if (service === 'games') await games(user);
   else await market();
 }
 
-if (service === 'games') {
-  games();
-} else if (onPages) {
+if (onPages) {
   element('a', 'Открыть в RiseGram').href = production + '/' + service + '/';
 } else if (token) {
   openService().catch((error) => { status.textContent = error.message; });

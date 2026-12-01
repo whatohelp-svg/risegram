@@ -1,0 +1,111 @@
+diff --git a/src/api/gramjs/methods/client.ts b/src/api/gramjs/methods/client.ts
+index a471771..7994891 100644
+--- a/src/api/gramjs/methods/client.ts
++++ b/src/api/gramjs/methods/client.ts
+@@ -19,7 +19,7 @@ import type {
+ 
+ import {
+   APP_CODE_NAME,
+-  DEBUG, DEBUG_GRAMJS, IS_TEST, LANG_PACK, TELEGRAM_API_HASH, TELEGRAM_API_ID, UPLOAD_WORKERS,
++  DEBUG, DEBUG_GRAMJS, IS_TELESRV_WEB_DC, IS_TEST, LANG_PACK, TELEGRAM_API_HASH, TELEGRAM_API_ID, UPLOAD_WORKERS,
+ } from '../../../config';
+ import { pause } from '../../../util/schedulers';
+ import { buildWebPage } from '../apiBuilders/messageContent';
+@@ -146,13 +146,13 @@ export async function init(initialArgs: ApiInitialArgs, onConnected?: NoneToVoid
+         onPasskeyOption,
+         qrCode: onRequestQrCode,
+         onError: onAuthError,
+-        initialMethod: platform === 'iOS' || platform === 'Android' ? 'phoneNumber' : 'qrCode',
++        initialMethod: IS_TELESRV_WEB_DC || platform === 'iOS' || platform === 'Android' ? 'phoneNumber' : 'qrCode',
+         shouldThrowIfUnauthorized: Object.values(sessionData?.keys || {}).length > 0,
+-        webAuthToken,
++        webAuthToken: IS_TELESRV_WEB_DC ? undefined : webAuthToken,
+         webAuthTokenFailed: onWebAuthTokenFailed,
+         mockScenario,
+         accountIds,
+-        hasPasskeySupport,
++        hasPasskeySupport: !IS_TELESRV_WEB_DC && hasPasskeySupport,
+       }, onConnected);
+     } catch (err: any) {
+       // eslint-disable-next-line no-console
+diff --git a/src/components/auth/Auth.tsx b/src/components/auth/Auth.tsx
+index d3eb1ec..37577bb 100644
+--- a/src/components/auth/Auth.tsx
++++ b/src/components/auth/Auth.tsx
+@@ -5,6 +5,7 @@ import { getActions, withGlobal } from '../../global';
+ 
+ import type { GlobalState } from '../../global/types';
+ 
++import { IS_TELESRV_WEB_DC } from '../../config';
+ import { IS_TAURI } from '../../util/browser/globalEnvironment';
+ import { IS_MAC_OS, PLATFORM_ENV } from '../../util/browser/windowEnvironment';
+ 
+@@ -31,10 +32,10 @@ const Auth = ({
+     returnToAuthPhoneNumber, goToAuthQrCode,
+   } = getActions();
+ 
+-  const isMobile = PLATFORM_ENV === 'iOS' || PLATFORM_ENV === 'Android';
++  const usePhoneNumber = IS_TELESRV_WEB_DC || PLATFORM_ENV === 'iOS' || PLATFORM_ENV === 'Android';
+ 
+   const handleChangeAuthorizationMethod = () => {
+-    if (!isMobile) {
++    if (!usePhoneNumber) {
+       goToAuthQrCode();
+     } else {
+       returnToAuthPhoneNumber();
+@@ -42,8 +43,8 @@ const Auth = ({
+   };
+ 
+   useHistoryBack({
+-    isActive: (!isMobile && authState === 'authorizationStateWaitPhoneNumber')
+-      || (isMobile && authState === 'authorizationStateWaitQrCode'),
++    isActive: !IS_TELESRV_WEB_DC && ((!usePhoneNumber && authState === 'authorizationStateWaitPhoneNumber')
++      || (usePhoneNumber && authState === 'authorizationStateWaitQrCode')),
+     onBack: handleChangeAuthorizationMethod,
+   });
+ 
+@@ -64,9 +65,9 @@ const Auth = ({
+       case 'authorizationStateWaitPhoneNumber':
+         return <AuthPhoneNumber />;
+       case 'authorizationStateWaitQrCode':
+-        return <AuthQrCode />;
++        return IS_TELESRV_WEB_DC ? <AuthPhoneNumber /> : <AuthQrCode />;
+       default:
+-        return isMobile ? <AuthPhoneNumber /> : <AuthQrCode />;
++        return usePhoneNumber ? <AuthPhoneNumber /> : <AuthQrCode />;
+     }
+   }
+ 
+@@ -81,9 +82,9 @@ const Auth = ({
+       case 'authorizationStateWaitPhoneNumber':
+         return 3;
+       case 'authorizationStateWaitQrCode':
+-        return 4;
++        return IS_TELESRV_WEB_DC ? 3 : 4;
+       default:
+-        return isMobile ? 3 : 4;
++        return usePhoneNumber ? 3 : 4;
+     }
+   }
+ 
+diff --git a/src/components/auth/AuthPhoneNumber.tsx b/src/components/auth/AuthPhoneNumber.tsx
+index e9d0be3..225df0f 100644
+--- a/src/components/auth/AuthPhoneNumber.tsx
++++ b/src/components/auth/AuthPhoneNumber.tsx
+@@ -6,6 +6,7 @@ import { getActions, withGlobal } from '../../global';
+ import type { ApiCountryCode } from '../../api/types';
+ import type { GlobalState } from '../../global/types';
+ 
++import { IS_TELESRV_WEB_DC } from '../../config';
+ import { requestMeasure } from '../../lib/fasterdom/fasterdom';
+ import { IS_SAFARI, IS_TOUCH_ENV } from '../../util/browser/windowEnvironment';
+ import { preloadImage } from '../../util/files';
+@@ -293,7 +294,7 @@ const AuthPhoneNumber = ({
+               <Loading />
+             )
+           )}
+-          {isAuthReady && (
++          {isAuthReady && !IS_TELESRV_WEB_DC && (
+             <Button
+               className="auth-button"
+               isText
