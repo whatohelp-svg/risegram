@@ -1,4 +1,7 @@
-FROM node:24-bookworm AS risegram-web
+FROM node:24-bookworm-slim AS risegram-web
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates git python3 \
+    && rm -rf /var/lib/apt/lists/*
 WORKDIR /build
 RUN git init upstream \
     && git -C upstream fetch --depth 1 https://github.com/iamxvbaba/gramsrv-telegram-tt.git 003316a04a173983d1df8f0fb9d8113708a1c582 \
