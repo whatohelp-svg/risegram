@@ -1,0 +1,337 @@
+const content = document.querySelector('#content');
+const status = document.querySelector('#status');
+const service = document.body.dataset.service;
+const production = 'https://risegram-risegram.up.railway.app';
+const onPages = location.hostname.endsWith('.github.io');
+let token = sessionStorage.getItem('risegram-service-session');
+
+const errors = {
+  invalid_code: 'Проверьте код из бота.',
+  terms_acceptance_required: 'Примите условия в боте RiseGram и запросите код заново.',
+  market_disabled: 'Маркет временно закрыт.',
+  unauthorized: 'Сессия истекла. Войдите снова.',
+};
+
+function element(tag, text, parent = content) {
+  const item = document.createElement(tag);
+  if (text) item.textContent = text;
+  parent.append(item);
+  return item;
+}
+
+function panel(title) {
+  const section = element('section');
+  section.className = 'module-panel';
+  if (title) element('h2', title, section);
+  return section;
+}
+
+function input(form, title, attributes) {
+  const label = element('label', title, form);
+  return Object.assign(element('input', '', label), { required: true, ...attributes });
+}
+
+function button(parent, title, action) {
+  const control = element('button', title, parent);
+  control.type = 'button';
+  control.addEventListener('click', () => run(control, action));
+  return control;
+}
+
+function submit(form, title, action) {
+  const control = element('button', title, form);
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    if (!control.disabled) run(control, action);
+  });
+}
+
+async function run(control, action) {
+  status.textContent = '';
+  control.disabled = true;
+  try {
+    await action();
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    control.disabled = false;
+  }
+}
+
+async function request(path, body, key) {
+  const headers = {};
+  if (token) headers.Authorization = 'Bearer ' + token;
+  if (body) headers['Content-Type'] = 'application/json';
+  if (key) headers['Idempotency-Key'] = key;
+  const response = await fetch('/api/' + path, {
+    method: body ? 'POST' : 'GET',
+    headers,
+    body: body ? JSON.stringify(body) : undefined,
+    cache: 'no-store',
+  });
+  const data = await response.json();
+  if (response.status === 401 && token) {
+    signOut();
+    login();
+  }
+  if (!response.ok || !data.ok) {
+    throw new Error(data.message || errors[data.error] || data.error || 'Сервис недоступен.');
+  }
+  return data;
+}
+
+function signOut() {
+  token = null;
+  sessionStorage.removeItem('risegram-service-session');
+}
+
+function login() {
+  content.replaceChildren();
+  const form = element('form', '', panel('Вход в RiseGram'));
+  const phone = input(form, 'Номер RiseGram', { type: 'tel', autocomplete: 'tel' });
+  const code = input(form, 'Код из бота', { inputMode: 'numeric', autocomplete: 'one-time-code' });
+  code.parentElement.hidden = true;
+  code.disabled = true;
+  let requestedPhone;
+  submit(form, 'Получить код', async () => {
+    if (requestedPhone !== phone.value) {
+      await request('auth/request', { phone: phone.value });
+      requestedPhone = phone.value;
+      code.disabled = false;
+      code.parentElement.hidden = false;
+      code.focus();
+      form.querySelector('button').textContent = 'Войти';
+      status.textContent = 'Проверьте сообщения в боте RiseGram.';
+      return;
+    }
+    const data = await request('auth/verify', { phone: requestedPhone, code: code.value });
+    token = data.token;
+    sessionStorage.setItem('risegram-service-session', token);
+    await openService();
+  });
+  phone.addEventListener('input', () => {
+    requestedPhone = undefined;
+    code.value = '';
+    code.disabled = true;
+    code.parentElement.hidden = true;
+    form.querySelector('button').textContent = 'Получить код';
+  });
+}
+
+function wallet(user) {
+  const card = element('section');
+  card.className = 'wallet-card';
+  element('span', 'RiseGram · Баланс', card);
+  const gram = element('strong', '', card);
+  const stars = element('span', '', card);
+  function showBalance(balances) {
+    gram.textContent = balances.gram_balance == null ? 'GRAM недоступен' : '◈ ' + balances.gram_balance + ' GRAM';
+    stars.textContent = balances.risestars == null ? 'RiseStars недоступны' : balances.risestars + ' RiseStars';
+  }
+  showBalance(user);
+  const form = element('form', '', panel('Обмен'));
+  const select = element('select', '', element('label', 'Направление', form));
+  element('option', 'GRAM → RiseStars', select).value = 'gram_to_stars';
+  element('option', 'RiseStars → GRAM', select).value = 'stars_to_gram';
+  const amount = input(form, 'Сумма', { type: 'number', min: '0.01', step: '0.01' });
+  let pending;
+  submit(form, 'Обменять', async () => {
+    const body = { direction: select.value, amount: amount.value };
+    if (!pending || JSON.stringify(pending.body) !== JSON.stringify(body)) {
+      pending = { body, key: crypto.randomUUID() };
+    }
+    const data = await request('exchange', pending.body, pending.key);
+    pending = null;
+    amount.value = '';
+    showBalance(data.balances);
+    status.textContent = 'Обмен выполнен.';
+  });
+}
+
+async function market() {
+  const [marketData, inventory] = await Promise.all([request('market?type=username'), request('inventory')]);
+  const marketPanel = panel('Юзернеймы в продаже');
+  const list = element('ul', '', marketPanel);
+  if (!marketData.items.length) element('p', 'Пока нет лотов.', marketPanel);
+  for (const listing of marketData.items) {
+    const row = element('li', '@' + listing.value.replace(/^@/, '') + ' · ' + listing.price + ' RiseStars', list);
+    button(row, 'Купить', async () => {
+      if (!confirm('Купить этот юзернейм за ' + listing.price + ' RiseStars?')) return;
+      await request('market/' + listing.id + '/buy', {});
+      await openService();
+      status.textContent = 'Покупка завершена.';
+    });
+  }
+  const sell = panel('Выставить юзернейм');
+  const items = inventory.items.filter((item) => item.type === 'username');
+  if (!items.length) {
+    element('p', 'В инвентаре пока нет коллекционных юзернеймов.', sell);
+    return;
+  }
+  const form = element('form', '', sell);
+  const item = element('select', '', element('label', 'Юзернейм', form));
+  for (const entry of items) element('option', '@' + entry.value.replace(/^@/, ''), item).value = entry.id;
+  const price = input(form, 'Цена в RiseStars', { type: 'number', min: '1', step: '1' });
+  submit(form, 'Выставить', async () => {
+    await request('market', { item_id: item.value, price: price.value });
+    await openService();
+    status.textContent = 'Лот опубликован.';
+  });
+}
+
+async function games(user) {
+  const balance = element('p');
+  function showBalance(account) {
+    balance.textContent = 'Баланс: ' + (account.gram_balance ?? '—') + ' GRAM · ' +
+      (account.risestars ?? '—') + ' RiseStars';
+  }
+  showBalance(user);
+  element('p', 'Ставки и выигрыши используют общий баланс RiseGram.');
+  const form = element('form', '', panel('Новый раунд'));
+  const kind = element('select', '', element('label', 'Игра', form));
+  element('option', 'Crash Rocket', kind).value = 'crash';
+  element('option', 'Хай-Лоу', kind).value = 'hl';
+  const currency = element('select', '', element('label', 'Валюта', form));
+  element('option', 'RiseStars', currency).value = 'stars';
+  element('option', 'GRAM', currency).value = 'gram';
+  const bet = input(form, 'Ставка', { type: 'number', min: '1', max: '100000000', step: '1' });
+  currency.addEventListener('change', () => {
+    bet.step = currency.value === 'gram' ? '0.01' : '1';
+  });
+
+  const table = panel('Текущий раунд');
+  const stage = element('div', '', table);
+  stage.className = 'game-stage';
+  const icon = element('span', '', stage);
+  const output = element('output', '', stage);
+  const result = element('p', '', table);
+  let round;
+  let serverOffset = 0;
+  let pendingStart;
+  let busy = false;
+  let timer;
+  let poll;
+  const higher = button(table, 'Выше', () => play('hi'));
+  const lower = button(table, 'Ниже', () => play('lo'));
+  const cash = button(table, 'Забрать', () => play('cash'));
+  submit(form, 'Поставить', async () => {
+    if (busy) return;
+    const body = { kind: kind.value, currency: currency.value, bet: bet.value };
+    const intent = JSON.stringify(body);
+    if (!pendingStart || pendingStart.intent !== intent) pendingStart = { intent, key: crypto.randomUUID() };
+    busy = true;
+    try {
+      const data = await request('games/round', body, pendingStart.key);
+      pendingStart = undefined;
+      render(data.round);
+      showBalance((await request('me')).user);
+    } finally {
+      busy = false;
+      updateControls();
+    }
+  });
+
+  async function play(action) {
+    if (busy || !round || round.status !== 'active') return;
+    busy = true;
+    updateControls();
+    try {
+      const { round: updated } = await request('games/round/' + round.id, { action, version: round.version });
+      render(updated);
+      if (updated.status !== 'active') showBalance((await request('me')).user);
+    } finally {
+      busy = false;
+      updateControls();
+    }
+  }
+
+  function updateControls() {
+    const active = round?.status === 'active';
+    const isCards = round?.kind === 'hl';
+    form.parentElement.hidden = Boolean(active);
+    table.hidden = !round;
+    higher.hidden = lower.hidden = !active || !isCards;
+    higher.disabled = busy || !round?.can_guess_higher;
+    lower.disabled = busy || !round?.can_guess_lower;
+    cash.hidden = !active;
+    cash.disabled = busy || !active || (!isCards && Date.now() / 1000 + serverOffset < round.starts_at);
+  }
+
+  function render(next) {
+    clearInterval(timer);
+    clearTimeout(poll);
+    round = next;
+    updateControls();
+    if (!next) return;
+    serverOffset = next.server_time - Date.now() / 1000;
+    updateControls();
+    const active = next.status === 'active';
+    const rocket = next.kind === 'crash';
+    icon.textContent = rocket ? (next.status === 'lost' ? '💥' : '🚀') : next.card;
+    result.textContent = ({
+      won: 'Выигрыш: ' + next.payout + (next.currency === 'gram' ? ' GRAM' : ' RiseStars'),
+      lost: 'Раунд проигран.',
+      refunded: 'Ставка возвращена.',
+    })[next.status] || '';
+    const setFactor = (factor) => {
+      output.textContent = ' · ' + factor.toFixed(2).replace('.', ',') + '×';
+    };
+    setFactor(next.multiplier);
+    stage.classList.remove('is-running');
+    if (!active || !rocket) return;
+    const animate = () => {
+      if (!token || !stage.isConnected) {
+        clearInterval(timer);
+        clearTimeout(poll);
+        return;
+      }
+      const elapsed = Date.now() / 1000 + serverOffset - next.starts_at;
+      stage.classList.toggle('is-running', elapsed >= 0);
+      if (elapsed < 0) output.textContent = ' Старт через ' + Math.ceil(-elapsed) + ' с';
+      else setFactor(Math.min(100, Math.exp(next.growth * elapsed)));
+      updateControls();
+    };
+    timer = setInterval(animate, 60);
+    animate();
+    async function check() {
+      if (!token || !stage.isConnected || round !== next) return;
+      if (!busy) {
+        try {
+          const { round: updated } = await request('games/round');
+          if (round !== next) return;
+          if (updated?.status !== 'active' || updated.id !== next.id) {
+            render(updated);
+            showBalance((await request('me')).user);
+            return;
+          }
+        } catch (error) {
+          status.textContent = error.message;
+        }
+      }
+      poll = setTimeout(check, 400);
+    }
+    poll = setTimeout(check, 400);
+  }
+
+  render((await request('games/round')).round);
+}
+
+async function openService() {
+  const { user } = await request('me');
+  content.replaceChildren();
+  button(content, 'Выйти', () => {
+    signOut();
+    login();
+  });
+  if (service === 'wallet') wallet(user);
+  else if (service === 'games') await games(user);
+  else await market();
+}
+
+if (onPages) {
+  element('a', 'Открыть в RiseGram').href = production + '/' + service + '/';
+} else if (token) {
+  openService().catch((error) => { status.textContent = error.message; });
+} else {
+  login();
+}

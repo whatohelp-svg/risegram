@@ -13,6 +13,19 @@ jobs:
   python-tests:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_DB: risegram_web_test
+          POSTGRES_PASSWORD: web-test
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+        ports:
+          - 5432:5432
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -33,4 +46,6 @@ jobs:
         run: python -m compileall -q .
 
       - name: Run tests
+        env:
+          RISEGRAM_WEB_TEST_DSN: postgresql://postgres:web-test@localhost:5432/risegram_web_test
         run: python -m unittest discover -s tests -v

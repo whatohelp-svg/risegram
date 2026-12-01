@@ -10,7 +10,6 @@ import os
 from urllib.parse import urlsplit
 import logging
 import math
-import random
 import re
 import secrets
 import sqlite3
@@ -19,7 +18,7 @@ import time
 from aiogram import BaseMiddleware, Bot, Dispatcher, F, Router
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
-from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, TelegramRetryAfter
+from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
 from aiogram.filters import Command, CommandStart, StateFilter
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
@@ -1927,61 +1926,15 @@ async def msg_transfer_amount(message: Message, state: FSMContext, user: dict):
 # Ставки: 💎 Gram или ⭐ RiseStars. Это внутренние валюты экосистемы, вывода денег нет.
 # Шансы честные и открытые: возврат игроку ≈ 96% (house edge задаётся в config.py).
 
-CUR = {"gram": ("💎", "Gram", "gram_balance"), "stars": ("⭐", "RiseStars", "risestars")}
-GAME_TITLES = {"crash": "🚀 Crash Rocket", "hl": "🃏 Хай-Лоу"}
-
-crash_tasks: dict[int, asyncio.Task] = {}
-crash_live: dict[int, dict] = {}
-hl_tasks: dict[int, asyncio.Task] = {}
-hl_live: dict[int, dict] = {}
-starting: set[int] = set()
-
-
-def cur_sym(c: str) -> str:
-    return CUR.get(c, CUR["gram"])[0]
-
-
-def cur_name(c: str) -> str:
-    return CUR.get(c, CUR["gram"])[1]
-
-
-def cur_col(c: str) -> str:
-    return CUR.get(c, CUR["gram"])[2]
-
-
-def money(c: str, x: float) -> str:
-    return f"{fmt_num(x)} {cur_sym(c)}"
-
-
-def bet_limits(c: str) -> tuple[float, float]:
-    return config.GAME_LIMITS.get(c, config.GAME_LIMITS["gram"])
-
-
-def in_game(uid: int) -> bool:
-    return uid in crash_live or uid in hl_live or uid in starting
-
-
 async def games_hub(event, user: dict):
     if not await need_feature(event, "games"):
         return
-    st = await db.game_stats(user["tg_id"])
-    text = (
-        "🎮 <b>Игровой зал</b>\n\n"
-        "🚀 <b>Crash Rocket</b> — заберите выигрыш до того, как ракета упадёт.\n"
-        "🃏 <b>Хай-Лоу</b> — угадывайте, будет ли следующая карта выше или ниже.\n\n"
-        "Ставки: 💎 Gram или ⭐ RiseStars. Это внутриигровые валюты, вывода нет. "
-        f"Шансы честные, возврат игроку ≈ {round((1 - config.CRASH_HOUSE_EDGE) * 100)}%.\n\n"
-        f"💎 <b>{fmt_num(user['gram_balance'])}</b> · ⭐ <b>{fmt_num(user['risestars'])}</b>\n"
-        f"Сыграно: {st['played']} · побед: {st['wins']}"
-    )
+    url = local_miniapp_url().removesuffix("/miniapp") or "https://risegram-risegram.up.railway.app"
     await show(
         event,
-        text,
-        kb(
-            [btn("🚀 Crash Rocket", "game:pick:crash", style="success"), btn("🃏 Хай-Лоу", "game:pick:hl", style="primary")],
-            [btn("🎁 Ежедневный бонус", "more:bonus")],
-            back_row("menu:more"),
-        ),
+        "🎮 <b>Игровой зал</b>\n\nCrash Rocket и Хай-Лоу доступны на сайте RiseGram.",
+        kb([btn("🎮 Открыть игры", url=url + "/games/", style="primary")],
+           [btn("🎁 Ежедневный бонус", "more:bonus")], back_row("menu:more")),
     )
 
 
@@ -1998,352 +1951,24 @@ async def cb_games(call: CallbackQuery, user: dict):
 
 @router.callback_query(F.data.startswith("game:pick:"))
 async def cb_game_pick(call: CallbackQuery, user: dict):
-    if not await need_feature(call, "games"):
-        return
-    game = call.data.split(":")[2]
-    if game not in GAME_TITLES:
-        return
-    if in_game(user["tg_id"]):
-        await call.answer("У вас уже идёт игра.", show_alert=True)
-        return
-    await show(
-        call,
-        f"{GAME_TITLES[game]}\n\nВыберите валюту ставки:\n{await client_wallet_line(user)}",
-        kb(
-            [btn("💎 Gram", f"game:bet:{game}:gram", style="primary"), btn("⭐ RiseStars", f"game:bet:{game}:stars", style="success")],
-            back_row("games:hub"),
-        ),
-    )
+    await games_hub(call, user)
 
 
 @router.callback_query(F.data.startswith("game:bet:"))
 async def cb_game_bet(call: CallbackQuery, user: dict, state: FSMContext):
-    if not await need_feature(call, "games"):
-        return
-    parts = call.data.split(":")
-    game, cur = parts[2], parts[3]
-    if game not in GAME_TITLES or cur not in CUR:
-        return
-    if in_game(user["tg_id"]):
-        await call.answer("У вас уже идёт игра.", show_alert=True)
-        return
-    lo, hi = bet_limits(cur)
-    await state.set_state(Flow.game_bet)
-    await state.update_data(game=game, cur=cur)
-    await show(
-        call,
-        f"{GAME_TITLES[game]} · {cur_sym(cur)} {cur_name(cur)}\n\n"
-        f"Введите ставку от {fmt_num(lo)} до {fmt_num(hi)} {cur_sym(cur)}.\n"
-        f"Баланс: <b>{money(cur, user[cur_col(cur)])}</b>",
-        cancel_kb("games:hub"),
-    )
+    await state.clear()
+    await games_hub(call, user)
 
 
 @router.message(StateFilter(Flow.game_bet), F.text)
 async def msg_game_bet(message: Message, state: FSMContext, user: dict):
-    if not await need_feature(message, "games"):
-        return
-    data = await state.get_data()
-    game, cur = data.get("game"), data.get("cur")
-    if game not in GAME_TITLES or cur not in CUR:
-        await state.clear()
-        await message.answer("Сессия устарела. Откройте /games заново.")
-        return
-    try:
-        bet = float(message.text.replace(" ", "").replace(",", "."))
-        if cur == "stars" and not bet.is_integer():
-            await message.answer("Ставка в звёздах должна быть целой.")
-            return
-        bet = round(bet, 2)
-    except ValueError:
-        await message.answer("Введите число.")
-        return
-    lo, hi = bet_limits(cur)
-    if not math.isfinite(bet) or not lo <= bet <= hi:
-        await message.answer(f"Ставка от {fmt_num(lo)} до {fmt_num(hi)} {cur_sym(cur)}.")
-        return
-    uid = user["tg_id"]
-    if in_game(uid):
-        await message.answer("У вас уже идёт игра.")
-        return
     await state.clear()
-    starting.add(uid)
-    try:
-        if game == "crash":
-            await start_crash(message, uid, bet, cur)
-        else:
-            await start_hl(message, uid, bet, cur)
-    finally:
-        starting.discard(uid)
+    await games_hub(message, user)
 
 
-# ─── Crash Rocket ───────────────────────────────────────────────────────────
-
-
-def crash_point() -> float:
-    """P(crash >= x) = (1 - edge) / x, ожидаемый возврат при любой цели = 1 - edge."""
-    r = secrets.randbelow(10**9) / 10**9
-    if r < config.CRASH_HOUSE_EDGE:
-        return 1.0
-    return min(config.CRASH_MAX_MULTIPLIER, math.floor((1 - config.CRASH_HOUSE_EDGE) / (1 - r) * 100) / 100)
-
-
-def mult_at(t: float) -> float:
-    return min(config.CRASH_MAX_MULTIPLIER, math.floor(math.exp(min(config.CRASH_GROWTH_PER_SECOND * t, 20.0)) * 100) / 100)
-
-
-def crash_kb(gid: int, win: float, cur: str):
-    return kb([btn(f"💰 Забрать {money(cur, win)}", f"crash:cash:{gid}", style="success")])
-
-
-async def start_crash(message: Message, uid: int, bet: float, cur: str):
-    cp = crash_point()
-    gid = await economy.start(await db.get_user(uid), "Crash Rocket", cur, bet, f"{message.chat.id}:{message.message_id}")
-    if gid is None:
-        await message.answer(f"❌ Недостаточно {cur_name(cur)}.")
-        return
-    msg = await message.answer(
-        f"🚀 Ракета взлетает… ×1.00\nСтавка: {money(cur, bet)}", reply_markup=crash_kb(gid, bet, cur)
-    )
-    crash_live[uid] = {"gid": gid, "bet": bet, "cur": cur, "cp": cp, "t0": time.monotonic(), "msg": msg, "done": False}
-    crash_tasks[uid] = asyncio.create_task(run_crash(message.bot, uid))
-
-
-async def finish_crash(uid: int, won: bool, mult: float):
-    g = crash_live.get(uid)
-    if not g or g["done"]:
-        return
-    g["done"] = True
-    cur = g["cur"]
-    payout = round(g["bet"] * mult, 0 if cur == "stars" else 2) if won else 0.0
-    ok = await economy.record_result(g["gid"], won, payout)
-    crash_live.pop(uid, None)
-    if not ok:
-        return
-    user = await native_wallet(await db.get_user(uid))
-    bal = money(cur, user[cur_col(cur)]) if user else "—"
-    if won:
-        text = f"✅ Забрали на ×{mult:.2f}! Выигрыш <b>{money(cur, payout)}</b>\nБаланс: {bal}"
-    else:
-        text = f"💥 Ракета упала на ×{g['cp']:.2f}. Ставка {money(cur, g['bet'])} потеряна.\nБаланс: {bal}"
-    markup = kb([btn("🚀 Ещё раз", "game:pick:crash", style="success")], [btn("🎮 Игры", "games:hub")])
-    try:
-        await g["msg"].edit_text(text, reply_markup=markup)
-    except TelegramBadRequest:
-        await g["msg"].answer(text, reply_markup=markup)
-
-
-async def run_crash(bot: Bot, uid: int):
-    try:
-        g = crash_live.get(uid)
-        while g and not g["done"]:
-            await asyncio.sleep(config.CRASH_TICK_SECONDS)
-            g = crash_live.get(uid)
-            if not g or g["done"]:
-                return
-            m = mult_at(time.monotonic() - g["t0"])
-            if m >= g["cp"]:
-                await finish_crash(uid, False, g["cp"])
-                return
-            try:
-                await g["msg"].edit_text(
-                    f"🚀 Ракета летит… <b>×{m:.2f}</b>\nСтавка: {money(g['cur'], g['bet'])}",
-                    reply_markup=crash_kb(g["gid"], round(g["bet"] * m, 0 if g["cur"] == "stars" else 2), g["cur"]),
-                )
-            except TelegramRetryAfter as e:
-                await asyncio.sleep(e.retry_after)
-            except TelegramBadRequest:
-                pass
-    except asyncio.CancelledError:
-        raise
-    except Exception:
-        log.exception("crash loop failed uid=%s", uid)
-        g = crash_live.pop(uid, None)
-        if g and not g["done"]:
-            await economy.record_result(g["gid"], False, 0, status="refunded")
-    finally:
-        crash_tasks.pop(uid, None)
-
-
-@router.callback_query(F.data.startswith("crash:cash:"))
-async def cb_crash_cash(call: CallbackQuery):
-    linked = await db.get_by_telegram(call.from_user.id)
-    if not linked:
-        await call.answer("Аккаунт не найден.", show_alert=True)
-        return
-    uid = linked["tg_id"]
-    g = crash_live.get(uid)
-    if not g or g["done"] or g["gid"] != int(call.data.split(":")[2]):
-        await call.answer("Игра уже закончилась.")
-        return
-    m = mult_at(time.monotonic() - g["t0"])
-    if m >= g["cp"]:  # ракета уже упала, кнопка нажата поздно
-        await finish_crash(uid, False, g["cp"])
-        return
-    await finish_crash(uid, True, m)
-
-
-# ─── Хай-Лоу ────────────────────────────────────────────────────────────────
-# Карта 1..13 (A..K) тянется равновероятно. Угадал «выше/ниже» — множитель растёт на (1 - edge) / шанс.
-# Одинаковая карта = проигрыш (она входит в расчёт шанса). Можно забрать выигрыш на любом шаге.
-
-RANKS = ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"]
-SUITS = ["♠", "♥", "♦", "♣"]
-
-
-def card_str(rank: int, suit: str) -> str:
-    return f"{RANKS[rank - 1]}{suit}"
-
-
-def hl_p(rank: int, direction: str) -> float:
-    return (13 - rank) / 13 if direction == "hi" else (rank - 1) / 13
-
-
-def hl_next_mult(mult: float, p: float) -> float:
-    return min(config.HL_MAX_MULTIPLIER, math.floor(mult * (1 - config.HL_HOUSE_EDGE) / p * 100) / 100)
-
-
-def hl_cash_value(g: dict) -> float:
-    return round(g["bet"] * g["mult"], 0 if g["cur"] == "stars" else 2)
-
-
-def hl_text(g: dict) -> str:
-    return (
-        "🃏 <b>Хай-Лоу</b>\n\n"
-        f"Карта: <b>{card_str(g['rank'], g['suit'])}</b>\n"
-        f"Угадано подряд: {g['steps']} · множитель <b>×{g['mult']:.2f}</b>\n"
-        f"Ставка: {money(g['cur'], g['bet'])} · забрать сейчас: <b>{money(g['cur'], hl_cash_value(g))}</b>\n\n"
-        f"{esc(' → '.join(g['history'][-8:]))}\n\n"
-        "<i>Такая же карта — проигрыш. Угадали — рискуйте дальше или заберите.</i>"
-    )
-
-
-def hl_kb(g: dict):
-    row = []
-    for d, label, style in (("hi", "⬆️ Выше", "success"), ("lo", "⬇️ Ниже", "primary")):
-        p = hl_p(g["rank"], d)
-        if p > 0:
-            row.append(btn(f"{label} ×{hl_next_mult(g['mult'], p):.2f}", f"hl:go:{g['gid']}:{d}", style=style))
-    cash = "💰 Забрать ставку" if g["steps"] == 0 else f"💰 Забрать {money(g['cur'], hl_cash_value(g))}"
-    return kb(row, [btn(cash, f"hl:cash:{g['gid']}")])
-
-
-async def start_hl(message: Message, uid: int, bet: float, cur: str):
-    gid = await economy.start(await db.get_user(uid), "Хай-Лоу", cur, bet, f"{message.chat.id}:{message.message_id}")
-    if gid is None:
-        await message.answer(f"❌ Недостаточно {cur_name(cur)}.")
-        return
-    g = {
-        "gid": gid, "bet": bet, "cur": cur, "rank": secrets.randbelow(13) + 1, "suit": random.choice(SUITS),
-        "mult": 1.0, "steps": 0, "done": False, "busy": False, "last": time.monotonic(),
-    }
-    g["history"] = [card_str(g["rank"], g["suit"])]
-    hl_live[uid] = g
-    hl_tasks[uid] = asyncio.create_task(hl_watchdog(uid, gid))
-    g["msg"] = await message.answer(hl_text(g), reply_markup=hl_kb(g))
-
-
-async def finish_hl(uid: int, won: bool, note: str = ""):
-    g = hl_live.get(uid)
-    if not g or g["done"]:
-        return
-    g["done"] = True
-    cur = g["cur"]
-    if won and g["steps"] == 0:
-        ok = await economy.record_result(g["gid"], True, g["bet"], status="refunded")
-        text = f"↩️ Ставка возвращена: {money(cur, g['bet'])}."
-    elif won:
-        payout = hl_cash_value(g)
-        ok = await economy.record_result(g["gid"], True, payout)
-        text = f"✅ Забрали на ×{g['mult']:.2f}! Выигрыш <b>{money(cur, payout)}</b>" + (f" ({esc(note)})" if note else "")
-    else:
-        ok = await economy.record_result(g["gid"], False, 0.0)
-        text = f"💥 Выпала {card_str(g['rank'], g['suit'])}: не угадали. Ставка {money(cur, g['bet'])} потеряна."
-    hl_live.pop(uid, None)
-    t = hl_tasks.pop(uid, None)
-    if t and t is not asyncio.current_task():
-        t.cancel()
-    if not ok:
-        return
-    user = await native_wallet(await db.get_user(uid))
-    text += f"\nБаланс: {money(cur, user[cur_col(cur)]) if user else '—'}"
-    markup = kb([btn("🃏 Ещё раз", "game:pick:hl", style="success")], [btn("🎮 Игры", "games:hub")])
-    try:
-        await g["msg"].edit_text(text, reply_markup=markup)
-    except TelegramBadRequest:
-        await g["msg"].answer(text, reply_markup=markup)
-
-
-async def hl_watchdog(uid: int, gid: int):
-    """Забытая игра закрывается сама: выплата по текущему множителю (или возврат ставки, если шагов не было)."""
-    try:
-        while True:
-            await asyncio.sleep(30)
-            g = hl_live.get(uid)
-            if not g or g["gid"] != gid or g["done"]:
-                return
-            if time.monotonic() - g["last"] > config.HL_IDLE_SECONDS:
-                await finish_hl(uid, True, note="игра простаивала, выигрыш забран автоматически")
-                return
-    except asyncio.CancelledError:
-        raise
-    except Exception:
-        log.exception("hl watchdog failed uid=%s", uid)
-
-
-@router.callback_query(F.data.startswith("hl:go:"))
-async def cb_hl_go(call: CallbackQuery):
-    linked = await db.get_by_telegram(call.from_user.id)
-    if not linked:
-        await call.answer("Аккаунт не найден.", show_alert=True)
-        return
-    uid = linked["tg_id"]
-    parts = call.data.split(":")
-    g = hl_live.get(uid)
-    if not g or g["done"] or g["gid"] != int(parts[2]) or parts[3] not in ("hi", "lo"):
-        await call.answer("Игра уже закончилась.")
-        return
-    d = parts[3]
-    p = hl_p(g["rank"], d)
-    if g["busy"] or p <= 0:
-        return
-    g["busy"] = True
-    try:
-        old = g["rank"]
-        g["rank"], g["suit"] = secrets.randbelow(13) + 1, random.choice(SUITS)
-        g["last"] = time.monotonic()
-        g["history"].append(card_str(g["rank"], g["suit"]))
-        if not (g["rank"] > old if d == "hi" else g["rank"] < old):
-            await finish_hl(uid, False)
-            return
-        g["mult"] = hl_next_mult(g["mult"], p)
-        g["steps"] += 1
-        if g["mult"] >= config.HL_MAX_MULTIPLIER:
-            await finish_hl(uid, True, note="достигнут максимальный множитель")
-            return
-        try:
-            await g["msg"].edit_text(hl_text(g), reply_markup=hl_kb(g))
-        except TelegramBadRequest:
-            pass
-    finally:
-        g["busy"] = False
-
-
-@router.callback_query(F.data.startswith("hl:cash:"))
-async def cb_hl_cash(call: CallbackQuery):
-    linked = await db.get_by_telegram(call.from_user.id)
-    if not linked:
-        await call.answer("Аккаунт не найден.", show_alert=True)
-        return
-    uid = linked["tg_id"]
-    g = hl_live.get(uid)
-    if not g or g["done"] or g["gid"] != int(call.data.split(":")[2]):
-        await call.answer("Игра уже закончилась.")
-        return
-    if g["busy"]:
-        return
-    g["busy"] = True
-    await finish_hl(uid, True)
+@router.callback_query(F.data.startswith(("crash:cash:", "hl:go:", "hl:cash:")))
+async def cb_legacy_game(call: CallbackQuery, user: dict):
+    await games_hub(call, user)
 
 
 # ═══════════════════════════ Маркет (за RiseStars) ══════════════════════════
@@ -2626,14 +2251,8 @@ async def recover_wallet_jobs(bot):
     while True:
         try:
             for result in await db.fetchall("SELECT game_id FROM native_game_results"):
-                gid = result["game_id"]
-                await economy.deliver_result(gid)
-                for games in (crash_live, hl_live):
-                    for uid, game in list(games.items()):
-                        if game["gid"] == gid and game["done"]:
-                            games.pop(uid, None)
-            live = [g["gid"] for g in (*crash_live.values(), *hl_live.values()) if not g.get("done")]
-            await economy.maintain_games(live)
+                await economy.deliver_result(result["game_id"])
+            await economy.maintain_games([])
             for job in await db.fetchall("SELECT key FROM native_wallet_jobs WHERE status='pending' ORDER BY rowid"):
                 try:
                     await economy.deliver(job["key"])
@@ -2735,8 +2354,6 @@ async def main():
                              support_branding, drop_publisher, return_exceptions=True)
         if runner:
             await runner.cleanup()
-        for t in list(crash_tasks.values()) + list(hl_tasks.values()):
-            t.cancel()
         await bot.session.close()
 
 

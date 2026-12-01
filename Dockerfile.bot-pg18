@@ -1,3 +1,23 @@
+FROM node:24-bookworm-slim AS risegram-web
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates git python3 \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /build
+RUN git init upstream \
+    && git -C upstream fetch --depth 1 https://github.com/iamxvbaba/gramsrv-telegram-tt.git 003316a04a173983d1df8f0fb9d8113708a1c582 \
+    && git -C upstream checkout --detach FETCH_HEAD
+COPY web-client /build/web-client
+RUN python3 /build/web-client/configure.py /build/upstream \
+    && git -C upstream apply /build/web-client/regular-gift-quantity.patch /build/web-client/phone-auth.patch
+WORKDIR /build/upstream
+RUN git config --global url.https://github.com/.insteadOf ssh://git@github.com/ \
+    && npm ci --no-audit --no-fund
+RUN APP_NAME=RiseGram APP_TITLE=RiseGram \
+    BASE_URL=https://risegram-risegram.up.railway.app/web/ \
+    TELESRV_WEB_DC_HOST=risegram-risegram.up.railway.app TELESRV_WEB_DC_PORT=443 \
+    TELEGRAM_API_ID=100000 TELEGRAM_API_HASH=00000000000000000000000000000000 \
+    npm run build:production
+
 # RiseGram bot runtime with PostgreSQL 18 client for consistent offline backups.
 # This is a Python bot container — it MUST NOT run a PostgreSQL server.
 FROM postgres:18-trixie
@@ -13,6 +33,7 @@ COPY requirements.txt /app/requirements.txt
 RUN python3 -m venv /opt/risegram-venv \
     && /opt/risegram-venv/bin/pip install --no-cache-dir -r /app/requirements.txt
 COPY . /app/
+COPY --from=risegram-web /build/upstream/dist /app/web-dist
 ENV PATH="/opt/risegram-venv/bin:/usr/lib/postgresql/18/bin:${PATH}"
 STOPSIGNAL SIGTERM
 ENTRYPOINT ["/opt/risegram-venv/bin/python"]
