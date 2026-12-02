@@ -28,6 +28,29 @@ index a471771..7994891 100644
        }, onConnected);
      } catch (err: any) {
        // eslint-disable-next-line no-console
+diff --git a/src/assets/risegram-login-logo.svg b/src/assets/risegram-login-logo.svg
+new file mode 100644
+index 0000000..3a56e21
+--- /dev/null
++++ b/src/assets/risegram-login-logo.svg
+@@ -0,0 +1,4 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="160 160 960 960">
++  <circle cx="640" cy="640" r="480" fill="#000"/>
++  <path fill="#fff" d="M847 438C714 434 510 496 374 623c-21 19-26 37-9 59 21 26 77 37 125 34 13-1 23-7 32-15l121-112c19-17 42-15 57 4 16 19 13 42-2 56l-82 79c-18 17-19 35-8 54 25 39 91 80 150 92 18 4 31-2 41-17 45-70 82-241 82-351 0-37-5-65-34-68Z"/>
++</svg>
+diff --git a/src/components/auth/Auth.scss b/src/components/auth/Auth.scss
+index 43bbe63..ee74b9d 100644
+--- a/src/components/auth/Auth.scss
++++ b/src/components/auth/Auth.scss
+@@ -36,4 +36,8 @@
+   #logo {
+     background: url("../../assets/telegram-logo.svg") center no-repeat;
+     background-size: 100%;
++
++    &.risegram-logo {
++      background-image: url("../../assets/risegram-login-logo.svg");
++    }
+   }
 diff --git a/src/components/auth/Auth.tsx b/src/components/auth/Auth.tsx
 index d3eb1ec..37577bb 100644
 --- a/src/components/auth/Auth.tsx
@@ -89,17 +112,28 @@ index d3eb1ec..37577bb 100644
    }
  
 diff --git a/src/components/auth/AuthPhoneNumber.tsx b/src/components/auth/AuthPhoneNumber.tsx
-index e9d0be3..225df0f 100644
+index e9d0be3..4737cd0 100644
 --- a/src/components/auth/AuthPhoneNumber.tsx
 +++ b/src/components/auth/AuthPhoneNumber.tsx
 @@ -6,6 +6,7 @@ import { getActions, withGlobal } from '../../global';
  import type { ApiCountryCode } from '../../api/types';
  import type { GlobalState } from '../../global/types';
  
-+import { IS_TELESRV_WEB_DC } from '../../config';
++import { APP_NAME, IS_TELESRV_WEB_DC } from '../../config';
  import { requestMeasure } from '../../lib/fasterdom/fasterdom';
  import { IS_SAFARI, IS_TOUCH_ENV } from '../../util/browser/windowEnvironment';
  import { preloadImage } from '../../util/files';
+@@ -253,8 +254,8 @@ const AuthPhoneNumber = ({
+         />
+       )}
+       <div className="auth-form">
+-        <div id="logo" />
+-        <h1>{lang('AuthTitle')}</h1>
++        <div id="logo" className={IS_TELESRV_WEB_DC ? 'risegram-logo' : undefined} aria-hidden="true" />
++        <h1>{IS_TELESRV_WEB_DC ? APP_NAME : lang('AuthTitle')}</h1>
+         <p className="note">{lang('StartText')}</p>
+         <form className="form" action="" onSubmit={handleSubmit}>
+           <CountryCodeInput
 @@ -293,7 +294,7 @@ const AuthPhoneNumber = ({
                <Loading />
              )
