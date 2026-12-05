@@ -11,36 +11,36 @@ let section = 'overview';
 let busy = false;
 
 const modules = {
-  overview: ['Обзор', 'Управление', 'layout-grid', 'iris', 'Основные показатели и быстрый доступ к разделам RiseGram.'],
-  stats: ['Аналитика', 'Управление', 'chart-column', 'aqua', 'Регистрации, активность игроков, покупки и движение лотов за последние дни.'],
-  users: ['Пользователи', 'Аккаунты', 'users', 'aqua', 'Поиск по имени или номеру, статусы и карточки пользователей RiseGram.'],
-  vermenu: ['Верификации', 'Аккаунты', 'badge-check', 'mint', 'Метки подтверждения для аккаунтов, групп и каналов.'],
-  nftmenu: ['NFT-юзернеймы', 'Аккаунты', 'at-sign', 'iris', 'Управление коллекционными именами и их владельцами.'],
-  legacy: ['Перенос номеров', 'Аккаунты', 'phone-forwarded', 'aqua', 'Номера для привязки к аккаунтам, созданным в прошлых версиях.'],
-  localgifts: ['Подарки', 'Экономика', 'gift', 'rose', 'Коллекции, цены, тиражи и расписание новых дропов.'],
-  mkt: ['Маркет', 'Экономика', 'store', 'aqua', 'Лоты с коллекционными именами и номерами.'],
-  buys: ['Покупки', 'Экономика', 'receipt', 'mint', 'История платежей, статусы и управление возвратами.'],
-  grant: ['Валюта', 'Экономика', 'wallet', 'gold', 'Пополнения и списания GRAM и RiseStars.'],
-  postmenu: ['Звёзды поста', 'Экономика', 'star', 'gold', 'Управление административными звёздами на публикациях.'],
-  scam: ['Жалобы', 'Модерация', 'shield-alert', 'rose', 'Проверьте обращения о SCAM и FAKE и примите решение по заявке.'],
-  risks: ['Выдать SCAM / FAKE', 'Модерация', 'shield-alert', 'rose', 'Поставить предупреждение об обмане или поддельном профиле.'],
-  riskclear: ['Снять SCAM / FAKE', 'Модерация', 'shield-check', 'mint', 'Снять предупреждение с аккаунта, группы или канала.'],
-  ban: ['Блокировки', 'Модерация', 'hammer', 'rose', 'Изменить статус блокировки конкретного игрока.'],
-  sup: ['Поддержка', 'Модерация', 'life-buoy', 'aqua', 'История обращений и инструменты поддержки клиентов.'],
-  recoverlist: ['Восстановление', 'Аккаунты', 'rotate-ccw', 'mint', 'Аккаунты с активным сроком восстановления и поиск запросов из клиента.'],
-  restorephone: ['Поиск восстановления', 'Аккаунты', 'rotate-ccw', 'mint', 'Найти запрос на восстановление по номеру или имени.'],
-  delphone: ['Отложенное удаление', 'Аккаунты', 'trash-2', 'gold', 'Запустить 30-дневный срок, в течение которого аккаунт можно восстановить.'],
-  purgephone: ['Удаление навсегда', 'Аккаунты', 'trash-2', 'rose', 'Сразу запустить удаление после проверки аккаунта и подтверждения владельца.'],
-  feat: ['Функции', 'Настройки', 'toggle-left', 'mint', 'Переключатели отдельных модулей RiseGram.'],
-  tasks: ['Задания', 'Настройки', 'list-checks', 'gold', 'Кампании, награды и число выполнений.'],
-  testers: ['Тестеры', 'Настройки', 'flask-conical', 'iris', 'Команда тестирования и управление доступом.'],
-  cast: ['Рассылка', 'Настройки', 'megaphone', 'iris', 'Подготовить сообщение, проверить его и отправить игрокам.'],
-  logs: ['Журнал действий', 'Настройки', 'scroll-text', 'aqua', 'Последние действия админки в хронологическом порядке.'],
-  autojoin: ['Автовступление', 'Настройки', 'user-round-plus', 'mint', 'Пространства, к которым подключаются новые аккаунты.'],
-  maint: ['Техработы', 'Настройки', 'wrench', 'gold', 'Просмотреть состояние сервиса и переключить режим техработ.'],
-  admins: ['Администраторы', 'Настройки', 'shield', 'iris', 'Назначить администратора или отозвать доступ к панели.'],
-  dbmenu: ['База данных', 'Настройки', 'database', 'iris', 'Обслуживание хранилища RiseGram и просмотр состояния.'],
-  command: ['Команды', 'Настройки', 'wrench', 'iris', 'Результат выполнения команды.'],
+  overview: ['Обзор', 'Управление', 'layout-grid', 'silver', 'Основные показатели и быстрый доступ к разделам RiseGram.'],
+  stats: ['Аналитика', 'Управление', 'chart-column', 'bright', 'Регистрации, активность игроков, покупки и движение лотов за последние дни.'],
+  users: ['Пользователи', 'Аккаунты', 'users', 'bright', 'Поиск по имени или номеру, статусы и карточки пользователей RiseGram.'],
+  vermenu: ['Верификации', 'Аккаунты', 'badge-check', 'pearl', 'Метки подтверждения для аккаунтов, групп и каналов.'],
+  nftmenu: ['NFT-юзернеймы', 'Аккаунты', 'at-sign', 'silver', 'Управление коллекционными именами и их владельцами.'],
+  legacy: ['Перенос номеров', 'Аккаунты', 'phone-forwarded', 'bright', 'Номера для привязки к аккаунтам, созданным в прошлых версиях.'],
+  localgifts: ['Подарки', 'Экономика', 'gift', 'steel', 'Коллекции, цены, тиражи и расписание новых дропов.'],
+  mkt: ['Маркет', 'Экономика', 'store', 'bright', 'Лоты с коллекционными именами и номерами.'],
+  buys: ['Покупки', 'Экономика', 'receipt', 'pearl', 'История платежей, статусы и управление возвратами.'],
+  grant: ['Валюта', 'Экономика', 'wallet', 'light', 'Пополнения и списания GRAM и RiseStars.'],
+  postmenu: ['Звёзды поста', 'Экономика', 'star', 'light', 'Управление административными звёздами на публикациях.'],
+  scam: ['Жалобы', 'Модерация', 'shield-alert', 'steel', 'Проверьте обращения о SCAM и FAKE и примите решение по заявке.'],
+  risks: ['Выдать SCAM / FAKE', 'Модерация', 'shield-alert', 'steel', 'Поставить предупреждение об обмане или поддельном профиле.'],
+  riskclear: ['Снять SCAM / FAKE', 'Модерация', 'shield-check', 'pearl', 'Снять предупреждение с аккаунта, группы или канала.'],
+  ban: ['Блокировки', 'Модерация', 'hammer', 'steel', 'Изменить статус блокировки конкретного игрока.'],
+  sup: ['Поддержка', 'Модерация', 'life-buoy', 'bright', 'История обращений и инструменты поддержки клиентов.'],
+  recoverlist: ['Восстановление', 'Аккаунты', 'rotate-ccw', 'pearl', 'Аккаунты с активным сроком восстановления и поиск запросов из клиента.'],
+  restorephone: ['Поиск восстановления', 'Аккаунты', 'rotate-ccw', 'pearl', 'Найти запрос на восстановление по номеру или имени.'],
+  delphone: ['Отложенное удаление', 'Аккаунты', 'trash-2', 'light', 'Запустить 30-дневный срок, в течение которого аккаунт можно восстановить.'],
+  purgephone: ['Удаление навсегда', 'Аккаунты', 'trash-2', 'steel', 'Сразу запустить удаление после проверки аккаунта и подтверждения владельца.'],
+  feat: ['Функции', 'Настройки', 'toggle-left', 'pearl', 'Переключатели отдельных модулей RiseGram.'],
+  tasks: ['Задания', 'Настройки', 'list-checks', 'light', 'Кампании, награды и число выполнений.'],
+  testers: ['Тестеры', 'Настройки', 'flask-conical', 'silver', 'Команда тестирования и управление доступом.'],
+  cast: ['Рассылка', 'Настройки', 'megaphone', 'silver', 'Подготовить сообщение, проверить его и отправить игрокам.'],
+  logs: ['Журнал действий', 'Настройки', 'scroll-text', 'bright', 'Последние действия админки в хронологическом порядке.'],
+  autojoin: ['Автовступление', 'Настройки', 'user-round-plus', 'pearl', 'Пространства, к которым подключаются новые аккаунты.'],
+  maint: ['Техработы', 'Настройки', 'wrench', 'light', 'Просмотреть состояние сервиса и переключить режим техработ.'],
+  admins: ['Администраторы', 'Настройки', 'shield', 'silver', 'Назначить администратора или отозвать доступ к панели.'],
+  dbmenu: ['База данных', 'Настройки', 'database', 'silver', 'Обслуживание хранилища RiseGram и просмотр состояния.'],
+  command: ['Команды', 'Настройки', 'wrench', 'silver', 'Результат выполнения команды.'],
 };
 
 function route(item) {
@@ -82,10 +82,10 @@ async function post(url, data) {
   throw new Error(errors[res.status] || 'Не удалось получить ответ. Перед повтором проверьте состояние операции.');
 }
 
-function navigate(item) {
+function navigate(item, fromNavigation = false) {
   const key = route(item);
-  if (key === 'stats') openPanel('analytics');
-  else openPanel('action', item.action);
+  if (key === 'stats') openPanel('analytics', undefined, fromNavigation);
+  else openPanel('action', item.action, fromNavigation);
 }
 
 function control(item) {
@@ -113,7 +113,7 @@ function nav() {
     const button = make('button', key === 'scam' && /\(\d+\)/.test(item.label) ? title + ' ' + item.label.match(/\(\d+\)/)[0] : title);
     button.prepend(icon(symbol));
     if (key === section) button.setAttribute('aria-current', 'page');
-    button.onclick = () => navigate(item);
+    button.onclick = () => navigate(item, true);
     groups.get(group).append(button);
   }
   if (section === 'overview') el('overviewNav').setAttribute('aria-current', 'page');
@@ -325,7 +325,7 @@ function countUp(node, final) {
   function step(now) {
     if (!node.isConnected) return;
     start ??= now;
-    const progress = Math.min(1, (now - start) / 920);
+    const progress = Math.min(1, (now - start) / 1160);
     node.textContent = number(progress === 1 ? target : Math.round(target * (1 - (1 - progress) ** 3)));
     if (progress < 1) requestAnimationFrame(step);
   }
@@ -360,7 +360,7 @@ function summary(data, analytics) {
     gradient.id = gradientId;
     gradient.setAttribute('x2', '0');
     gradient.setAttribute('y2', '1');
-    for (const [offset, color] of [['0%', '#a2f3ee'], ['100%', '#8870e8']]) {
+    for (const [offset, color] of [['0%', '#fff'], ['100%', '#8b8b8b']]) {
       const stop = document.createElementNS(ns, 'stop');
       stop.setAttribute('offset', offset);
       stop.setAttribute('stop-color', color);
@@ -378,9 +378,19 @@ function summary(data, analytics) {
     return column;
   }));
   const total = s.market_active + s.market_sold;
-  el('arc').toggleAttribute('hidden', !s.market_sold);
-  el('arc').setAttribute('stroke-dasharray', String(total ? 100 * s.market_sold / total : 0) + ' 100');
-  countUp(el('marketTotal'), total);
+  const arc = el('arc');
+  const dash = String(total ? 100 * s.market_sold / total : 0) + ' 100';
+  arc.toggleAttribute('hidden', !s.market_sold);
+  arc.setAttribute('stroke-dasharray', dash);
+  arc.getAnimations().forEach(animation => animation.cancel());
+  if (motion.matches && s.market_sold) {
+    arc.animate([{strokeDasharray: '0 100'}, {strokeDasharray: dash}],
+      {duration: 1020, delay: 160, easing: 'cubic-bezier(.22,.82,.23,1)', fill: 'backwards'});
+  }
+  const totalValue = make('b');
+  totalValue.id = 'marketTotal';
+  el('marketTotal').replaceWith(totalValue);
+  countUp(totalValue, total);
   el('legend').textContent = 'Продано ' + number(s.market_sold) + ' · В продаже ' + number(s.market_active);
   el('shortcuts').replaceChildren(...(analytics ? [] : data.nav.filter(item => ['users', 'localgifts', 'scam'].includes(route(item)))
     .map(item => {
@@ -392,17 +402,16 @@ function summary(data, analytics) {
     })));
 }
 
-function animateSurface(node) {
+function animateSurface(node, delay = 0) {
   if (!motion.matches) return;
   node.getAnimations().forEach(animation => animation.cancel());
-  node.animate([{opacity: 0, transform: 'translateY(18px)'}, {opacity: 1, transform: 'translateY(0)'}],
-    {duration: 520, easing: 'cubic-bezier(.22,.82,.23,1)'});
+  node.animate([{opacity: .1, translate: '0 34px', scale: '.985'}, {opacity: 1, translate: '0 0', scale: '1'}],
+    {duration: 720, delay, easing: 'cubic-bezier(.22,.82,.23,1)', fill: 'backwards'});
 }
 
-async function openPanel(mode, value) {
+async function openPanel(mode, value, fromNavigation = false) {
   if (busy) return;
   busy = true;
-  const fromNavigation = Boolean(document.activeElement?.closest('aside'));
   el('notice').textContent = '';
   try {
     state = await post('console', {mode, value, revision: state?.revision});
@@ -421,18 +430,20 @@ async function openPanel(mode, value) {
     el('operation').hidden = isSummary;
     heading();
     nav();
-    if (isSummary) summary(state, mode === 'analytics');
-    else {
+    if (isSummary) {
+      summary(state, mode === 'analytics');
+      [...el('overview').querySelectorAll('.charts article')].forEach((chart, index) => animateSurface(chart, 170 + index * 85));
+    } else {
       el('inputForm').reset();
       renderScreen();
+      animateSurface(el('operation'), old !== section ? 95 : 0);
     }
-    if (old !== section) animateSurface(el('sectionHeading'));
-    if (!isSummary) animateSurface(el('operation'));
+    if (isSummary || old !== section) animateSurface(el('sectionHeading'));
     el('notice').textContent = state.notice || '';
     if (old !== section && fromNavigation) {
       el('title').focus({preventScroll: true});
       if (matchMedia('(max-width: 730px)').matches) {
-        el('sectionHeading').scrollIntoView({block: 'start', behavior: motion.matches ? 'smooth' : 'instant'});
+        el('sectionHeading').scrollIntoView({block: 'nearest', behavior: 'instant'});
       }
     }
   } catch (err) {
@@ -515,7 +526,7 @@ el('inputForm').onsubmit = event => {
   openPanel('input', event.target.elements[field].value);
 };
 el('cmd').onsubmit=e=>{e.preventDefault();openPanel('command',e.target.elements.value.value);};
-el('overviewNav').onclick=()=>openPanel('overview');
+el('overviewNav').onclick=()=>openPanel('overview', undefined, true);
 el('search').oninput=nav;
 el('logout').onclick=async()=>{try{await post('console',{mode:'logout'});location.reload();}catch(e){el('notice').textContent=e.message;}};
 post('console',{mode:'current'}).then(()=>openPanel('overview')).catch(()=>{});

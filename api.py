@@ -1561,6 +1561,8 @@ PORTAL_FILES = {
     "/games/": "games/index.html",
     "/style.css": "style.css",
     "/glass.css": "glass.css",
+    "/risegram-mark.svg": "risegram-mark.svg",
+    "/portal-motion.js": "portal-motion.js",
     "/services.js": "services.js",
 }
 
