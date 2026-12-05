@@ -168,24 +168,26 @@ def home_actions(owner, page, pending):
     if page==0:
         rows=[
             [btn("👥 Пользователи","adm:users:0"),btn("📊 Аналитика","adm:stats")],
-            [btn("💰 Валюта","adm:grant"),btn("🎁 Подарки","adm:localgifts:0")],
+            [btn("🎁 Подарки","adm:localgifts:0")],
             [btn("☑️ Верификации","adm:vermenu"),btn("🏷 NFT-юзернеймы","adm:nftmenu")],
             [btn("🔨 Банхаммер","adm:ban"),btn("⚠️ Выдать SCAM / FAKE","adm:risks")],
             [btn("🧹 Снять SCAM / FAKE","adm:riskclear",style="primary")],
             [btn("🛒 Маркет","adm:mkt:0"),btn("🧾 Покупки","adm:buys:0")],
-            [btn("♻️ Восстановление","adm:recoverlist"),btn("🗑 Удаление","adm:delphone",style="danger")],
         ]
         if owner:
+            rows[1].insert(0, btn("💰 Валюта", "adm:grant"))
+            rows.append([btn("♻️ Восстановление","adm:recoverlist"),btn("🗑 Удаление через 30 дней","adm:delphone",style="danger")])
+            rows.append([btn("🗑 Удалить навсегда","adm:purgephone",style="danger")])
             rows.append([btn("🛟 Поддержка","adm:sup:home"),btn("⭐ Звёзды поста","adm:postmenu")])
     else:
         rows=[
             [btn("⚡ Функции","adm:feat"),btn("🎯 Задания","adm:tasks")],
             [btn("🧪 Тестеры","adm:testers"),btn(scam_label,"adm:scam:0")],
             [btn("📣 Рассылка","adm:cast"),btn("📜 Логи","adm:logs:0")],
-            [btn("📞 Перенос номеров","adm:legacy"),btn("♻️ По @имени","adm:restorephone")],
-            [btn("👥 Автовступление","adm:autojoin"),btn("🛠 Техработы","adm:maint")],
+            [btn("📞 Перенос номеров","adm:legacy"),btn("🛠 Техработы","adm:maint")],
         ]
         if owner:
+            rows.append([btn("👥 Автовступление","adm:autojoin"),btn("♻️ По @имени","adm:restorephone")])
             rows.append([btn("🛡 Администраторы","adm:admins"),btn("💾 База данных","adm:dbmenu")])
     return rows
 
@@ -478,6 +480,12 @@ async def owner_database_space(message: Message):
                 LIMIT 12
             """)).fetchall()
         size_mb = int(size_row["bytes"]) / (1024 * 1024)
+        table = getattr(message, "workspace_table", None)
+        if table:
+            return table(f"PostgreSQL · {size_mb:.1f} МБ", ["Таблица", "Размер, МБ"], [
+                ([f"{item['schema_name']}.{item['table_name']}", f"{item['total_bytes'] / (1024 * 1024):.1f}"], [])
+                for item in rows
+            ], [], note="Размер таблиц и индексов без WAL и файлов тома.")
         lines = [f"📊 <b>PostgreSQL RiseGram</b>",
                  f"Размер базы: <b>{size_mb:.1f} МБ</b> (без WAL и файлов тома)",
                  "Крупнейшие таблицы:"]
@@ -608,6 +616,13 @@ async def screen_users(call: CallbackQuery, page: int, search: str = ""):
     await db.reconcile_number_accounts()
     total = await db.count_users(search)
     rows = await db.list_users(PAGE, page * PAGE, search)
+    table = getattr(call, "workspace_table", None)
+    if table:
+        return table(f"Игроки · {total}", ["Игрок", "Имя пользователя", "Номер", "Статус"], [
+            ([u["name"], db.shown_username(u), u["phone"], "Заблокирован" if u["banned"] else "Активен"],
+             [btn("Карточка", f"adm:u:{u['tg_id']}")]) for u in rows
+        ], [[btn("Поиск игроков", "adm:usearch")], pager("adm:users", page, total)],
+                     note=f"Результаты поиска по «{search}»" if search else "")
     text = f"👥 <b>Игроки</b> ({total})" + (f"\n🔎 Поиск: <code>{esc(search)}</code>" if search else "") + "\n\n"
     buttons = []
     for u in rows:
@@ -643,14 +658,22 @@ async def screen_user(event, uid: int, note: str = ""):
     ban_label = "✅ Разбанить" if u["banned"] else "🔨 Забанить"
     rise_label = "❎ Снять RiseGram" if u.get("verified_risegram") else "☑️ Выдать RiseGram"
     major_label = "❎ Снять Major" if u.get("verified_major") else "💠 Выдать Major"
+    owner = event.from_user.id == config.OWNER_TELEGRAM_ID
+    owner_actions = [[btn("⭐ RiseStars ±", f"adm:g:{uid}:stars"), btn("💎 Gram ±", f"adm:g:{uid}:gram")]] if owner else []
+    account_actions = []
+    if owner or uid != config.OWNER_ID:
+        account_actions.append(btn("🔑 Выдать код входа", f"adm:ucode:{uid}"))
+    account_actions.append(btn("✉️ Написать", f"adm:umsg:{uid}"))
+    if owner and uid != config.OWNER_ID:
+        owner_actions.append([btn("🗑 Через 30 дней", f"adm:udel:{uid}", style="danger"),
+                              btn("🗑 Навсегда", f"adm:upurge:{uid}", style="danger")])
     markup = kb(
-        [btn("⭐ RiseStars ±", f"adm:g:{uid}:stars"), btn("💎 Gram ±", f"adm:g:{uid}:gram")],
+        *owner_actions,
         [btn(ban_label, f"adm:uban:{uid}", style="success" if u["banned"] else "danger")],
         [btn(rise_label, f"adm:uverrise:{uid}:{0 if u.get('verified_risegram') else 1}"), btn(major_label, f"adm:uvermajor:{uid}:{0 if u.get('verified_major') else 1}")],
         [btn("📞 Выдать номер", f"adm:unum:{uid}"), btn("🏷 Выдать юзернейм", f"adm:uun:{uid}")],
         [btn("📞 Выдать +888", f"adm:uph:{uid}"), btn("🗂 NFT/номера", f"adm:nfts:{uid}")],
-        [btn("🔑 Выдать код входа", f"adm:ucode:{uid}"), btn("✉️ Написать", f"adm:umsg:{uid}")],
-        [btn("🗑 Удалить игрока", f"adm:udel:{uid}", style="danger")],
+        account_actions,
         [btn("↩️ К списку", "adm:users:0")],
     )
     await show(event, text, markup)
@@ -662,6 +685,13 @@ async def screen_user(event, uid: int, note: str = ""):
 async def screen_market(event, page: int, note: str = ""):
     total = await db.market_count()
     rows_db = await db.market_page(None, PAGE, page * PAGE)
+    table = getattr(event, "workspace_table", None)
+    if table:
+        return table(f"Активные лоты · {total}", ["Лот", "Тип", "Цена, RS", "Продавец"], [
+            (["@" + lot["value"] if lot["item_type"] == "username" else db.fmt_number(lot["value"]),
+              "Юзернейм" if lot["item_type"] == "username" else "Номер", fmt_num(lot["price"]), lot["seller_id"]],
+             [btn("Снять", f"adm:mktdel:{lot['id']}:{page}", style="danger")]) for lot in rows_db
+        ], [pager("adm:mkt", page, total)], note=note)
     text = f"🛒 <b>Маркет</b> ({total} активных лотов)\n\n"
     if note:
         text = note + "\n\n" + text
@@ -819,6 +849,16 @@ async def refund_stars(bot: Bot, uid: int, charge: str) -> tuple[bool, str]:
 
 async def screen_tasks(call: CallbackQuery):
     tasks = await db.list_tasks(active_only=False)
+    owner = call.from_user.id == config.OWNER_TELEGRAM_ID
+    create = [btn("➕ Создать задание", "adm:tnew", style="success")] if owner else []
+    table = getattr(call, "workspace_table", None)
+    if table:
+        return table("Кампании", ["Задание", "Выполнено", "Награда, RS", "Статус"], [
+            ([t["title"], f"{t['claims_count']} / {t['max_claims'] or '∞'}", fmt_num(t["reward"]),
+              "Открыто" if t["active"] else "На паузе"],
+             ([btn("Пауза" if t["active"] else "Запустить", f"adm:ttog:{t['id']}")] if owner else []) +
+             [btn("Удалить", f"adm:tdel:{t['id']}", style="danger")]) for t in tasks
+        ], [create], kind="cards")
     text = "🎯 <b>Задания</b>\n\n"
     rows = []
     if not tasks:
@@ -829,8 +869,9 @@ async def screen_tasks(call: CallbackQuery):
             f"{'🟢' if t['active'] else '⚪'} <b>#{t['id']} {esc(t['title'])}</b> — {fmt_num(t['reward'])} "
             f"({t['claims_count']}{lim})" + (f" · @{esc(t['channel'])}" if t["channel"] else "") + "\n"
         )
-        rows.append([btn(("⏸ Выкл #" if t["active"] else "▶️ Вкл #") + str(t["id"]), f"adm:ttog:{t['id']}"), btn(f"🗑 #{t['id']}", f"adm:tdel:{t['id']}", style="danger")])
-    rows.append([btn("➕ Создать задание", "adm:tnew", style="success")])
+        toggle = [btn(("⏸ Выкл #" if t["active"] else "▶️ Вкл #") + str(t["id"]), f"adm:ttog:{t['id']}")] if owner else []
+        rows.append(toggle + [btn(f"🗑 #{t['id']}", f"adm:tdel:{t['id']}", style="danger")])
+    rows.append(create)
     rows.append(home_row())
     await show(call, text, kb(*rows[:18]))
 
@@ -839,6 +880,14 @@ async def screen_scam(call: CallbackQuery, page: int):
     total = await db.scalar("SELECT COUNT(*) FROM scam_requests WHERE status='pending'")
     rows_db = await db.list_scam("pending", PAGE, page * PAGE)
     approved = await db.scalar("SELECT COUNT(*) FROM scam_requests WHERE status='approved'")
+    table = getattr(call, "workspace_table", None)
+    if table:
+        return table(f"На проверке · {total}", ["Цель", "Метка", "Отправитель", "Причина"], [
+            (["@" + r["target"].lstrip("@"), r.get("label") or "SCAM", r["requester_id"], r["reason"]],
+             [btn("Одобрить", f"adm:scam:ok:{r['id']}", style="success"),
+              btn("Отклонить и вернуть", f"adm:scam:no:{r['id']}", style="danger")]) for r in rows_db
+        ], [pager("adm:scam", page, total), [btn("Снять метку", "adm:riskclear")]],
+                     note=f"Одобрено ранее · {approved}", kind="cards")
     text = f"⚠️ <b>Жалобы SCAM / FAKE</b> (на проверке: {total}, одобренных: {approved})\n\n"
     rows = []
     for r in rows_db:
@@ -895,6 +944,13 @@ async def scam_decide(call: CallbackQuery, rid: int, approve: bool):
 async def screen_buys(call: CallbackQuery, page: int):
     total = await db.scalar("SELECT COUNT(*) FROM purchases")
     rows_db = await db.recent_purchases(PAGE, page * PAGE)
+    table = getattr(call, "workspace_table", None)
+    if table:
+        status = {"done": "Оплачено", "refunded": "Возвращено", "failed": "Ошибка", "processing": "Обработка"}
+        return table(f"Транзакции · {total}", ["Покупка", "Игрок", "Сумма, Stars", "Статус"], [
+            ([p["item_desc"], p["tg_id"], p["price_xtr"], status.get(p["status"], p["status"])],
+             [btn(f"Детали #{p['id']}", f"adm:buy:{p['id']}")]) for p in rows_db
+        ], [pager("adm:buys", page, total)])
     icon = {"done": "✅", "refunded": "↩️", "failed": "⚠️", "processing": "⏳"}
     text = f"🧾 <b>Покупки</b> ({total})\n\n"
     rows = []
@@ -927,7 +983,13 @@ async def screen_buy(call: CallbackQuery, pid: int):
 
 async def screen_testers(call: CallbackQuery):
     t = await db.list_testers()
-    text = "🧪 <b>Тестеры</b>\n\nКаждый тестер имеет полный доступ к /admin и ко всем операциям панели\n\n"
+    table = getattr(call, "workspace_table", None)
+    if table:
+        return table(f"Состав команды · {len(t)}", ["Тестер", "ID", "Дата добавления"], [
+            (["@" + x["username"] if x["username"] else "—", x["tg_id"], (x["added_at"] or "")[:10]],
+             [btn("Убрать", f"adm:trm:{x['tg_id']}", style="danger")]) for x in t[:15]
+        ], [[btn("Добавить тестера", "adm:tadd", style="success")]], kind="cards")
+    text = "🧪 <b>Тестеры</b>\n\nТестерам доступны общие инструменты /admin. Выдача валюты и удаление аккаунтов доступны владельцу.\n\n"
     rows = []
     for x in t[:15]:
         text += f"• @{esc(x['username'] or '—')} · <code>{x['tg_id']}</code>\n"
@@ -941,7 +1003,14 @@ async def screen_testers(call: CallbackQuery):
 
 async def screen_admins(call: CallbackQuery):
     admins = await db.list_admins()
-    text = "🛡 <b>Администраторы RiseGram</b>\n\nАдминистраторы и тестеры могут пользоваться полной панелью командой /admin\n\n"
+    table = getattr(call, "workspace_table", None)
+    if table:
+        return table("Управление доступом", ["Имя", "ID", "Дата добавления"], [
+            ([item.get("username") or item.get("name"), item["tg_id"], (item["added_at"] or "")[:10]],
+             [btn("Отозвать доступ", f"adm:arm:{item['tg_id']}", style="danger")]
+             if item["tg_id"] != config.OWNER_ID else []) for item in admins[:30]
+        ], [[btn("Назначить администратора", "adm:aadd", style="success")]], kind="cards")
+    text = "🛡 <b>Администраторы RiseGram</b>\n\nКоманда /admin открывает общие инструменты. Валюта и удаление аккаунтов доступны владельцу.\n\n"
     rows = []
     if not admins:
         text += "Дополнительных администраторов пока нет.\n"
@@ -956,6 +1025,12 @@ async def screen_admins(call: CallbackQuery):
 
 async def screen_legacy(call: CallbackQuery):
     rows_db = await db.list_legacy(15)
+    table = getattr(call, "workspace_table", None)
+    if table:
+        return table("Реестр номеров", ["Номер", "Аккаунт", "Статус"], [
+            ([db.fmt_number(row["phone_digits"]), row["claimed_by"], "Привязан" if row["claimed_by"] else "Свободен"], [])
+            for row in rows_db
+        ], [[btn("Добавить номер", "adm:lgadd", style="success")]])
     text = (
         "📞 <b>Перенос старых номеров</b>\n\nДобавленные здесь номера игрок может привязать командой /migrate.\n\n"
     )
@@ -968,6 +1043,12 @@ async def screen_legacy(call: CallbackQuery):
 
 async def screen_features(call: CallbackQuery):
     flags = {f["feature_name"]: f["is_enabled"] for f in await db.get_flags()}
+    table = getattr(call, "workspace_table", None)
+    if table:
+        return table("Управление модулями", ["Модуль", "Включён"], [
+            ([title, bool(flags.get(name, 1))], [btn(title, f"adm:ft:{name}")])
+            for name, title in config.FEATURES.items()
+        ], [], kind="switches")
     rows = []
     for name, title in config.FEATURES.items():
         on = bool(flags.get(name, 1))
@@ -979,6 +1060,11 @@ async def screen_features(call: CallbackQuery):
 async def screen_logs(call: CallbackQuery, page: int):
     total = await db.scalar("SELECT COUNT(*) FROM admin_logs")
     logs = await db.get_logs(PAGE, page * PAGE)
+    table = getattr(call, "workspace_table", None)
+    if table:
+        return table(f"Журнал · {total}", ["Операция", "Дата, UTC"], [
+            ([item["action_text"], item["created_at"]], []) for item in logs
+        ], [pager("adm:logs", page, total)], kind="timeline")
     text = f"📜 <b>Логи</b> ({total})\n\n"
     text += "\n".join(f"<code>{esc((l['created_at'] or '')[5:16])}</code> {esc(l['action_text'])}" for l in logs) or "Пусто."
     await show(call, text, kb(pager("adm:logs", page, total), home_row()))
@@ -1001,10 +1087,12 @@ def parse_amount(text: str) -> float | None:
     return v if math.isfinite(v) and abs(v) <= 1e12 else None
 
 
-async def apply_balance(bot, uid, cur, delta, key):
+async def apply_balance(bot, uid, cur, delta, key, *, actor):
+    if actor != config.OWNER_TELEGRAM_ID:
+        return "Только владелец может менять баланс."
     col = "risestars" if cur == "stars" else "gram_balance"
     try:
-        balance = await db.add_balance(uid,col,delta,key=key,title="Операция администратора")
+        balance = await db.add_balance(uid,col,delta,key=key,title="Операция владельца")
     except economy.WalletError as exc:
         return str(exc)
     await audit(f"Баланс {uid}: {delta:+g} {cur}")
@@ -1012,16 +1100,18 @@ async def apply_balance(bot, uid, cur, delta, key):
     return f"Готово. Баланс: {fmt_num(balance)} {cur}."
 
 
-async def deletion_preview(event, state, raw):
+async def deletion_preview(event, state, raw, *, permanent=False):
     if getattr(event, "from_user", None) is None or event.from_user.id != config.OWNER_TELEGRAM_ID:
         return await event.answer("Только владелец может удалять аккаунты")
     try:
         info = await recovery.preview(await recovery_target(raw))
         if info["receipt"] and info["receipt"]["status"] in recovery.ACTIVE:
+            if info["receipt"]["status"] == "executing":
+                return await show(event, "Окончательное удаление уже идёт.", kb(home_row()))
             return await show(event,
                 "Аккаунт уже ожидает удаления. Его можно восстановить.",
                 kb([btn("↩️ Восстановить", "adm:recoverpick:" + info["phone"])], home_row()))
-        if info["pending"]:
+        if info["pending"] and not permanent:
             return await show(event,
                 "Удаление уже запрошено из клиента. Его можно отменить в разделе восстановления",
                 kb([btn("↩️ Восстановить", "adm:recoverpick:" + info["phone"])], home_row()))
@@ -1036,9 +1126,17 @@ async def deletion_preview(event, state, raw):
         "key": token, "phone": info["phone"],
         "native_id": int(info["native"]["id"]),
         "local_id": int(info["local"]["tg_id"]) if info["local"] else 0,
-        "actor": event.from_user.id, "created": time.time(),
+        "actor": event.from_user.id, "created": time.time(), "permanent": permanent,
     })
     title = esc(info["local"]["name"]) if info["local"] else "native ID " + str(info["native"]["id"])
+    if permanent:
+        return await show(event,
+            f"⚠️ <b>Удалить навсегда: {title}?</b>\n\n"
+            f"Номер: <code>+{info['phone']}</code> · ID {info['native']['id']}\n\n"
+            "Удаление начнётся сразу. Доступ к аккаунту и его данным будет потерян. "
+            "Восстановить аккаунт через админку будет невозможно.",
+            kb([btn("Удалить навсегда", "adm:delconfirm:" + token, style="danger")],
+               [btn("Отмена", "adm:home")]))
     await show(event,
         f"🗑 <b>Удалить аккаунт {title}?</b>\n\n"
         f"Номер: <code>+{info['phone']}</code>\n\n"
@@ -1059,16 +1157,21 @@ async def confirm_account_deletion(call, state, key):
             or time.time() - float(data.get("created") or 0) > 600):
         return await call.answer("Подтверждение устарело. Выбери номер снова.", show_alert=True)
     try:
-        result = await recovery.schedule(
+        delete = recovery.delete_permanently if data.get("permanent") else recovery.schedule
+        result = await delete(
             data["phone"], call.from_user.id, key,
             expected_native_id=int(data["native_id"]),
             expected_local_id=int(data["local_id"]),
         )
     except (recovery.RecoveryError, psycopg.Error, ClientError, TimeoutError, OSError) as exc:
-        log.warning("Recoverable deletion failed: %s", type(exc).__name__)
-        return await show(call, "❌ Не удалось запланировать удаление: " + esc(str(exc)[:180]),
+        log.warning("Account deletion rejected: %s", type(exc).__name__)
+        return await show(call, "❌ Удаление не началось: " + esc(str(exc)[:180]),
                           kb(home_row()))
     await state.clear()
+    if data.get("permanent"):
+        message = ("Аккаунт удалён навсегда." if result["completed"] else
+                   "Удаление в очереди. Сервер повторит попытку автоматически.")
+        return await show(call, f"{message}\nЗапись #{result['id']}", kb(home_row()))
     await audit(f"30-дневное удаление: phone=+{data['phone']} native={result['native_id']} "
                 f"receipt={result['id']} admin={call.from_user.id}")
     return await show(call,
@@ -1148,6 +1251,12 @@ async def screen_recoverable(event):
     if getattr(event,"from_user",None) is None or event.from_user.id != config.OWNER_TELEGRAM_ID:
         return await event.answer("Только владелец")
     rows = await recovery.recoverable_records()
+    table = getattr(event, "workspace_table", None)
+    if table:
+        return table("Окно восстановления", ["Номер", "Срок восстановления, UTC"], [
+            (["+" + item["phone_digits"], item["execute_at"]],
+             [btn("Открыть восстановление", "adm:recoverpick:" + item["phone_digits"])]) for item in rows
+        ], [[btn("Найти по имени или номеру", "adm:restorephone", style="success")]], kind="timeline")
     description = "♻️ <b>Аккаунты с удалением на ожидании</b>\n\n"
     buttons = []
     for item in rows:
@@ -1180,6 +1289,11 @@ async def on_input(message: Message, state: FSMContext, user: dict):
 
     async def again(note: str):
         await message.answer(note, reply_markup=kb(cancel_row()))
+
+    if act in ("grant_target", "g_amount") and message.from_user.id != config.OWNER_TELEGRAM_ID:
+        return await done("Только владелец может менять баланс.")
+    if act in ("t_title", "t_desc", "t_reward", "t_channel", "t_max", "admin_add") and message.from_user.id != config.OWNER_TELEGRAM_ID:
+        return await done("Только владелец может выполнять это действие.")
 
     # Button flows use the same validated command implementations.
     if act in ("menuverify","menunfttarget","menunftname","menupost"):
@@ -1275,8 +1389,8 @@ async def on_input(message: Message, state: FSMContext, user: dict):
             return await preview(message,user,menu_args=["/poststars",*text.split()])
 
     # ── поиск и выбор игрока ──
-    if act == "delete_phone":
-        return await deletion_preview(message, state, text)
+    if act in ("delete_phone", "purge_phone"):
+        return await deletion_preview(message, state, text, permanent=act == "purge_phone")
     if act == "restore_phone":
         return await restoration_preview(message, state, text)
     if act == "usearch":
@@ -1383,7 +1497,8 @@ async def on_input(message: Message, state: FSMContext, user: dict):
         v = parse_amount(text)
         if v is None or v == 0:
             return await again("❌ Введите число, например <code>1000</code> или <code>-500</code>:")
-        note = await apply_balance(bot, data["uid"], data["cur"], v, f"admin:{message.chat.id}:{message.message_id}")
+        note = await apply_balance(bot, data["uid"], data["cur"], v,
+                                   f"admin:{message.chat.id}:{message.message_id}", actor=message.from_user.id)
         return await done(note, kb([btn("👤 Карточка", f"adm:u:{data['uid']}")], home_row()))
 
     # ── действия над игроком ──
@@ -1663,6 +1778,10 @@ async def adm_cb(call: CallbackQuery, state: FSMContext, user: dict):
     route = parts[1] if len(parts) > 1 else "home"
     bot = call.bot
 
+    owner_routes = {"grant", "g", "delphone", "purgephone", "delconfirm", "udel", "udelok", "upurge",
+                    "tnew", "ttog", "admins", "aadd", "arm"}
+    if route in owner_routes and call.from_user.id != config.OWNER_TELEGRAM_ID:
+        return await call.answer("Только владелец", show_alert=True)
     if route == "autojoin":
         if int(call.from_user.id) != int(config.OWNER_TELEGRAM_ID):
             return await call.answer("Только владелец", show_alert=True)
@@ -1681,11 +1800,12 @@ async def adm_cb(call: CallbackQuery, state: FSMContext, user: dict):
         await db.execute("DELETE FROM rg_space_autojoin WHERE space_id=?", (space_id,))
         await audit(f"Удалено пространство {space_id} из автоподписок")
         return await screen_autojoin(call)
-    if route == "delphone":
-        if call.from_user.id != config.OWNER_TELEGRAM_ID:
-            return await call.answer("Только владелец", show_alert=True)
-        return await ask(call, state, "delete_phone",
-                         "Введите @юзернейм RiseGram или номер. Удаление будет отложено на 30 дней")
+    if route in ("delphone", "purgephone"):
+        permanent = route == "purgephone"
+        return await ask(call, state, "purge_phone" if permanent else "delete_phone",
+                         "Введите @юзернейм RiseGram или номер. " +
+                         ("Удаление навсегда потребует подтверждения." if permanent else
+                          "Удаление будет отложено на 30 дней."))
     if route == "delconfirm":
         return await confirm_account_deletion(call, state, parts[2] if len(parts) == 3 else "")
     if route == "recoverlist":
@@ -1796,7 +1916,19 @@ async def adm_cb(call: CallbackQuery, state: FSMContext, user: dict):
         if len(parts) > 2 and parts[2] == "page":
             return await screen_gifts(call, num(parts, 3))
         return await screen_gifts(call)
-    if route == "maint":
+    if route in ("maint", "maintswitch"):
+        table = getattr(call, "workspace_table", None)
+        if table:
+            enabled = await db.get_meta("maintenance") == "1"
+            if route == "maintswitch" and len(parts) == 3 and parts[2] in ("0", "1"):
+                enabled = parts[2] == "1"
+                await db.set_meta("maintenance", parts[2])
+                await audit(f"Техработы {'включены' if enabled else 'выключены'}")
+            return table("Режим сервиса", ["Техработы", "Включены"], [
+                (["Режим техработ", enabled], [btn("Режим техработ", f"adm:maintswitch:{int(not enabled)}")]),
+            ], [], kind="switches")
+        if route == "maintswitch":
+            return await call.answer("Переключатель доступен в веб-панели.")
         new = "0" if await db.get_meta("maintenance") == "1" else "1"
         await db.set_meta("maintenance", new)
         await audit(f"Техработы {'включены' if new == '1' else 'выключены'}")
@@ -1883,7 +2015,7 @@ async def adm_cb(call: CallbackQuery, state: FSMContext, user: dict):
         return await ask(call, state, "usearch", "🔎 Введите @юзернейм или часть имени:", "adm:users:0")
     if route == "u":
         return await screen_user(call, num(parts, 2))
-    if route in ("uban", "uver", "uverrise", "uvermajor", "udel", "udelok", "ucode", "unum", "uun", "uph", "umsg"):
+    if route in ("uban", "uver", "uverrise", "uvermajor", "udel", "udelok", "upurge", "ucode", "unum", "uun", "uph", "umsg"):
         uid = num(parts, 2)
         u = await db.get_user(uid)
         if not u:
@@ -1909,11 +2041,13 @@ async def adm_cb(call: CallbackQuery, state: FSMContext, user: dict):
                 note += " Сервер клиента пока не подтвердил синхронизацию."
             return await screen_user(call, uid, note)
         if route == "ucode":
+            if uid == config.OWNER_ID and call.from_user.id != config.OWNER_TELEGRAM_ID:
+                return await call.answer("Только владелец", show_alert=True)
             code = await db.issue_auth_code(uid)
             await audit(f"Выдан код входа игроку {uid}")
             return await screen_user(call, uid, f"🔑 Код для {esc(u['phone'])}: <code>{code}</code> (действует {config.AUTH_CODE_TTL_SECONDS // 60} мин)")
-        if route in ("udel", "udelok"):
-            return await deletion_preview(call, state, u["phone"])
+        if route in ("udel", "udelok", "upurge"):
+            return await deletion_preview(call, state, u["phone"], permanent=route == "upurge")
         if route == "uph":
             return await ask(
                 call, state, "uph",
@@ -2075,8 +2209,6 @@ async def adm_cb(call: CallbackQuery, state: FSMContext, user: dict):
     if route == "testers":
         return await screen_testers(call)
     if route in ("admins", "aadd", "arm"):
-        if int(user["tg_id"]) != int(config.OWNER_ID):
-            return await call.answer("Управление администраторами доступно только владельцу.", show_alert=True)
         if route == "admins":
             return await screen_admins(call)
         if route == "aadd":
@@ -2177,6 +2309,13 @@ async def screen_autojoin(event):
         """SELECT a.space_id,a.alias,a.enabled,s.title,s.kind,
                   (SELECT COUNT(*) FROM rg_space_members m WHERE m.space_id=a.space_id) AS members
            FROM rg_space_autojoin a JOIN rg_spaces s ON s.id=a.space_id ORDER BY a.alias""")
+    table = getattr(event, "workspace_table", None)
+    if table:
+        return table("Пространства для новых аккаунтов", ["Пространство", "Участников", "Автовступление", "ID"], [
+            ([row["title"] or "@" + row["alias"], row["members"], "Включено" if row["enabled"] else "Выключено", row["space_id"]],
+             [btn("Отключить" if row["enabled"] else "Включить", f"adm:ajtoggle:{row['space_id']}"),
+              btn("Убрать из списка", f"adm:ajremove:{row['space_id']}", style="danger")]) for row in rows
+        ], [], note="Чтобы добавить пространство, выполните /autojoin add ID @alias в блоке команд.")
     text = ("👥 <b>Автовступление RiseGram</b>\\n\\n"
             "Новые аккаунты добавляются в включённые внутренние группы и каналы при первом входе. "
             "Существующих участников отключение не удаляет.\\n\\n"

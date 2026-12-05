@@ -1,4 +1,4 @@
-"""Regression tests for the 30-day recoverable deletion route.
+"""Regression tests for recoverable and permanent account deletion.
 
 Never issue live delete/freeze operations in tests.
 """
@@ -60,6 +60,46 @@ class AccountRemovalTests(unittest.IsolatedAsyncioTestCase):
         self.call.from_user.id = 456
         await admin.confirm_account_deletion(self.call, self.state, "confirm")
         schedule.assert_not_awaited()
+
+    async def test_permanent_confirmation_uses_the_selected_ids(self):
+        self.state.get_data.return_value["permanent"] = True
+        remove = self.enterContext(patch.object(recovery, "delete_permanently", new_callable=AsyncMock,
+                                                return_value={"id": 3, "completed": True}))
+        await admin.confirm_account_deletion(self.call, self.state, "confirm")
+        remove.assert_awaited_once_with(self.target["phone_digits"], 123, "confirm",
+                                       expected_native_id=19, expected_local_id=self.target["tg_id"])
+        self.assertIn("удалён навсегда", self.render.await_args.args[1])
+
+    async def test_permanent_deletion_retries_without_a_recovery_window(self):
+        phone = self.target["phone_digits"]
+        uid = self.target["tg_id"]
+        token = await db.create_session(uid, native=True)
+        peer = {"id": 19, "phone": phone, "deleted_at": None, "is_bot": False}
+        self.enterContext(patch.object(recovery, "native_info", new_callable=AsyncMock, return_value=peer))
+        self.enterContext(patch.object(recovery, "native_pending", new_callable=AsyncMock, return_value=None))
+        self.enterContext(patch.object(recovery, "native_by_id", new_callable=AsyncMock, return_value=peer))
+        native = self.enterContext(patch.object(recovery, "native_action", new_callable=AsyncMock,
+                                               side_effect=[TimeoutError(), {"status": "completed"}]))
+        for actor, native_id, local_id in [(456, 19, uid), (123, 21, uid), (123, 19, 0)]:
+            with self.assertRaises(recovery.RecoveryError):
+                await recovery.delete_permanently(phone, actor, "rejected", expected_native_id=native_id,
+                                                  expected_local_id=local_id)
+        native.assert_not_awaited()
+        with self.assertLogs(recovery.log, level="ERROR"):
+            deletion = await recovery.delete_permanently(phone, 123, "accepted", expected_native_id=19,
+                                                         expected_local_id=uid)
+        self.assertFalse(deletion["completed"])
+        self.assertEqual((await recovery.recent_record(phone))["status"], "executing")
+        self.assertEqual(await recovery.recoverable_records(), [])
+        with self.assertRaisesRegex(recovery.RecoveryError, "удаление уже началось"):
+            await recovery.restore(phone, 123)
+        await recovery.purge_due_once()
+        self.assertEqual(native.await_count, 2)
+        self.assertEqual(native.await_args_list[0], native.await_args_list[1])
+        self.assertEqual(native.await_args.args, ("delete", f"rg-admin-purge-{deletion['id']}", 123, {"user_id": 19}))
+        self.assertIsNone(await db.get_session_user(token))
+        self.assertIsNone(await db.get_user(uid))
+        self.assertEqual((await recovery.recent_record(phone))["status"], "completed")
 
     async def test_restore_uses_original_peer_and_phone(self):
         self.state.get_state.return_value = admin.Adm.restore_confirm.state

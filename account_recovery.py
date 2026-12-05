@@ -1,4 +1,4 @@
-"""Recoverable owner-controlled account deletion.
+"""Owner-controlled account deletion with durable receipts.
 
 Only the bot's OWNER-only admin UI may call these functions. Two authoritative
 databases are deliberately treated separately: SQLite tracks admin deletion
@@ -142,9 +142,9 @@ async def recent_record(phone: str) -> dict | None:
 async def recoverable_records(limit: int = 12) -> list[dict]:
     return await db.fetchall("""
         SELECT * FROM admin_account_deletions
-        WHERE status IN ('preparing','active','executing')
+        WHERE status IN ('preparing','active') AND execute_at>?
         ORDER BY id DESC LIMIT ?
-    """, (limit,))
+    """, (db.now(),limit))
 
 
 async def pending_for_local(uid: int) -> bool:
@@ -236,6 +236,39 @@ async def schedule(phone: str, actor: int, key: str,
             "local_id": local_id}
 
 
+async def delete_permanently(phone: str, actor: int, key: str, *,
+                             expected_native_id: int, expected_local_id: int) -> dict:
+    if actor != config.OWNER_TELEGRAM_ID:
+        raise RecoveryError("Только владелец может удалять аккаунты навсегда")
+    phone = parse_phone(phone)
+    info = await preview(phone)
+    local_id = int(info["local"]["tg_id"]) if info["local"] else 0
+    if not info["native"] or int(info["native"]["id"]) != expected_native_id or local_id != expected_local_id:
+        raise RecoveryError("Аккаунт изменился после подтверждения")
+
+    stamp = db.now()
+    async with db.connect() as conn:
+        await conn.execute("BEGIN IMMEDIATE")
+        current = await (await conn.execute("SELECT tg_id FROM users WHERE phone_digits=?", (phone,))).fetchone()
+        if (int(current["tg_id"]) if current else 0) != local_id:
+            raise RecoveryError("Аккаунт изменился после подтверждения")
+        conflict = await (await conn.execute("""
+            SELECT id FROM admin_account_deletions WHERE phone_digits=?
+            AND status IN ('preparing','active','executing')
+        """, (phone,))).fetchone()
+        if conflict:
+            raise RecoveryError("Для аккаунта уже есть запрос на удаление. Проверь раздел восстановления.")
+        cursor = await conn.execute("""
+            INSERT INTO admin_account_deletions
+                (phone_digits,local_id,native_id,status,requested_at,execute_at,actor_telegram_id,command_key)
+            VALUES(?,?,?,'executing',?,?,?,?)
+        """, (phone, local_id, expected_native_id, stamp, stamp, actor, "permanent-" + key))
+        record_id = int(cursor.lastrowid)
+        record = await (await conn.execute("SELECT * FROM admin_account_deletions WHERE id=?", (record_id,))).fetchone()
+        await conn.commit()
+    return {"id": record_id, "completed": await finalize_deletion(record)}
+
+
 async def _cancel_native_pending(user_id: int, actor: int) -> bool:
     """Revoke the deletion requester's session before cancelling its token.
 
@@ -325,46 +358,57 @@ async def restore(phone: str, actor: int, expected_record_id: int = 0,
             "admin_cancelled": restored_admin, "client_cancelled": cancelled_self}
 
 
+async def finalize_deletion(row) -> bool:
+    rid = int(row["id"])
+    try:
+        peer = await native_by_id(int(row["native_id"]))
+        if not peer:
+            raise RecoveryError("Исходный native ID пропал из базы")
+        if peer["deleted_at"] is None:
+            if peer["is_bot"] or db.digits_of(peer["phone"]) != row["phone_digits"]:
+                raise RecoveryError("Native аккаунт изменился, окончательное удаление остановлено")
+            owner = await db.get_user(config.OWNER_ID)
+            if int(row["local_id"]) == config.OWNER_ID or (owner and owner["phone_digits"] == row["phone_digits"]):
+                raise RecoveryError("Нельзя удалять аккаунт владельца")
+            await native_action("delete", "rg-admin-purge-" + str(rid),
+                                int(row["actor_telegram_id"]), {"user_id": int(row["native_id"])})
+        if row["local_id"]:
+            await db.delete_user(int(row["local_id"]), expected_phone=row["phone_digits"])
+        async with db.connect() as conn:
+            stamp = db.now()
+            cursor = await conn.execute("""
+                UPDATE admin_account_deletions SET status='completed',completed_at=?,last_error=NULL
+                WHERE id=? AND status='executing'
+            """, (stamp, rid))
+            if cursor.rowcount:
+                await conn.execute("INSERT INTO admin_logs (admin_id,action_text,created_at) VALUES(?,?,?)",
+                                   (row["actor_telegram_id"], f"Окончательное удаление аккаунта · запись #{rid}", stamp))
+            await conn.commit()
+        return True
+    except Exception as exc:
+        log.exception("Admin deletion receipt %s requires retry/manual review", rid)
+        await db.execute("""
+            UPDATE admin_account_deletions SET last_error=? WHERE id=? AND status='executing'
+        """, (str(exc)[:200],rid))
+        return False
+
+
 async def purge_due_once() -> None:
-    """After grace, finalize a *confirmed* admin soft delete, never a new user."""
     rows = await db.fetchall("""
         SELECT * FROM admin_account_deletions
         WHERE (status='active' AND execute_at<=?) OR status='executing'
-        ORDER BY id LIMIT 5
+        ORDER BY (last_error IS NOT NULL), id LIMIT 5
     """, (db.now(),))
     for row in rows:
-        rid = int(row["id"])
-        try:
-            async with db.connect() as conn:
-                await conn.execute("BEGIN IMMEDIATE")
-                cur = await conn.execute("""
-                    UPDATE admin_account_deletions SET status='executing'
-                     WHERE id=? AND (status='executing' OR
-                          (status='active' AND execute_at<=?))
-                """, (rid, db.now()))
-                await conn.commit()
-                if not cur.rowcount:
-                    continue
-            peer = await native_by_id(int(row["native_id"]))
-            if not peer:
-                raise RecoveryError("Исходный native ID пропал из базы")
-            if peer["deleted_at"] is None:
-                if db.digits_of(peer["phone"]) != row["phone_digits"]:
-                    raise RecoveryError("Номер native аккаунта изменился, окончательное удаление остановлено")
-                await native_action("delete", "rg-admin-purge-" + str(rid),
-                                    int(row["actor_telegram_id"]), {"user_id": int(row["native_id"])})
-            if row["local_id"]:
-                await db.delete_user(int(row["local_id"]), expected_phone=row["phone_digits"])
-            await db.execute("""
-                UPDATE admin_account_deletions SET status='completed',completed_at=?,last_error=NULL
-                WHERE id=? AND status='executing'
-            """, (db.now(),rid))
-            await db.log_admin_action(0, "Окончательное удаление после 30 дней: receipt #" + str(rid))
-        except Exception as exc:
-            log.exception("Admin deletion receipt %s requires retry/manual review", rid)
-            await db.execute("""
-                UPDATE admin_account_deletions SET last_error=? WHERE id=? AND status='executing'
-            """, (str(exc)[:200],rid))
+        async with db.connect() as conn:
+            await conn.execute("BEGIN IMMEDIATE")
+            cur = await conn.execute("""
+                UPDATE admin_account_deletions SET status='executing'
+                 WHERE id=? AND (status='executing' OR (status='active' AND execute_at<=?))
+            """, (row["id"], db.now()))
+            await conn.commit()
+        if cur.rowcount:
+            await finalize_deletion(row)
 
 
 async def deletion_worker() -> None:

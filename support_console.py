@@ -96,6 +96,22 @@ async def log_action(event, text):
 async def home(event):
     await setup()
     count = await db.scalar("SELECT COUNT(*) FROM support_tickets WHERE status='open'")
+    table = getattr(event, "workspace_table", None)
+    if table:
+        sections = [
+            (f"Новые · {count}", "Открытые обращения клиентов", "open"),
+            ("Приоритетные", "Обращения с высоким приоритетом", "prioritylist"),
+            ("Мои тикеты", "Диалоги, назначенные на вас", "mine"),
+            ("Архив", "Завершённые обращения", "archive"),
+            ("Апелляции", "История обжалований заморозки", "appeals"),
+            ("Статистика", "Нагрузка службы поддержки", "stats"),
+            ("Журнал", "История действий сотрудников", "logs"),
+        ]
+        if owner(event):
+            sections.append(("Сотрудники", "Настройки доступа к обращениям", "staff"))
+        return table("Обращения и аккаунты", ["Направление", "Содержимое"], [
+            ([title, detail], [button("Открыть", action)]) for title, detail, action in sections
+        ], [[button("Найти тикет", "findticket"), button("Найти аккаунт", "finduser")]], kind="cards")
     rows = [
         [button("📥 Новые ("+str(count)+")", "open"), button("✅ Архив", "archive")],
         [button("🚨 Приоритетные", "prioritylist"), button("👤 Мои тикеты", "mine")],
