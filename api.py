@@ -1560,6 +1560,7 @@ PORTAL_FILES = {
     "/market/": "market/index.html",
     "/games/": "games/index.html",
     "/style.css": "style.css",
+    "/glass.css": "glass.css",
     "/services.js": "services.js",
 }
 

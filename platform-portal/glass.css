@@ -1,0 +1,121 @@
+:root {
+  color-scheme: dark;
+  --ink: #f4f3ff;
+  --muted: #b7b8cf;
+  --base: #0c0e1b;
+  --solid: #171a2b;
+  --line: #c8cbff29;
+  --iris: #b7a3ff;
+  --aqua: #84e7f0;
+  --mint: #acf0cd;
+  --rose: #ff9fae;
+  --glass: linear-gradient(140deg, #aab0e726, #4b4f9519 46%, #35345d55), #171a2bd9;
+  --glass-shadow: inset 0 1px 0 #ffffff35, inset 0 -1px 0 #ced0ff0d, 0 16px 42px #04051046;
+  --ease: cubic-bezier(.22, .82, .23, 1);
+  font-family: 'Inter', 'SF Pro Display', 'Segoe UI', system-ui, sans-serif;
+  background: var(--base);
+  color: var(--ink);
+}
+
+*, *::before, *::after { box-sizing: border-box }
+[hidden] { display: none !important }
+body { margin: 0; min-height: 100vh; isolation: isolate }
+button, input, textarea, select { font: inherit }
+button, summary { cursor: pointer }
+button:disabled { cursor: wait; opacity: .6 }
+a, button { -webkit-tap-highlight-color: transparent }
+:focus-visible { outline: 2px solid var(--aqua); outline-offset: 4px }
+
+.glass-field {
+  position: fixed;
+  z-index: -1;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 86% 14%, #423668 0, transparent 47%),
+              radial-gradient(ellipse at 9% 56%, #173b53 0, transparent 44%),
+              radial-gradient(ellipse at 73% 90%, #292242 0, transparent 44%), var(--base);
+}
+.glass-field::before, .glass-field::after {
+  content: '';
+  position: absolute;
+  width: 100vmax;
+  height: 41vmax;
+  top: 17%;
+  left: 25%;
+  border-radius: 50%;
+  transform: rotate(-38deg);
+  background: radial-gradient(ellipse closest-side, transparent 79%, #ab8ae52a 90%, #c8abff50 95%, transparent);
+}
+.glass-field::after {
+  width: 81vmax;
+  left: -28%;
+  top: 25%;
+  transform: rotate(59deg);
+  background: radial-gradient(ellipse closest-side, transparent 78%, #559be216 89%, #8ce0f450 95%, transparent);
+}
+.liquid-glass {
+  border: 1px solid var(--line);
+  background: var(--glass);
+  box-shadow: var(--glass-shadow);
+}
+.glass-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 37px;
+  height: 37px;
+  border: 1px solid #ffffff8c;
+  border-radius: 12px;
+  color: #1f1640;
+  font-size: 22px;
+  font-weight: 900;
+  font-style: normal;
+  background: linear-gradient(148deg, #faf6ff 5%, #cbbbff 47%, #9384dc 70%, #9bddf0);
+  box-shadow: inset 0 1px 1px #fff, 0 4px 16px #a995ff34;
+}
+.glass-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .65em;
+  border: 1px solid #cbc7ff44;
+  border-radius: 999px;
+  padding: .66em 1.1em;
+  color: var(--ink);
+  background: linear-gradient(155deg, #c8c3ff24, #57538236), #252239;
+  box-shadow: inset 0 1px 0 #ffffff27;
+  text-decoration: none;
+}
+.glass-button:hover { background-color: #3a3655; border-color: #cbc7ff8c }
+.glass-button.primary {
+  color: #211638;
+  border-color: #e8dfffcc;
+  background: linear-gradient(151deg, #f0eaff, #c3adfb 60%, #aea0ec);
+  font-weight: 750;
+}
+.glass-button.primary:hover { background: linear-gradient(151deg, #fbf8ff, #decfff 65%, #beb2f9) }
+
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  .liquid-glass {
+    background: linear-gradient(140deg, #bcb6ef26, #42476d3b 60%, #1c2039a8), #16182f70;
+    -webkit-backdrop-filter: blur(24px) saturate(150%);
+    backdrop-filter: blur(24px) saturate(150%);
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .liquid-glass { background: var(--solid); -webkit-backdrop-filter: none; backdrop-filter: none }
+  .glass-field { display: none }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .glass-field::before { animation: glass-drift 14s var(--ease) alternate 2 }
+  .glass-field::after { animation: glass-drift 18s var(--ease) -5s alternate-reverse 2 }
+  .glass-button { transition: transform 180ms var(--ease), background-color 180ms, border-color 180ms }
+  .glass-button:active { transform: scale(.97) }
+  .rise-in { animation: rise-in 650ms var(--ease) both }
+  .rise-in:nth-child(2) { animation-delay: 65ms }
+  .rise-in:nth-child(3) { animation-delay: 130ms }
+  .rise-in:nth-child(4) { animation-delay: 195ms }
+}
+@keyframes glass-drift { to { translate: 3vw 5vh; rotate: 7deg } }
+@keyframes rise-in { from { opacity: 0; transform: translateY(22px) scale(.985) } }

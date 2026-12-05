@@ -1,6 +1,6 @@
 import tempfile
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from aiohttp import web
 from aiohttp.test_utils import AioHTTPTestCase
@@ -58,6 +58,45 @@ class AdminWebsite(AioHTTPTestCase):
     async def test_login_requires_private_linked_admin(self):
         self.assertEqual((await self.post("login", {"code":panel.issue_code(987654)})).status,403)
         self.assertEqual((await self.client.post("/admin/login", json={"code":"guess"})).status,403)
+
+    async def test_admin_cannot_grant_currency_or_delete_accounts(self):
+        import admin
+        from aiogram.fsm.context import FSMContext
+        from aiogram.fsm.storage.base import StorageKey
+
+        actor = 812345678
+        user = await db.get_or_create_user(actor, "Administrator", "ordinary_admin")
+        await db.add_admin(user["tg_id"], "ordinary_admin", config.OWNER_ID)
+        login = await self.post("login", {"code": panel.issue_code(actor)})
+        token = login.cookies[panel.COOKIE].value
+        self.cookie = f"{panel.COOKIE}={token}"
+        overview = await (await self.post("console", {"mode": "analytics"})).json()
+        routes = {b["action"] for b in overview["nav"]}
+        for forbidden in ("adm:grant", "adm:delphone", "adm:purgephone", "adm:g:1:stars", "adm:g:1:gram"):
+            self.assertNotIn(forbidden, routes)
+            result = await self.post("console", {"mode": "action", "value": forbidden, "revision": 0})
+            self.assertEqual(result.status, 403)
+        fsm = FSMContext(panel.sessions[token].storage, StorageKey(self.bot.id, actor, actor))
+        await fsm.set_state(admin.Adm.input)
+        await fsm.set_data({"act": "g_amount", "uid": user["tg_id"], "cur": "stars"})
+        with patch.object(db, "add_balance", new_callable=AsyncMock) as credit:
+            result = await self.post("console", {"mode": "input", "value": "100", "revision": 0})
+            self.assertIn("Только владелец", (await result.json())["screen"]["text"])
+            await admin.apply_balance(self.bot, user["tg_id"], "gram", 100, "forged", actor=actor)
+            credit.assert_not_awaited()
+
+    async def test_maintenance_preview_changes_nothing_until_switch(self):
+        login = await self.post("login", {"code": panel.issue_code(config.OWNER_TELEGRAM_ID)})
+        self.cookie = f"{panel.COOKIE}={login.cookies[panel.COOKIE].value}"
+        await db.set_meta("maintenance", "0")
+        result = await self.post("console", {"mode": "action", "value": "adm:maint", "revision": 0})
+        table = (await result.json())["screen"]["table"]
+        self.assertEqual(table["kind"], "switches")
+        self.assertEqual(await db.get_meta("maintenance"), "0")
+        action = table["rows"][0]["buttons"][0]["action"]
+        result = await self.post("console", {"mode": "action", "value": action, "revision": 1})
+        self.assertEqual(result.status, 200)
+        self.assertEqual(await db.get_meta("maintenance"), "1")
 
     async def test_web_gift_form_publishes_only_after_confirmation(self):
         import gift_drops

@@ -21,7 +21,7 @@ function element(tag, text, parent = content) {
 
 function panel(title) {
   const section = element('section');
-  section.className = 'module-panel';
+  section.className = 'module-panel rise-in';
   if (title) element('h2', title, section);
   return section;
 }
@@ -33,6 +33,7 @@ function input(form, title, attributes) {
 
 function button(parent, title, action) {
   const control = element('button', title, parent);
+  control.className = 'glass-button';
   control.type = 'button';
   control.addEventListener('click', () => run(control, action));
   return control;
@@ -40,6 +41,7 @@ function button(parent, title, action) {
 
 function submit(form, title, action) {
   const control = element('button', title, form);
+  control.className = 'glass-button primary';
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     if (!control.disabled) run(control, action);
@@ -87,7 +89,9 @@ function signOut() {
 
 function login() {
   content.replaceChildren();
-  const form = element('form', '', panel('Вход в RiseGram'));
+  const loginPanel = panel('Вход в RiseGram');
+  loginPanel.classList.add('login-panel');
+  const form = element('form', '', loginPanel);
   const phone = input(form, 'Номер RiseGram', { type: 'tel', autocomplete: 'tel' });
   const code = input(form, 'Код из бота', { inputMode: 'numeric', autocomplete: 'one-time-code' });
   code.parentElement.hidden = true;
@@ -120,7 +124,7 @@ function login() {
 
 function wallet(user) {
   const card = element('section');
-  card.className = 'wallet-card';
+  card.className = 'wallet-card rise-in';
   element('span', 'RiseGram · Баланс', card);
   const gram = element('strong', '', card);
   const stars = element('span', '', card);
@@ -129,7 +133,9 @@ function wallet(user) {
     stars.textContent = balances.risestars == null ? 'RiseStars недоступны' : balances.risestars + ' RiseStars';
   }
   showBalance(user);
-  element('a', 'Перевод между кошельками').href = '/web/?wallet=1';
+  const transfer = element('a', 'Перевод между кошельками →', card);
+  transfer.className = 'glass-button';
+  transfer.href = '/web/?wallet=1';
   const form = element('form', '', panel('Обмен'));
   const select = element('select', '', element('label', 'Направление', form));
   element('option', 'GRAM → RiseStars', select).value = 'gram_to_stars';
@@ -153,9 +159,11 @@ async function market() {
   const [marketData, inventory] = await Promise.all([request('market?type=username'), request('inventory')]);
   const marketPanel = panel('Юзернеймы в продаже');
   const list = element('ul', '', marketPanel);
+  list.className = 'market-list';
   if (!marketData.items.length) element('p', 'Пока нет лотов.', marketPanel);
   for (const listing of marketData.items) {
-    const row = element('li', '@' + listing.value.replace(/^@/, '') + ' · ' + listing.price + ' RiseStars', list);
+    const row = element('li', '', list);
+    element('span', '@' + listing.value.replace(/^@/, '') + ' · ' + listing.price + ' RiseStars', row);
     button(row, 'Купить', async () => {
       if (!confirm('Купить этот юзернейм за ' + listing.price + ' RiseStars?')) return;
       await request('market/' + listing.id + '/buy', {});
@@ -182,12 +190,12 @@ async function market() {
 
 async function games(user) {
   const balance = element('p');
+  balance.className = 'game-balance';
   function showBalance(account) {
     balance.textContent = 'Баланс: ' + (account.gram_balance ?? '—') + ' GRAM · ' +
       (account.risestars ?? '—') + ' RiseStars';
   }
   showBalance(user);
-  element('p', 'Ставки и выигрыши используют общий баланс RiseGram.');
   const form = element('form', '', panel('Новый раунд'));
   const kind = element('select', '', element('label', 'Игра', form));
   element('option', 'Crash Rocket', kind).value = 'crash';
@@ -325,7 +333,9 @@ async function games(user) {
 async function openService() {
   const { user } = await request('me');
   content.replaceChildren();
-  button(content, 'Выйти', () => {
+  const tools = element('div');
+  tools.className = 'session-tools';
+  button(tools, 'Выйти', () => {
     signOut();
     login();
   });
@@ -335,7 +345,9 @@ async function openService() {
 }
 
 if (onPages) {
-  element('a', 'Открыть в RiseGram').href = production + '/' + service + '/';
+  const link = element('a', 'Открыть в RiseGram');
+  link.className = 'glass-button primary';
+  link.href = production + '/' + service + '/';
 } else if (token) {
   openService().catch((error) => { status.textContent = error.message; });
 } else {

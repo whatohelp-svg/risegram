@@ -1,148 +1,454 @@
 'use strict';
+
 const el = id => document.getElementById(id);
-const make = (tag, text) => Object.assign(document.createElement(tag), {textContent:text});
-const number = n => Number(n || 0).toLocaleString('ru-RU');
-let state, selected = '', busy = false;
-async function post(url, data) {
-  const res = await fetch('/admin/' + url, {method:'POST', headers:{'Content-Type':'application/json','X-RiseGram-Admin':'1'},body:JSON.stringify(data)});
-  if (!res.ok) {
-    if ([401,403].includes(res.status) && url==='console') {el('app').hidden=true;el('login').hidden=false;}
-    const msg = {401:'Запросите новый код командой /webadmin.',403:'Доступ запрещён.',409:'Экран изменился. Откройте раздел заново.'};
-    if(res.status===400 && data.mode==='dropPreview') throw new Error(await res.text());
-    throw new Error(msg[res.status] || 'Не удалось получить ответ. Перед повтором проверьте состояние операции.');
-  }
-  return res.json();
+const make = (tag, text = '') => Object.assign(document.createElement(tag), {textContent: text});
+const styled = (tag, className, text) => Object.assign(make(tag, text), {className});
+const motion = matchMedia('(prefers-reduced-motion: no-preference)');
+const formatter = new Intl.NumberFormat('ru-RU');
+const number = value => formatter.format(Number(value) || 0);
+let state;
+let section = 'overview';
+let busy = false;
+
+const modules = {
+  overview: ['Обзор', 'Управление', 'layout-grid', 'iris', 'Основные показатели и быстрый доступ к разделам RiseGram.'],
+  stats: ['Аналитика', 'Управление', 'chart-column', 'aqua', 'Регистрации, активность игроков, покупки и движение лотов за последние дни.'],
+  users: ['Пользователи', 'Аккаунты', 'users', 'aqua', 'Поиск по имени или номеру, статусы и карточки пользователей RiseGram.'],
+  vermenu: ['Верификации', 'Аккаунты', 'badge-check', 'mint', 'Метки подтверждения для аккаунтов, групп и каналов.'],
+  nftmenu: ['NFT-юзернеймы', 'Аккаунты', 'at-sign', 'iris', 'Управление коллекционными именами и их владельцами.'],
+  legacy: ['Перенос номеров', 'Аккаунты', 'phone-forwarded', 'aqua', 'Номера для привязки к аккаунтам, созданным в прошлых версиях.'],
+  localgifts: ['Подарки', 'Экономика', 'gift', 'rose', 'Коллекции, цены, тиражи и расписание новых дропов.'],
+  mkt: ['Маркет', 'Экономика', 'store', 'aqua', 'Лоты с коллекционными именами и номерами.'],
+  buys: ['Покупки', 'Экономика', 'receipt', 'mint', 'История платежей, статусы и управление возвратами.'],
+  grant: ['Валюта', 'Экономика', 'wallet', 'gold', 'Пополнения и списания GRAM и RiseStars.'],
+  postmenu: ['Звёзды поста', 'Экономика', 'star', 'gold', 'Управление административными звёздами на публикациях.'],
+  scam: ['Жалобы', 'Модерация', 'shield-alert', 'rose', 'Проверьте обращения о SCAM и FAKE и примите решение по заявке.'],
+  risks: ['Выдать SCAM / FAKE', 'Модерация', 'shield-alert', 'rose', 'Поставить предупреждение об обмане или поддельном профиле.'],
+  riskclear: ['Снять SCAM / FAKE', 'Модерация', 'shield-check', 'mint', 'Снять предупреждение с аккаунта, группы или канала.'],
+  ban: ['Блокировки', 'Модерация', 'hammer', 'rose', 'Изменить статус блокировки конкретного игрока.'],
+  sup: ['Поддержка', 'Модерация', 'life-buoy', 'aqua', 'История обращений и инструменты поддержки клиентов.'],
+  recoverlist: ['Восстановление', 'Аккаунты', 'rotate-ccw', 'mint', 'Аккаунты с активным сроком восстановления и поиск запросов из клиента.'],
+  restorephone: ['Поиск восстановления', 'Аккаунты', 'rotate-ccw', 'mint', 'Найти запрос на восстановление по номеру или имени.'],
+  delphone: ['Отложенное удаление', 'Аккаунты', 'trash-2', 'gold', 'Запустить 30-дневный срок, в течение которого аккаунт можно восстановить.'],
+  purgephone: ['Удаление навсегда', 'Аккаунты', 'trash-2', 'rose', 'Сразу запустить удаление после проверки аккаунта и подтверждения владельца.'],
+  feat: ['Функции', 'Настройки', 'toggle-left', 'mint', 'Переключатели отдельных модулей RiseGram.'],
+  tasks: ['Задания', 'Настройки', 'list-checks', 'gold', 'Кампании, награды и число выполнений.'],
+  testers: ['Тестеры', 'Настройки', 'flask-conical', 'iris', 'Команда тестирования и управление доступом.'],
+  cast: ['Рассылка', 'Настройки', 'megaphone', 'iris', 'Подготовить сообщение, проверить его и отправить игрокам.'],
+  logs: ['Журнал действий', 'Настройки', 'scroll-text', 'aqua', 'Последние действия админки в хронологическом порядке.'],
+  autojoin: ['Автовступление', 'Настройки', 'user-round-plus', 'mint', 'Пространства, к которым подключаются новые аккаунты.'],
+  maint: ['Техработы', 'Настройки', 'wrench', 'gold', 'Просмотреть состояние сервиса и переключить режим техработ.'],
+  admins: ['Администраторы', 'Настройки', 'shield', 'iris', 'Назначить администратора или отозвать доступ к панели.'],
+  dbmenu: ['База данных', 'Настройки', 'database', 'iris', 'Обслуживание хранилища RiseGram и просмотр состояния.'],
+  command: ['Команды', 'Настройки', 'wrench', 'iris', 'Результат выполнения команды.'],
+};
+
+function route(item) {
+  return item.action.split(':')[1];
 }
+
+function icon(name) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  const use = document.createElementNS(ns, 'use');
+  use.setAttribute('href', '/admin/nav-icons.svg#' + name);
+  svg.classList.add('nav-icon');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.append(use);
+  return svg;
+}
+
 function label(text) {
-  return text.replace(/^[\p{Extended_Pictographic}\uFE0F\u200D\s]+/u,'').trim() || text;
+  if (text.startsWith('◀')) return 'Назад';
+  if (text.startsWith('▶') && text.length <= 3) return 'Далее';
+  return text.replace(/^[\p{Extended_Pictographic}\uFE0F\u200D\s]+/u, '').trim() || text;
 }
-function button(item) {
-  const b = make('button',label(item.label));
-  b.onclick=()=>openPanel('action',item.action,label(item.label));
-  if(item.action===selected)b.className='active';
-  return b;
+
+async function post(url, data) {
+  const res = await fetch('/admin/' + url, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json', 'X-RiseGram-Admin': '1'},
+    body: JSON.stringify(data),
+  });
+  if (res.ok) return res.json();
+  if (url === 'console' && (res.status === 401 || res.status === 403 && data.mode === 'current')) {
+    el('app').hidden = true;
+    el('login').hidden = false;
+  }
+  const errors = {401: 'Запросите новый код командой /webadmin.',
+    403: 'Действие недоступно для вашей роли или этого экрана.',
+    409: 'Экран изменился. Откройте раздел заново.'};
+  if (res.status === 400 && data.mode === 'dropPreview') throw new Error(await res.text());
+  throw new Error(errors[res.status] || 'Не удалось получить ответ. Перед повтором проверьте состояние операции.');
 }
-const sectionIcons = {
-  users:'users', stats:'chart-column', grant:'wallet', localgifts:'gift', vermenu:'badge-check',
-  nftmenu:'at-sign', ban:'hammer', risks:'shield-alert', riskclear:'shield-check', mkt:'store',
-  buys:'receipt', recoverlist:'rotate-ccw', delphone:'trash-2', sup:'life-buoy', postmenu:'star',
-  feat:'toggle-left', tasks:'list-checks', testers:'flask-conical', scam:'shield-alert',
-  cast:'megaphone', logs:'scroll-text', legacy:'phone-forwarded', restorephone:'rotate-ccw',
-  autojoin:'user-round-plus', maint:'wrench', admins:'shield', dbmenu:'database'
-};
-function navButton(item) {
-  const b = button(item);
-  const icon = document.createElementNS('http://www.w3.org/2000/svg','svg');
-  const use = document.createElementNS(icon.namespaceURI,'use');
-  use.setAttribute('href','/admin/nav-icons.svg#'+(sectionIcons[item.action.split(':')[1]] || 'layout-grid'));
-  icon.setAttribute('aria-hidden','true');
-  icon.append(use); b.prepend(icon);
-  return b;
+
+function navigate(item) {
+  const key = route(item);
+  if (key === 'stats') openPanel('analytics');
+  else openPanel('action', item.action);
 }
-function giftImage(id) {
-  return '/admin/gifts/'+encodeURIComponent(id)+'.webp';
+
+function control(item) {
+  const button = styled('button', 'glass-button', label(item.label));
+  button.type = 'button';
+  if (item.style) button.dataset.kind = item.style;
+  button.disabled = item.action === 'adm:noop';
+  button.onclick = () => navigate(item);
+  return button;
 }
-function renderScreen() {
-  const screen=state.screen, grid=el('giftGrid'), form=el('dropForm');
-  grid.hidden=!screen.gifts;
-  grid.replaceChildren(...(screen.gifts || []).map(gift=>{
-    const card=make('button',''), img=document.createElement('img');
-    img.alt=''; img.loading='lazy'; img.src=giftImage(gift.id);
-    card.append(img,make('span',gift.title));
-    card.onclick=()=>openPanel('action','adm:localgift:pick:'+gift.id,'Новый дроп');
-    return card;
-  }));
-  form.hidden=!screen.editor;
-  if(screen.editor) {
-    if(form.dataset.gift!==screen.editor.id)form.reset();
-    form.dataset.gift=screen.editor.id;
-    el('giftTitle').textContent=screen.editor.title;
-    el('giftImage').src=giftImage(screen.editor.id);
-    el('upgradeField').hidden=!screen.editor.upgrade;
-    form.elements.upgrade.disabled=!screen.editor.upgrade;
-    scheduleField();
-  } else delete form.dataset.gift;
-  el('bodyText').textContent=screen.text;
-  el('bodyText').hidden=!screen.text;
-  el('controls').replaceChildren(...screen.buttons.filter(i=>!screen.gifts || !i.action.startsWith('adm:localgift:pick:')).map(button));
-  el('inputForm').hidden=!state.input || Boolean(screen.editor) || screen.buttons.some(i=>i.action==='adm:localgift:publish');
-}
-function scheduleField(){
-  const form=el('dropForm'), later=form.elements.when.value==='later';
-  el('dateField').hidden=!later;
-  form.elements.start.required=later;
-}
-el('dropForm').onchange=scheduleField;
-el('dropForm').onsubmit=e=>{
-  e.preventDefault();
-  const f=e.target.elements;
-  openPanel('dropPreview',{qty:Number(f.qty.value),price:Number(f.price.value),upgrade:f.upgrade.checked && !f.upgrade.disabled,
-    when:f.when.value,start:f.start.value},'Подтверждение дропа');
-};
+
 function nav() {
-  const query=el('search').value.toLocaleLowerCase('ru');
+  if (!state) return;
+  const query = el('search').value.trim().toLocaleLowerCase('ru');
   const groups = new Map();
   for (const item of state.nav) {
-    if (!item.label.toLocaleLowerCase('ru').includes(query)) continue;
-    const section=item.action.split(':')[1];
-    let group='Система';
-    if (['users','stats','vermenu','nftmenu','testers'].includes(section)) group='Аккаунты';
-    if (['grant','localgifts','mkt','buys','postmenu'].includes(section)) group='Экономика';
-    if (['sup','ban','scam','risks','riskclear','delphone','recoverlist','restorephone'].includes(section)) group='Модерация';
-    if (!groups.has(group)) groups.set(group,[]);
-    groups.get(group).push(navButton(item));
-  }
-  const sections=[];
-  for (const [name,items] of groups) {
-    const section=make('section','');
-    section.append(make('h2',name),...items);
-    sections.push(section);
-  }
-  el('nav').replaceChildren(...sections);
-}
-function summary(data) {
-  const s=data.stats;
-  el('metrics').replaceChildren(...[['Игроки',s.users],['Новые за сутки',s.new_day],['Покупки',s.purchases],['Продажи на маркете',s.market_sold]].map(([label,val])=>{
-    const card=make('article',label);card.append(make('b',number(val)));return card;
-  }));
-  const max=Math.max(1,...data.days.map(([,n])=>n));
-  el('bars').replaceChildren(...data.days.map(([day,n])=>{
-    const col=make('div','');col.append(make('small',number(n)));
-    const svg=document.createElementNS('http://www.w3.org/2000/svg','svg'),rect=document.createElementNS(svg.namespaceURI,'rect');
-    svg.setAttribute('viewBox','0 0 40 100');svg.setAttribute('preserveAspectRatio','none');
-    const height=100*n/max;rect.setAttribute('y',100-height);rect.setAttribute('height',height);rect.setAttribute('width',40);rect.setAttribute('rx',3);svg.append(rect);
-    col.append(svg,make('small',day.slice(8)+'.'+day.slice(5,7)));return col;
-  }));
-  const total=s.market_active+s.market_sold;
-  el('arc').setAttribute('stroke-dasharray',String(total?100*s.market_sold/total:0)+' 100');
-  el('marketTotal').textContent=number(total);el('legend').textContent='Продано '+number(s.market_sold)+' · В продаже '+number(s.market_active);
-}
-async function openPanel(mode,value,title) {
-  if(busy)return;
-  busy=true;el('notice').textContent='';
-  try{
-    state=await post('console',{mode,value,revision:state?.revision});
-    const overview=mode==='overview';
-    if(overview){selected='';summary(state);}
-    else if(mode==='action')selected=value;
-    el('login').hidden=true;el('app').hidden=false;
-    nav();el('overview').hidden=!overview;el('operation').hidden=overview;
-    if(title)el('title').textContent=state.screen.gifts && !overview ? 'Подарки' : title;
-    renderScreen();
-    el('notice').textContent=state.notice||'';
-    el('inputForm').reset();
-    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      const surface = el(overview ? 'overview' : 'operation');
-      surface.animate([
-        { opacity: 0, transform: 'translateY(9px)' },
-        { opacity: 1, transform: 'translateY(0)' }
-      ], { duration: 320, easing: 'cubic-bezier(.2,.8,.2,1)' });
+    const key = route(item);
+    const [title, group, symbol, , description] = modules[key];
+    if (!(title + ' ' + item.label + ' ' + description).toLocaleLowerCase('ru').includes(query)) continue;
+    if (!groups.has(group)) {
+      const block = make('section');
+      block.append(make('h2', group));
+      groups.set(group, block);
     }
-  }catch(e){
-    el(el('app').hidden?'loginError':'notice').textContent=e.message;
-    if(!el('app').hidden)try{const current=await post('console',{mode:'current'});state=current;renderScreen();}catch{}
-  }finally{busy=false;}
+    const button = make('button', key === 'scam' && /\(\d+\)/.test(item.label) ? title + ' ' + item.label.match(/\(\d+\)/)[0] : title);
+    button.prepend(icon(symbol));
+    if (key === section) button.setAttribute('aria-current', 'page');
+    button.onclick = () => navigate(item);
+    groups.get(group).append(button);
+  }
+  if (section === 'overview') el('overviewNav').setAttribute('aria-current', 'page');
+  else el('overviewNav').removeAttribute('aria-current');
+  el('nav').replaceChildren(...['Управление', 'Аккаунты', 'Экономика', 'Модерация', 'Настройки']
+    .filter(group => groups.has(group)).map(group => groups.get(group)));
 }
+
+function heading() {
+  const [title, group, symbol, tone, description] = modules[section];
+  el('sectionHeading').dataset.tone = tone;
+  el('sectionGroup').textContent = group;
+  el('title').textContent = title;
+  el('sectionDescription').textContent = description;
+  el('sectionSymbol').replaceChildren(icon(symbol));
+  el('access').textContent = state.owner ? 'Владелец' : 'Администратор';
+}
+
+function displayTable(screen) {
+  const {columns, rows, actions, note, kind} = screen.table;
+  const view = el('structured');
+  const head = styled('div', 'table-head');
+  head.append(make('h2', screen.text), styled('div', 'table-actions'));
+  head.lastChild.append(...actions.map(control));
+  view.append(head);
+  if (note) view.append(styled('p', 'table-note', note));
+  if (!rows.length) {
+    view.append(styled('p', 'empty', 'Здесь пока нет записей.'));
+    return;
+  }
+  if (kind === 'table') {
+    const frame = styled('div', 'table-frame');
+    const table = make('table');
+    table.setAttribute('aria-label', screen.text);
+    const header = table.createTHead().insertRow();
+    const hasActions = rows.some(row => row.buttons.length);
+    for (const title of [...columns, ...(hasActions ? ['Действия'] : [])]) {
+      const th = make('th', title);
+      th.scope = 'col';
+      header.append(th);
+    }
+    const body = table.createTBody();
+    for (const entry of rows) {
+      const row = body.insertRow();
+      for (const value of entry.cells) row.append(make('td', value ?? '—'));
+      if (hasActions) {
+        const cell = row.insertCell();
+        const controls = styled('div', 'table-actions');
+        controls.append(...entry.buttons.map(control));
+        cell.append(controls);
+      }
+    }
+    frame.append(table);
+    view.append(frame);
+    return;
+  }
+  const records = styled('div', {cards: 'record-grid', timeline: 'timeline', switches: 'switch-list'}[kind]);
+  for (const entry of rows) {
+    const card = styled('article', kind === 'switches' ? 'record switch-row' : 'record');
+    card.append(make('h3', entry.cells[0] ?? '—'));
+    if (kind === 'switches') {
+      const toggle = make('button');
+      toggle.type = 'button';
+      toggle.setAttribute('role', 'switch');
+      toggle.setAttribute('aria-label', entry.cells[0]);
+      toggle.setAttribute('aria-checked', String(entry.cells[1]));
+      toggle.onclick = () => navigate(entry.buttons[0]);
+      card.append(toggle);
+    } else {
+      const fields = make('dl');
+      for (const [index, value] of entry.cells.slice(1).entries()) {
+        const field = make('div');
+        field.append(make('dt', columns[index + 1]), make('dd', value ?? '—'));
+        fields.append(field);
+      }
+      card.append(fields);
+      if (entry.buttons.length) {
+        const controls = styled('div', 'table-actions');
+        controls.append(...entry.buttons.map(control));
+        card.append(controls);
+      }
+    }
+    records.append(card);
+  }
+  view.append(records);
+}
+
+function renderReadout(text) {
+  const groups = text.trim().split(/\n\s*\n/u).filter(Boolean);
+  for (const [index, group] of groups.entries()) {
+    const block = styled('div', index ? 'readout-block readout-detail' : 'readout-block');
+    const lines = group.split('\n').map(line => line.trim()).filter(Boolean);
+    block.append(...lines.map((line, position) => make(index === 0 && position === 0 ? 'h2' : 'p', label(line))));
+    el('readout').append(block);
+  }
+}
+
+const fields = {
+  usearch: ['Имя или номер', '@имя или +номер'],
+  delete_phone: ['Аккаунт', '@имя или +номер'],
+  purge_phone: ['Аккаунт', '@имя или +номер'],
+  restore_phone: ['Аккаунт', '@имя или +номер'],
+  grant_target: ['Получатель', '@имя или +номер'],
+  g_amount: ['Изменение баланса', '100 или −100', 'decimal'],
+  ban_target: ['Пользователь', '@имя'],
+  tester_add: ['Новый тестер', '@имя'],
+  admin_add: ['Новый администратор', '@имя'],
+  legacy_add: ['Старый номер', '+номер', 'tel'],
+  cast_text: ['Текст рассылки', 'Сообщение для игроков', 'multiline'],
+  umsg: ['Сообщение', '', 'multiline'],
+  t_title: ['Название задания', '3–60 символов'],
+  t_desc: ['Описание задания', '', 'multiline'],
+  t_reward: ['Награда', 'Количество RiseStars', 'decimal'],
+  t_channel: ['Канал', '@канал или -'],
+  t_max: ['Лимит', '0 — без лимита', 'numeric'],
+};
+
+function fieldForm(visible) {
+  const form = el('inputForm');
+  form.hidden = !visible;
+  if (!visible) return;
+  const [title, placeholder, type] = fields[state.field] || ['Значение для этого действия', ''];
+  const multiline = type === 'multiline' || !state.field;
+  const short = form.elements.value;
+  const long = form.elements.message;
+  el('fieldLabel').textContent = title;
+  short.hidden = short.disabled = multiline;
+  short.required = !multiline;
+  short.placeholder = placeholder;
+  short.inputMode = type && !multiline ? type : 'text';
+  long.hidden = long.disabled = !multiline;
+  long.required = multiline;
+  long.placeholder = placeholder;
+  form.querySelector('button').textContent = ['purge_phone', 'delete_phone', 'grant_target', 'ban_target', 'restore_phone'].includes(state.field)
+    ? 'Найти аккаунт' : state.field === 'cast_text' ? 'Проверить текст' : state.field === 'usearch' ? 'Найти' : 'Продолжить';
+}
+
+function giftImage(id) {
+  return '/admin/gifts/' + encodeURIComponent(id) + '.webp';
+}
+
+function renderScreen() {
+  const {screen} = state;
+  const grid = el('giftGrid');
+  const form = el('dropForm');
+  el('readout').replaceChildren();
+  el('structured').replaceChildren();
+  el('operation').dataset.danger = String(section === 'purgephone' || screen.buttons.some(item =>
+    item.action.startsWith('adm:delconfirm:') && label(item.label) === 'Удалить навсегда'));
+  if (screen.table) displayTable(screen);
+  else if (screen.text) renderReadout(screen.text);
+  grid.hidden = !screen.gifts;
+  grid.replaceChildren(...(screen.gifts || []).map(gift => {
+    const card = make('button');
+    const img = document.createElement('img');
+    img.alt = '';
+    img.loading = 'lazy';
+    img.src = giftImage(gift.id);
+    card.append(img, make('span', gift.title));
+    card.onclick = () => openPanel('action', 'adm:localgift:pick:' + gift.id);
+    return card;
+  }));
+  form.hidden = !screen.editor;
+  if (screen.editor) {
+    if (form.dataset.gift !== screen.editor.id) form.reset();
+    form.dataset.gift = screen.editor.id;
+    el('giftTitle').textContent = screen.editor.title;
+    el('giftImage').src = giftImage(screen.editor.id);
+    el('upgradeField').hidden = !screen.editor.upgrade;
+    form.elements.upgrade.disabled = !screen.editor.upgrade;
+    scheduleField();
+  } else delete form.dataset.gift;
+  const actions = screen.table ? [] : screen.buttons.filter(item => !screen.gifts || !item.action.startsWith('adm:localgift:pick:'));
+  const deck = !state.input && ['vermenu', 'nftmenu', 'risks', 'riskclear'].includes(section) && actions.length > 2;
+  if (deck) {
+    const grid = styled('div', 'action-grid');
+    for (const action of actions) {
+      const tile = control(action);
+      tile.classList.add('action-tile');
+      tile.prepend(icon(action.action === 'adm:home' ? 'layout-grid' : modules[section][2]));
+      grid.append(tile);
+    }
+    el('structured').append(grid);
+  }
+  el('controls').replaceChildren(...(deck ? [] : actions.map(control)));
+  fieldForm(state.input && !screen.editor && !screen.buttons.some(item => item.action === 'adm:localgift:publish'));
+}
+
+function scheduleField() {
+  const form = el('dropForm');
+  const later = form.elements.when.value === 'later';
+  el('dateField').hidden = !later;
+  form.elements.start.required = later;
+}
+el('dropForm').onchange = scheduleField;
+el('dropForm').onsubmit = event => {
+  event.preventDefault();
+  const f = event.target.elements;
+  openPanel('dropPreview', {qty: Number(f.qty.value), price: Number(f.price.value),
+    upgrade: f.upgrade.checked && !f.upgrade.disabled, when: f.when.value, start: f.start.value});
+};
+
+function countUp(node, final) {
+  const target = Number(final) || 0;
+  node.setAttribute('aria-label', number(target));
+  node.textContent = number(motion.matches ? 0 : target);
+  if (!target || !motion.matches) return;
+  let start;
+  function step(now) {
+    if (!node.isConnected) return;
+    start ??= now;
+    const progress = Math.min(1, (now - start) / 920);
+    node.textContent = number(progress === 1 ? target : Math.round(target * (1 - (1 - progress) ** 3)));
+    if (progress < 1) requestAnimationFrame(step);
+  }
+  requestAnimationFrame(step);
+}
+
+function summary(data, analytics) {
+  const s = data.stats;
+  const items = [
+    ['Пользователи', s.users, 'users'], ['Новые за сутки', s.new_day, 'user-round-plus'],
+    ['Оплаченные покупки', s.purchases, 'receipt'], ['Продажи на маркете', s.market_sold, 'store'],
+  ];
+  if (analytics) items.push(
+    ['Новые за неделю', s.new_week, 'chart-column'], ['Сыграно раундов', s.games_total, 'layout-grid'],
+    ['Активные задания', s.tasks, 'list-checks'], ['Жалобы на проверке', s.scam_pending, 'shield-alert'],
+  );
+  el('metrics').replaceChildren(...items.map(([title, val, symbol]) => {
+    const card = styled('article', 'rise-in');
+    const value = make('b');
+    card.append(icon(symbol), make('span', title), value);
+    countUp(value, val);
+    return card;
+  }));
+  const max = Math.max(1, ...data.days.map(([, n]) => n));
+  el('bars').replaceChildren(...data.days.map(([day, n]) => {
+    const column = make('div');
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    const rect = document.createElementNS(ns, 'rect');
+    const gradient = document.createElementNS(ns, 'linearGradient');
+    const gradientId = 'bar-' + day;
+    gradient.id = gradientId;
+    gradient.setAttribute('x2', '0');
+    gradient.setAttribute('y2', '1');
+    for (const [offset, color] of [['0%', '#a2f3ee'], ['100%', '#8870e8']]) {
+      const stop = document.createElementNS(ns, 'stop');
+      stop.setAttribute('offset', offset);
+      stop.setAttribute('stop-color', color);
+      gradient.append(stop);
+    }
+    svg.setAttribute('viewBox', '0 0 40 100');
+    svg.setAttribute('preserveAspectRatio', 'none');
+    svg.setAttribute('aria-hidden', 'true');
+    const height = 100 * n / max;
+    for (const [key, value] of Object.entries({y: 100 - height, height, width: 40, rx: 4, fill: 'url(#' + gradientId + ')'})) {
+      rect.setAttribute(key, value);
+    }
+    svg.append(gradient, rect);
+    column.append(make('small', number(n)), svg, make('small', day.slice(8) + '.' + day.slice(5, 7)));
+    return column;
+  }));
+  const total = s.market_active + s.market_sold;
+  el('arc').toggleAttribute('hidden', !s.market_sold);
+  el('arc').setAttribute('stroke-dasharray', String(total ? 100 * s.market_sold / total : 0) + ' 100');
+  countUp(el('marketTotal'), total);
+  el('legend').textContent = 'Продано ' + number(s.market_sold) + ' · В продаже ' + number(s.market_active);
+  el('shortcuts').replaceChildren(...(analytics ? [] : data.nav.filter(item => ['users', 'localgifts', 'scam'].includes(route(item)))
+    .map(item => {
+      const [title, , symbol, , description] = modules[route(item)];
+      const tile = styled('button', 'shortcut card rise-in');
+      tile.append(icon(symbol), make('b', title), make('small', description));
+      tile.onclick = () => navigate(item);
+      return tile;
+    })));
+}
+
+function animateSurface(node) {
+  if (!motion.matches) return;
+  node.getAnimations().forEach(animation => animation.cancel());
+  node.animate([{opacity: 0, transform: 'translateY(18px)'}, {opacity: 1, transform: 'translateY(0)'}],
+    {duration: 520, easing: 'cubic-bezier(.22,.82,.23,1)'});
+}
+
+async function openPanel(mode, value) {
+  if (busy) return;
+  busy = true;
+  const fromNavigation = Boolean(document.activeElement?.closest('aside'));
+  el('notice').textContent = '';
+  try {
+    state = await post('console', {mode, value, revision: state?.revision});
+    if (mode === 'action' && value === 'adm:home') {
+      mode = 'overview';
+      state = await post('console', {mode});
+    }
+    const isSummary = mode === 'overview' || mode === 'analytics';
+    const old = section;
+    if (isSummary) section = mode === 'analytics' ? 'stats' : 'overview';
+    else if (mode === 'command') section = 'command';
+    else if (mode === 'action' && state.nav.some(item => item.action === value)) section = value.split(':')[1];
+    el('login').hidden = true;
+    el('app').hidden = false;
+    el('overview').hidden = !isSummary;
+    el('operation').hidden = isSummary;
+    heading();
+    nav();
+    if (isSummary) summary(state, mode === 'analytics');
+    else {
+      el('inputForm').reset();
+      renderScreen();
+    }
+    if (old !== section) animateSurface(el('sectionHeading'));
+    if (!isSummary) animateSurface(el('operation'));
+    el('notice').textContent = state.notice || '';
+    if (old !== section && fromNavigation) {
+      el('title').focus({preventScroll: true});
+      if (matchMedia('(max-width: 730px)').matches) {
+        el('sectionHeading').scrollIntoView({block: 'start', behavior: motion.matches ? 'smooth' : 'instant'});
+      }
+    }
+  } catch (err) {
+    if (!el('app').hidden) {
+      try {
+        state = await post('console', {mode: 'current'});
+        if (!el('operation').hidden) renderScreen();
+        nav();
+      } catch {}
+    }
+    el(el('app').hidden ? 'loginError' : 'notice').textContent = err.message;
+  } finally {
+    busy = false;
+  }
+}
+
 const auth = el('auth');
 const digits = [...auth.querySelectorAll('.otp-fields input')];
 function distribute(index, text) {
@@ -191,7 +497,7 @@ auth.onsubmit=async event=>{
     el('authSubmit').textContent='Открываем панель…';
     auth.reset();
     await pause(600);
-    await openPanel('overview','','Обзор');
+    await openPanel('overview');
   } catch(err) {
     el('loginError').textContent=err.message;
   } finally {
@@ -203,9 +509,13 @@ auth.onsubmit=async event=>{
     if(!el('login').hidden){ digits[0].focus(); digits[0].select(); }
   }
 };
-el('inputForm').onsubmit=e=>{e.preventDefault();openPanel('input',e.target.elements.value.value);};
-el('cmd').onsubmit=e=>{e.preventDefault();openPanel('command',e.target.elements.value.value,'Команды администратора');};
-el('overviewNav').onclick=()=>openPanel('overview','','Обзор');
+el('inputForm').onsubmit = event => {
+  event.preventDefault();
+  const field = event.target.elements.message.disabled ? 'value' : 'message';
+  openPanel('input', event.target.elements[field].value);
+};
+el('cmd').onsubmit=e=>{e.preventDefault();openPanel('command',e.target.elements.value.value);};
+el('overviewNav').onclick=()=>openPanel('overview');
 el('search').oninput=nav;
 el('logout').onclick=async()=>{try{await post('console',{mode:'logout'});location.reload();}catch(e){el('notice').textContent=e.message;}};
-post('console',{mode:'current'}).then(()=>openPanel('overview','','Обзор')).catch(()=>{});
+post('console',{mode:'current'}).then(()=>openPanel('overview')).catch(()=>{});

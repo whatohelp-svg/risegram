@@ -65,11 +65,19 @@ class Session:
 
 
 def buttons(rows):
-    return [{"label": b.text, "action": b.callback_data} for row in rows for b in row
+    return [{"label": b.text, "action": b.callback_data, "style": getattr(b, "style", None)} for row in rows for b in row
             if (b.callback_data or "").startswith(("adm:", "poststars:", "tst:"))]
 
 
 class BrowserMessage(Message):
+    def workspace_table(self, title, columns, rows, actions, *, note="", kind="table"):
+        entries = [{"cells": cells, "buttons": buttons([controls])} for cells, controls in rows]
+        toolbar = buttons(actions)
+        output.get()["screen"] = {
+            "text": title, "buttons": toolbar + [item for row in entries for item in row["buttons"]],
+            "table": {"columns": columns, "rows": entries, "actions": toolbar, "note": note, "kind": kind},
+        }
+
     async def answer(self, text, reply_markup=None, **kwargs):
         out = output.get()
         screen = out.setdefault("screen", {"text": "", "buttons": []})
@@ -83,6 +91,9 @@ class BrowserMessage(Message):
 
 
 class BrowserCallback(CallbackQuery):
+    def workspace_table(self, *args, **kwargs):
+        self.message.workspace_table(*args, **kwargs)
+
     def gift_catalog(self, rows, count, page, pages):
         items = [{"id": r["gift_id"], "title": r["title"]} for r in rows]
         choices = [{"label": i["title"], "action": "adm:localgift:pick:" + i["id"]} for i in items]
@@ -195,11 +206,16 @@ async def console(request):
             return response
         bot = request.app["bot"]
         fsm = FSMContext(session.storage, StorageKey(bot.id, actor, actor))
-        nav = navigation(owner, 0)
-        result = {}
-        if mode == "overview":
-            result.update(await dashboard())
-            nav = navigation(owner, result["stats"]["scam_pending"])
+        is_summary = mode in ("overview", "analytics")
+        result = await dashboard() if is_summary else {}
+        pending = (result["stats"]["scam_pending"] if is_summary else
+                   await db.scalar("SELECT COUNT(*) FROM scam_requests WHERE status='pending'"))
+        nav = navigation(owner, pending)
+        if is_summary:
+            if session.screen["text"] or session.screen["buttons"] or await fsm.get_state():
+                await fsm.clear()
+                session.screen = {"text": "", "buttons": []}
+                session.revision += 1
         elif mode == "dropPreview":
             from datetime import datetime, timezone
             from gift_admin import ALMATY, confirmation
@@ -280,8 +296,9 @@ async def console(request):
             result["notice"] = captured.get("notice")
         elif mode != "current":
             raise web.HTTPBadRequest()
+        can_input = await fsm.get_state() in input_states
         result.update(screen=session.screen, nav=nav, revision=session.revision, owner=owner,
-                      input=await fsm.get_state() in input_states)
+                      input=can_input, field=(await fsm.get_data()).get("act") if can_input else None)
         return web.json_response(result)
 
 
