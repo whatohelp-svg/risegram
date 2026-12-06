@@ -1,4 +1,4 @@
-"""Generate RiseGram's original 21-layer casino sticker set.
+"""Generate original animation assets for the RiseGram dice sets.
 
 Android's existing dice renderer composites these documents in a fixed order.
 Each reel uses the same 512-pixel canvas, with its art confined to its window.
@@ -102,7 +102,7 @@ def reel(x, value=None):
     return layer("Reel result", symbol(value), (x, 260), scale)
 
 
-def documents():
+def slot_documents():
     # 0 preview; 1 back; 2 front; then jackpot, seven, bar, berries, lemon and spin for each reel.
     yield [case(), *[reel(x, "seven") for x in REELS], panel()]
     yield [panel()]
@@ -112,8 +112,65 @@ def documents():
             yield [reel(x, value)]
 
 
-def main(root):
-    directory = root / "telegram_default_stickers_export" / "DefaultSet_Dice_Casino"
+PIPS = (
+    (), ((0, 0),), ((-85, -85), (85, 85)), ((-85, -85), (0, 0), (85, 85)),
+    ((-85, -85), (85, -85), (-85, 85), (85, 85)),
+    ((-85, -85), (85, -85), (0, 0), (-85, 85), (85, 85)),
+    ((-85, -85), (85, -85), (-85, 0), (85, 0), (-85, 85), (85, 85)),
+)
+
+
+def sport_scene(name, value):
+    marks = [oval(256 + (i - (value - 1) / 2) * 37, 434, 18, 18, "deecff") for i in range(value)]
+    if name == "Normal":
+        return [], [*[oval(x, y, 39, 39, "263053") for x, y in PIPS[value or 1]],
+                    rect(0, 0, 288, 288, 57, "eef3ff")]
+    if name == "Dart":
+        target = [oval(256, 235, size, size, tint) for size, tint in (
+            (41, "f7e6ff"), (99, "8957df"), (161, "f7e6ff"), (231, "8957df"), (305, "f7e6ff"))]
+        return marks + target, [path([[-27, 31], [-12, 33], [39, -26], [24, -29]], "243054"),
+                                path([[16, -15], [43, -15], [43, -39]], "52dbcb")]
+    if name == "Bowling":
+        pins = []
+        for i in range(6):
+            x = 145 + 45 * i
+            if value and i < value:
+                pins.append(rect(x, 307 + (i % 2) * 20, 45, 16, 7, "f3eafc"))
+            else:
+                pins.extend([rect(x, 221, 20, 12, 3, "fa668b"), oval(x, 242, 24, 105, "f3eafc")])
+        return marks + pins + [rect(256, 353, 355, 61, 23, "33446f")], [
+            oval(-14, -18, 9, 9, "faf2ff"), oval(1, -23, 9, 9, "faf2ff"), oval(8, -7, 9, 9, "faf2ff"),
+            oval(0, 0, 77, 77, "a16af2")]
+    if name == "Basketball":
+        hoop = [rect(256, 254, 242, 18, 9, "f68b62"), rect(256, 205, 278, 101, 21, "6b78aa")]
+        return marks + hoop, [rect(0, 0, 6, 89, 3, "6b3b4b"), rect(0, 0, 89, 6, 3, "6b3b4b"),
+                             oval(0, 0, 92, 92, "f8a055")]
+    goal = [rect(256, 150, 326, 14, 7, "ebf2ff"), rect(100, 247, 14, 194, 7, "ebf2ff"),
+            rect(412, 247, 14, 194, 7, "ebf2ff"), rect(256, 330, 340, 22, 8, "476b9b")]
+    return marks + goal, [path([[-20, -9], [0, -21], [20, -9], [13, 15], [-13, 15]], "263053"),
+                         oval(0, 0, 92, 92, "f4f6ff")]
+
+
+def sport_documents(name, maximum):
+    for value in range(maximum + 1):
+        backdrop, ball = sport_scene(name, value)
+        final = [256, 243] if name == "Normal" else [127 + 43 * (value or 3), 276 + (value % 2) * 28]
+        if name == "Dart":
+            final = [256 + (maximum - value) * 18, 235 + (maximum - value) * 11]
+        if name == "Bowling":
+            final = [285 + value * 12, 303]
+        if value:
+            points = [(0, [256, 363]), (15, [final[0], final[1] - 50]), (36, final), (FRAMES, final)]
+        else:
+            points = [(frame, [256, 236 + (20 if index % 2 else -20)])
+                      for index, frame in enumerate(range(0, FRAMES + 1, 15))]
+        flying = layer("Result" if value else "Throw", ball)
+        flying["ks"]["p"] = motion(points)
+        yield [flying, layer("Game", backdrop)] if backdrop else [flying]
+
+
+def export_set(root, name, emoji, set_id, animations):
+    directory = root / "telegram_default_stickers_export" / ("DefaultSet_Dice_" + name)
     stickers = directory / "stickers"
     stickers.mkdir(parents=True, exist_ok=True)
     preview = Image.new("RGB", (128, 128), "#101625")
@@ -123,8 +180,8 @@ def main(root):
         draw.rounded_rectangle((x-11, 51, x+11, 80), 5, fill="#1e2a42")
         draw.polygon([(x-6, 59), (x+6, 59), (x+6, 62), (x, 73), (x-4, 73), (x+2, 62), (x-6, 62)], fill="#b6a0ff")
     manifest = []
-    for index, layers in enumerate(documents()):
-        doc_id = SET_ID + index + 1
+    for index, layers in enumerate(animations):
+        doc_id = set_id + index + 1
         animation = {"v": "5.7.4", "fr": 60, "ip": 0, "op": FRAMES, "w": SIZE, "h": SIZE, "ddd": 0,
                      "tgs": 1, "assets": [], "layers": [{"ind": i, **entry} for i, entry in enumerate(layers, 1)]}
         content = gzip.compress(json.dumps(animation, separators=(",", ":")).encode(), mtime=0)
@@ -135,17 +192,25 @@ def main(root):
         manifest.append({"id": doc_id, "access_hash": int(digest[:15], 16), "file_reference": digest[:32],
                          "date": "2026-12-06T00:00:00Z", "mime_type": "application/x-tgsticker", "size": len(content),
                          "attributes": [{"_": "DocumentAttributeImageSize", "w": SIZE, "h": SIZE},
-                                        {"_": "DocumentAttributeSticker", "alt": EMOJI,
-                                         "stickerset": {"id": SET_ID, "access_hash": SET_ID + 100}}],
+                                        {"_": "DocumentAttributeSticker", "alt": emoji,
+                                         "stickerset": {"id": set_id, "access_hash": set_id + 100}}],
                          "thumbs": [{"_": "PhotoSize", "type": "m", "w": 128, "h": 128, "size": thumb.stat().st_size}]})
-    assert len(manifest) == 21
-    pack = {"emoticon": EMOJI, "documents": [item["id"] for item in manifest]}
+    pack = {"emoticon": emoji, "documents": [item["id"] for item in manifest]}
     set_hash = int(hashlib.sha256(json.dumps(manifest).encode()).hexdigest()[:7], 16)
-    sticker_set = {"id": SET_ID, "access_hash": SET_ID + 100, "title": "RiseGram Slots",
-                   "short_name": "RiseGramSlots", "count": len(manifest), "hash": set_hash,
+    sticker_set = {"id": set_id, "access_hash": set_id + 100, "title": f"RiseGram {name}",
+                   "short_name": "RiseGramDice" + name, "count": len(manifest), "hash": set_hash,
                    "thumb_document_id": manifest[0]["id"], "packs": [pack]}
     (directory / "set_info.json").write_text(json.dumps({"result": {"set": sticker_set, "packs": [pack], "documents": manifest}}))
-    print("Prepared 21 RiseGram slot animation documents")
+    print(f"Prepared {len(manifest)} RiseGram {name} animation documents")
+
+
+def main(root):
+    export_set(root, "Casino", EMOJI, SET_ID, slot_documents())
+    for index, (name, emoji, sides) in enumerate((
+        ("Normal", "\U0001f3b2", 6), ("Dart", "\U0001f3af", 6), ("Basketball", "\U0001f3c0", 5),
+        ("Football", "\u26bd", 5), ("Bowling", "\U0001f3b3", 6),
+    ), 1):
+        export_set(root, name, emoji, SET_ID + index * 1000, sport_documents(name, sides))
 
 
 if __name__ == "__main__":
