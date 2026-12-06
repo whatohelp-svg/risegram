@@ -224,7 +224,7 @@ def main_kb():
         [btn("👥 Мои аккаунты", "accounts:list"), btn("💎 Донат", "donat:hub")],
         [btn("📱 Открыть приложение", web_app=local_miniapp_url(), style="primary")] if local_miniapp_url() else [webapp_button("primary")],
         [btn("🕒 Мои покупки", "menu:purchases"), btn("ℹ️ Как это работает", "menu:help")],
-        [btn("🆘 Поддержка", "menu:support")],
+        [btn("🆘 Поддержка", "menu:support"), btn("Правила проекта", url="https://risegram-risegram.up.railway.app/rules")],
         [btn("⚙️ Настройки", "menu:settings"), btn("✨ Ещё", "menu:more")],
     )
 
@@ -360,6 +360,12 @@ def _parse_ts(s: str) -> float:
 async def cmd_terms(message: Message):
     import terms_policy
     await show(message,terms_policy.PROMPT,terms_policy.markup())
+
+
+@router.message(Command("rules"))
+async def cmd_rules(message: Message):
+    import terms_policy
+    return await message.answer("Правила проекта RiseGram", reply_markup=kb([btn("Открыть правила", url=terms_policy.RULES_URL)]))
 
 
 @router.callback_query(F.data.startswith("purchase_terms:"))
@@ -571,6 +577,7 @@ async def donat_hub(event):
         return
     text = (
         f"💎 <b>Донат {config.BRAND}</b>\n\n"
+        f"Скидка {config.DONATION_DISCOUNT}% на покупки в этом разделе. Цены округлены до целых звёзд.\n\n"
         "Оплата звёздами Telegram, выдача — сразу после оплаты.\n\n"
         f"⭐ {config.CURRENCY_NAME} — пополнение баланса\n"
         "💠 Major — платный статус аккаунта\n"
@@ -620,14 +627,14 @@ async def rs_screen(event, user: dict, target_id: int = 0):
     rate = config.RISESTARS_PER_STAR
     text = (
         f"⭐ <b>{config.CURRENCY_NAME}</b>\n\n"
-        f"Курс: {rate} {config.CURRENCY_NAME} = 1 ⭐\n"
+        f"Скидка {config.DONATION_DISCOUNT}%. Итоговая цена указана рядом с каждым пакетом.\n"
         f"Зачисление на {esc(db.shown_username(target))}.\n\n"
         "Выберите количество или введите своё:"
     )
 
     def pack(p: int):
         stars = p // rate
-        return btn(f"⭐ {fmt_num(p)} · {fmt_num(stars)} ⭐", f"rs:pack:{stars}:{tid}", style="primary" if p == 10_000 else None)
+        return btn(f"⭐ {fmt_num(p)} · {fmt_num(config.donation_price(stars))} ⭐", f"rs:pack:{stars}:{tid}", style="primary" if p == 10_000 else None)
 
     packs = config.RISESTARS_PACKS
     rows = [[pack(p) for p in packs[i:i + 2]] for i in range(0, len(packs), 2)]
@@ -659,7 +666,7 @@ async def send_rs_invoice(bot: Bot, payer: dict, stars: int, target_id: int) -> 
         title=f"{fmt_num(amount)} {config.CURRENCY_NAME}",
         description=f"Пополнение {config.CURRENCY_NAME} в {config.BRAND} для {db.shown_username(target)}.",
         payload=f"rs:{stars}:{target_id}",
-        stars=stars,
+        stars=config.donation_price(stars),
         label=f"{config.CURRENCY_NAME} x{fmt_num(amount)}",
     )
     return None
@@ -688,7 +695,7 @@ async def cb_rs_custom(call: CallbackQuery, user: dict, state: FSMContext):
     await show(
         call,
         f"✏️ <b>Своё количество</b>\n\nОтправьте число {config.CURRENCY_NAME} (от {fmt_num(config.MIN_CUSTOM_RISESTARS)}). "
-        f"Курс {config.RISESTARS_PER_STAR} = 1 ⭐, сумма округлится вверх до целых ⭐.",
+        f"Цена со скидкой {config.DONATION_DISCOUNT}% будет указана в счёте.",
         cancel_kb("rs:self"),
     )
 
@@ -890,7 +897,7 @@ async def cb_verify_hub(call: CallbackQuery):
         call,
         "✅ <b>Верификация</b>\n\nВыберите вид верификации:",
         kb([btn(f"💎 Мажор · {config.VERIFY_PRICE} ⭐", "verify:major", style="primary")],
-           [btn("✦ Hold · 80 ⭐", "verify:hold", icon="6901269596978431599")],
+           [btn(f"✦ Hold · {config.HOLD_PRICE} RiseStars", "verify:hold", icon="6901269596978431599")],
            [btn(f"🟢 RiseGram Club · {config.ACCOUNT_RISEGRAM_CLUB_PRICE} ⭐", "verify:club")],
            [btn("☑️ Официальная галочка · заявка", "verify:official")], back_row("donat:hub")),
     )
@@ -900,15 +907,15 @@ async def show_hold_offer(event, user, kind, pid, label):
     import hold_shop
     balance=await hold_shop.preview(user,kind,pid)
     token=secrets.token_hex(8)
-    await show(event,f"✦ <b>Hold</b>\n{esc(label)}\n\nЦена: <b>80 RiseStars</b>\nБаланс: {balance} ⭐\nПосле покупки: {balance-80} ⭐\n\nКосметическая метка, не официальная галочка.",
-        kb([btn("Купить · 80 ⭐",f"hold:buy:{kind}:{pid}:{token}",style="success")],back_row("verify:hold")))
+    await show(event,f"✦ <b>Hold</b>\n{esc(label)}\n\nЦена: <b>{config.HOLD_PRICE} RiseStars</b>\nБаланс: {balance} ⭐\nПосле покупки: {balance-config.HOLD_PRICE} ⭐\n\nКосметическая метка, не официальная галочка.",
+        kb([btn(f"Купить · {config.HOLD_PRICE} RiseStars",f"hold:buy:{kind}:{pid}:{token}",style="success")],back_row("verify:hold")))
 
 
 @router.callback_query(F.data == "verify:hold")
 async def cb_hold_hub(call: CallbackQuery):
     if not await need_feature(call,"verification"):
         return
-    await show(call,"✦ <b>Hold · 80 RiseStars</b>\n\nБелая розетка со звездой. Покупка за внутренние звёзды RiseGram.\nСуществующие метки не заменяются.",
+    await show(call,f"✦ <b>Hold · {config.HOLD_PRICE} RiseStars</b>\n\nБелая розетка со звездой. Покупка за внутренние звёзды RiseGram.\nСуществующие метки не заменяются.",
         kb([btn("Мой аккаунт","hold:pick:account")],
            [btn("Моя группа","hold:pick:group"),btn("Мой канал","hold:pick:channel")],back_row("donat:verify")))
 
@@ -961,7 +968,7 @@ async def cb_hold_buy(call: CallbackQuery,user: dict):
         return await call.answer("Устаревший счёт",show_alert=True)
     try:
         applied=await hold_shop.purchase(user,m[1],int(m[2]),m[3])
-        await show(call,"✅ Hold приобретён за 80 RiseStars" if applied else "✅ Эта покупка уже проведена. Повторного списания нет.",kb(back_row("donat:verify")))
+        await show(call,f"✅ Hold приобретён за {config.HOLD_PRICE} RiseStars" if applied else "✅ Эта покупка уже проведена. Повторного списания нет.",kb(back_row("donat:verify")))
     except economy.WalletError as exc:
         await call.answer(str(exc),show_alert=True)
     except Exception:
@@ -1339,7 +1346,8 @@ async def expected_price(payload: str) -> int | None:
     kind, *a = payload.split(":")
     try:
         if kind == "rs":
-            return int(a[0])
+            base_price = int(a[0])
+            return config.donation_price(base_price) if 1 <= base_price <= config.MAX_STARS_PER_INVOICE else None
         if kind == "vm":
             return config.VERIFY_PRICE
         if kind == "vc":

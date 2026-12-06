@@ -51,22 +51,30 @@ RISESTARS_PER_STAR = 100                 # 100 RiseStars = 1 ⭐
 RISESTARS_PACKS = [1_000, 5_000, 10_000, 50_000, 100_000]   # кнопки в магазине
 MIN_CUSTOM_RISESTARS = 100
 MAX_STARS_PER_INVOICE = 10_000           # лимит одного счёта в Telegram
+DONATION_DISCOUNT = 70
 
-VERIFY_PRICE = 50                        # paid Major status
-CHANNEL_NFT_PRICE = 40                   # native group/channel collectible username
-ACCOUNT_RISEGRAM_CLUB_PRICE = 50          # cosmetic mark; not official verification
-CHANNEL_MAJOR_PRICE = 50                 # paid Major issuer mark for a channel/group
-CHANNEL_RISEGRAM_PRICE = 50              # commercial RiseGram issuer (not official)
+
+def donation_price(full_price: int) -> int:
+    """Round a discounted positive price to whole Stars, with a minimum of one."""
+    return max(1, (full_price * (100 - DONATION_DISCOUNT) + 50) // 100)
+
+
+VERIFY_PRICE = donation_price(50)
+CHANNEL_NFT_PRICE = donation_price(40)
+ACCOUNT_RISEGRAM_CLUB_PRICE = donation_price(50)
+HOLD_PRICE = donation_price(80)          # internal RiseStars
+CHANNEL_MAJOR_PRICE = donation_price(50)
+CHANNEL_RISEGRAM_PRICE = donation_price(50)
 SCAM_PRICE = 0                           # reports are free; warnings are NOT for sale
 NUMBER_FORMATS = {                       # +888
-    "a": {"title": "+888 8 XXX", "price": 50, "prefix": "8", "digits": 3},
-    "b": {"title": "+888 0XXX XXXX", "price": 25, "prefix": "0", "digits": 7},
+    "a": {"title": "+888 8 XXX", "price": donation_price(50), "prefix": "8", "digits": 3},
+    "b": {"title": "+888 0XXX XXXX", "price": donation_price(25), "prefix": "0", "digits": 7},
 }
-CUSTOM_NUMBER_PRICE = 75
+CUSTOM_NUMBER_PRICE = donation_price(75)
 CUSTOM_NUMBER_MIN_DIGITS = 4
 CUSTOM_NUMBER_MAX_DIGITS = 10
-NFT_PRICE_SHORT = 14                     # 4 символа
-NFT_PRICE_LONG = 10                      # 5 и больше
+NFT_PRICE_SHORT = donation_price(14)     # 4 символа
+NFT_PRICE_LONG = donation_price(10)      # 5 и больше
 NFT_MIN_LEN = 4
 NFT_MAX_LEN = 32
 RESERVE_MINUTES = 10                     # на сколько резервируем номер/юзернейм под счёт

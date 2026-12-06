@@ -23,7 +23,9 @@ from collections import defaultdict
 from decimal import Decimal, InvalidOperation
 from aiohttp import ClientError, ClientSession, ClientTimeout, web
 from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, TelegramRetryAfter
+import psycopg
 
+import account_recovery
 import config
 import database as db
 import freeze_appeals
@@ -1342,7 +1344,8 @@ async def sync_collectible_usernames(user_id: int) -> dict:
 
 
 async def h_mtproto_otp_delivery(request: web.Request):
-    """Deliver gramsrv login codes into the existing linked RiseGram bot chat."""
+    """Deliver signed login and phone-change codes to their linked bot chat."""
+    import phone_change
     secret = config.MTPROTO_OTP_SECRET
     if not secret:
         return web.json_response({"accepted": False, "error_code": "provider_not_configured", "retryable": False}, status=503)
@@ -1369,7 +1372,7 @@ async def h_mtproto_otp_delivery(request: web.Request):
     delivery_id = str(data.get("delivery_id") or "")
     purpose, channel = str(data.get("purpose") or ""), str(data.get("channel") or "")
     recipient, code = str(data.get("recipient") or ""), str(data.get("code") or "")
-    if (not delivery_id or len(delivery_id) > 128 or channel != "sms" or purpose != "login_sms"
+    if (not delivery_id or len(delivery_id) > 128 or channel != "sms" or purpose not in ("login_sms", "change_phone")
             or not recipient or len(recipient) > 40 or not code or len(code) > 16 or not code.isdigit()):
         return web.json_response({"accepted": False, "error_code": "unsupported_delivery", "retryable": False}, status=400)
     existing = await db.fetchone("SELECT status FROM rg_otp_deliveries WHERE delivery_id=?", (delivery_id,))
@@ -1384,22 +1387,38 @@ async def h_mtproto_otp_delivery(request: web.Request):
         (delivery_id, purpose, channel, now, now),
     )
     digits = db.digits_of(recipient)
+    try:
+        await phone_change.reconcile_for(digits)
+    except (psycopg.Error, OSError, account_recovery.RecoveryError):
+        await db.execute("UPDATE rg_otp_deliveries SET status='failed',updated_at=? WHERE delivery_id=?", (db.now(), delivery_id))
+        return web.json_response({"accepted": False, "error_code": "delivery_unavailable", "retryable": True}, status=503)
     user = await db.fetchone("SELECT * FROM users WHERE phone_digits=? AND banned=0", (digits,)) if len(digits) >= 7 else None
     if not user or not await db.is_feature_on("auth_numbers"):
         await db.execute("UPDATE rg_otp_deliveries SET status='rejected',updated_at=? WHERE delivery_id=?", (db.now(), delivery_id))
-        return web.json_response({"accepted": False, "error_code": "recipient_unavailable", "retryable": False}, status=404)
-    chat_id = await db.telegram_chat_id(user["tg_id"])
+        error = "change_number_unavailable" if purpose == "change_phone" else "recipient_unavailable"
+        return web.json_response({"accepted": False, "error_code": error, "retryable": False}, status=404)
+    uid = int(user["tg_id"])
+    if purpose == "change_phone":
+        try:
+            uid = await phone_change.prepare(data.get("source_user_id"), user, data.get("expires_in"))
+        except (psycopg.Error, OSError, account_recovery.RecoveryError):
+            await db.execute("UPDATE rg_otp_deliveries SET status='failed',updated_at=? WHERE delivery_id=?", (db.now(), delivery_id))
+            return web.json_response({"accepted": False, "error_code": "delivery_unavailable", "retryable": True}, status=503)
+        if uid is None:
+            await db.execute("UPDATE rg_otp_deliveries SET status='rejected',updated_at=? WHERE delivery_id=?", (db.now(), delivery_id))
+            return web.json_response({"accepted": False, "error_code": "change_number_unavailable", "retryable": False}, status=403)
+    chat_id = await db.telegram_chat_id(uid)
     if not chat_id:
         await db.execute("UPDATE rg_otp_deliveries SET status='rejected',updated_at=? WHERE delivery_id=?", (db.now(), delivery_id))
         return web.json_response({"accepted": False, "error_code": "delivery_unavailable", "retryable": False}, status=503)
+    title = "Код смены номера" if purpose == "change_phone" else f"Код входа в {config.BRAND}"
     message = (
-        f"🔐 <b>Код входа в {config.BRAND}</b>\n\n"
+        f"🔐 <b>{title}</b>\n\n"
         f"Номер: <code>{esc(user.get('phone') or recipient)}</code>\n"
         f"Код: <code>{esc(code)}</code>\n\n"
         "Код одноразовый. Никому его не сообщайте"
     )
     import terms_policy
-    uid=int(user["tg_id"])
     async with terms_policy.lock_for(uid):
         if await terms_policy.accepted(uid):
             delivered = await safe_send(request.app["bot"], uid, message)
@@ -1605,7 +1624,12 @@ async def start_api(bot) -> web.AppRunner | None:
     await owner_gift_permit.setup()
     app.router.add_post("/internal/owner/gift-permit", owner_gift_permit.handle)
     import terms_policy
+    import native_autojoin
+    import phone_change
+    await native_autojoin.setup()
+    app.cleanup_ctx.append(phone_change.monitor)
     app.router.add_get("/terms", terms_policy.page)
+    app.router.add_get("/rules", terms_policy.page)
     app.router.add_get("/privacy", terms_policy.page)
     app.router.add_get("/purchase-terms", terms_policy.page)
     app.add_routes([web.get(path, h_platform_portal) for path in PORTAL_FILES])

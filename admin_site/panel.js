@@ -43,6 +43,12 @@ const modules = {
   command: ['Команды', 'Настройки', 'wrench', 'silver', 'Результат выполнения команды.'],
 };
 
+const verificationIcons = {
+  risegram: 'badge-risegram', major: 'badge-major', official: 'badge-check', hold: 'badge-hold',
+  developer: 'badge-code', tester: 'flask-conical', moderator: 'shield', admin: 'shield-check',
+  media: 'badge-media', headadmin: 'badge-headadmin', support: 'life-buoy',
+};
+
 function route(item) {
   return item.action.split(':')[1];
 }
@@ -222,6 +228,7 @@ const fields = {
   tester_add: ['Новый тестер', '@имя'],
   admin_add: ['Новый администратор', '@имя'],
   legacy_add: ['Старый номер', '+номер', 'tel'],
+  autojoin_add: ['Канал или группа', '@имя'],
   cast_text: ['Текст рассылки', 'Сообщение для игроков', 'multiline'],
   umsg: ['Сообщение', '', 'multiline'],
   t_title: ['Название задания', '3–60 символов'],
@@ -293,7 +300,13 @@ function renderScreen() {
     for (const action of actions) {
       const tile = control(action);
       tile.classList.add('action-tile');
-      tile.prepend(icon(action.action === 'adm:home' ? 'layout-grid' : modules[section][2]));
+      const [, actionRoute, mode, mark] = action.action.split(':');
+      const isBack = /^(назад|отмена|в админку)$/iu.test(label(action.label)) || actionRoute === 'home';
+      if (!isBack) {
+        const symbol = actionRoute === 'verinput' ? verificationIcons[mark]
+          : actionRoute === 'verpick' ? (mode === 'grant' ? 'badge-check' : 'shield-alert') : modules[section][2];
+        tile.prepend(icon(symbol || 'badge-check'));
+      }
       grid.append(tile);
     }
     el('structured').append(grid);
@@ -409,6 +422,16 @@ function animateSurface(node, delay = 0) {
     {duration: 720, delay, easing: 'cubic-bezier(.22,.82,.23,1)', fill: 'backwards'});
 }
 
+function animateOperation() {
+  animateSurface(el('operation'));
+  if (!motion.matches) return;
+  const entries = el('operation').querySelectorAll('.record, .table-frame tbody tr, .action-tile, #giftGrid button, #readout > :first-child, #dropForm:not([hidden]), #inputForm:not([hidden]), #controls > button');
+  [...entries].slice(0, 14).forEach((node, index) => {
+    node.animate([{opacity: .18, transform: 'translateY(17px)'}, {opacity: 1, transform: 'translateY(0)'}],
+      {duration: 600, delay: 85 + Math.min(index, 7) * 37, easing: 'cubic-bezier(.22,.82,.23,1)', fill: 'backwards'});
+  });
+}
+
 async function openPanel(mode, value, fromNavigation = false) {
   if (busy) return;
   busy = true;
@@ -436,7 +459,7 @@ async function openPanel(mode, value, fromNavigation = false) {
     } else {
       el('inputForm').reset();
       renderScreen();
-      animateSurface(el('operation'), old !== section ? 95 : 0);
+      animateOperation();
     }
     if (isSummary || old !== section) animateSurface(el('sectionHeading'));
     el('notice').textContent = state.notice || '';

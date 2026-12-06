@@ -157,7 +157,7 @@ button[data-kind="success"] { color: #f5f5f5; border-color: #e0e0e049; backgroun
 #inputForm button { min-height: 43px }
 .otp-fields input:not([type="checkbox"], [type="radio"]) { padding: 14px 0; text-align: center }
 .action-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(205px, 100%), 1fr)); gap: 10px; margin-top: 12px }
-.action-tile { display: flex; align-items: center; gap: 12px; text-align: left; width: 100%; min-height: 52px; padding: 12px; border-radius: 13px; font-weight: 600 }
+.action-tile { display: flex; align-items: center; justify-content: flex-start; gap: 12px; text-align: left; width: 100%; min-height: 52px; padding: 12px; border-radius: 13px; font-weight: 600 }
 .action-tile .nav-icon { color: var(--silver) }
 .action-tile[data-kind="danger"] .nav-icon { color: var(--steel) }
 .action-tile[data-kind="success"] .nav-icon { color: var(--pearl) }

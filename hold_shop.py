@@ -1,9 +1,10 @@
 """Hold cosmetic mark purchases in internal RiseStars, never Telegram Stars.
 The debit and mark are in one transaction. Existing marks are never overwritten."""
 import re
+import config
 import native_economy as economy
 
-PRICE=80
+PRICE = config.HOLD_PRICE
 KINDS=("account","group","channel")
 DESCRIPTION={"account":"Аккаунт","group":"Группа","channel":"Канал"}
 

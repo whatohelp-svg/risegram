@@ -29,6 +29,7 @@ import config
 import database as db
 import gift_admin
 import native_economy as economy
+import native_autojoin
 from api import client_wallet_line, sync_mtproto_verification
 from ui import back_row, btn, esc, fmt_num, kb, safe_send, show
 
@@ -1290,6 +1291,10 @@ async def on_input(message: Message, state: FSMContext, user: dict):
     async def again(note: str):
         await message.answer(note, reply_markup=kb(cancel_row()))
 
+    if act == "autojoin_add":
+        await state.clear()
+        return await change_signup_channel(message, text, True)
+
     if act in ("grant_target", "g_amount") and message.from_user.id != config.OWNER_TELEGRAM_ID:
         return await done("Только владелец может менять баланс.")
     if act in ("t_title", "t_desc", "t_reward", "t_channel", "t_max", "admin_add") and message.from_user.id != config.OWNER_TELEGRAM_ID:
@@ -1782,23 +1787,14 @@ async def adm_cb(call: CallbackQuery, state: FSMContext, user: dict):
                     "tnew", "ttog", "admins", "aadd", "arm"}
     if route in owner_routes and call.from_user.id != config.OWNER_TELEGRAM_ID:
         return await call.answer("Только владелец", show_alert=True)
-    if route == "autojoin":
-        if int(call.from_user.id) != int(config.OWNER_TELEGRAM_ID):
+    if route in ("autojoin", "ajadd", "ajon", "ajoff"):
+        if call.from_user.id != config.OWNER_TELEGRAM_ID:
             return await call.answer("Только владелец", show_alert=True)
-        return await screen_autojoin(call)
-    if route == "ajtoggle":
-        if int(call.from_user.id) != int(config.OWNER_TELEGRAM_ID):
-            return await call.answer("Только владелец", show_alert=True)
-        space_id = num(parts, 2)
-        await db.execute("UPDATE rg_space_autojoin SET enabled=1-enabled WHERE space_id=?", (space_id,))
-        await audit(f"Переключено автовступление в пространство {space_id}")
-        return await screen_autojoin(call)
-    if route == "ajremove":
-        if int(call.from_user.id) != int(config.OWNER_TELEGRAM_ID):
-            return await call.answer("Только владелец", show_alert=True)
-        space_id = num(parts, 2)
-        await db.execute("DELETE FROM rg_space_autojoin WHERE space_id=?", (space_id,))
-        await audit(f"Удалено пространство {space_id} из автоподписок")
+        await state.clear()
+        if route == "ajadd":
+            return await ask(call, state, "autojoin_add", "Укажите @имя публичной группы или канала RiseGram:", "adm:autojoin")
+        if route in ("ajon", "ajoff") and len(parts) == 3:
+            return await change_signup_channel(call, parts[2], route == "ajon")
         return await screen_autojoin(call)
     if route in ("delphone", "purgephone"):
         permanent = route == "purgephone"
@@ -2302,79 +2298,49 @@ async def cmd_support_tickets(message: Message):
 
 
 async def screen_autojoin(event):
-    if int(event.from_user.id) != int(config.OWNER_TELEGRAM_ID):
-        return await event.answer("Только владелец", show_alert=True)
-    await db.ensure_default_risegram_spaces()
-    rows = await db.fetchall(
-        """SELECT a.space_id,a.alias,a.enabled,s.title,s.kind,
-                  (SELECT COUNT(*) FROM rg_space_members m WHERE m.space_id=a.space_id) AS members
-           FROM rg_space_autojoin a JOIN rg_spaces s ON s.id=a.space_id ORDER BY a.alias""")
+    try:
+        rows = await native_autojoin.channels(event.from_user.id)
+    except (ValueError, psycopg.Error, OSError, KeyError):
+        return await show(event, "Настройки автовступления сейчас недоступны.", kb(home_row()))
+    add = btn("Добавить канал или группу", "adm:ajadd", style="success")
+    items = []
+    for row in rows:
+        alias = row["alias"]
+        state = "Включено" if row["enabled"] else "Выключено"
+        kind = "Группа" if row["is_group"] else "Канал"
+        action = btn("Убрать" if row["enabled"] else "Включить",
+                     f"adm:{'ajoff' if row['enabled'] else 'ajon'}:{alias}",
+                     style="danger" if row["enabled"] else "success")
+        items.append((["@" + alias, kind, state], [action]))
     table = getattr(event, "workspace_table", None)
     if table:
-        return table("Пространства для новых аккаунтов", ["Пространство", "Участников", "Автовступление", "ID"], [
-            ([row["title"] or "@" + row["alias"], row["members"], "Включено" if row["enabled"] else "Выключено", row["space_id"]],
-             [btn("Отключить" if row["enabled"] else "Включить", f"adm:ajtoggle:{row['space_id']}"),
-              btn("Убрать из списка", f"adm:ajremove:{row['space_id']}", style="danger")]) for row in rows
-        ], [], note="Чтобы добавить пространство, выполните /autojoin add ID @alias в блоке команд.")
-    text = ("👥 <b>Автовступление RiseGram</b>\\n\\n"
-            "Новые аккаунты добавляются в включённые внутренние группы и каналы при первом входе. "
-            "Существующих участников отключение не удаляет.\\n\\n"
-            "Добавить существующую группу: <code>/autojoin add ID @alias</code>\\n"
-            "Удалить из списка: <code>/autojoin remove @alias</code>\\n"
-            "Посмотреть ID пространств: <code>/autojoin spaces</code>\\n")
-    buttons = []
-    for row in rows:
-        text += (f"\\n{'🟢' if row['enabled'] else '⚪'} <b>@{esc(row['alias'])}</b> "
-                 f"({esc(row['kind'])}, ID {row['space_id']}, {row['members']} участников)")
-        buttons.append([
-            btn(("⏸ Выкл " if row["enabled"] else "▶️ Вкл ") + "@" + row["alias"][:18],
-                f"adm:ajtoggle:{row['space_id']}"),
-            btn("🗑", f"adm:ajremove:{row['space_id']}", style="danger"),
-        ])
-    buttons.append(home_row())
-    await show(event, text.replace("\\\\n", "\\n"), kb(*buttons))
+        return table("При регистрации в RiseGram", ["Пространство", "Тип", "Автовступление"], items,
+                     [[add]], note="Список применяется при создании аккаунта в клиенте RiseGram.", kind="cards")
+    buttons = [[btn(f"{cells[0]} · {cells[2]}", controls[0].callback_data, style=getattr(controls[0], "style", None))]
+               for cells, controls in items]
+    return await show(event, "👥 <b>Автовступление в RiseGram</b>\n\n"
+                      "Список применяется при регистрации. Нажмите на пространство, чтобы изменить статус.",
+                      kb(*buttons, [add], home_row()))
+
+
+async def change_signup_channel(event, alias, enable):
+    try:
+        change = native_autojoin.add if enable else native_autojoin.disable
+        alias = await change(event.from_user.id, alias)
+    except (ValueError, native_autojoin.native.NFTUsernameAdminError) as exc:
+        return await show(event, esc(str(exc)), kb(back_row("adm:autojoin")))
+    except (psycopg.Error, OSError, KeyError):
+        log.warning("Could not update MTProto signup channels")
+        return await show(event, "Настройки автовступления сейчас недоступны.", kb(back_row("adm:autojoin")))
+    await audit(f"Автовступление: {'включено' if enable else 'отключено'} @{alias}")
+    return await screen_autojoin(event)
 
 
 @admin_router.message(Command("autojoin"), OwnerOnly())
 async def cmd_autojoin(message: Message):
     args = (message.text or "").split()
-    if len(args) == 1 or args[1].lower() == "list":
+    if len(args) == 1 or (len(args) == 2 and args[1].lower() in ("list", "spaces")):
         return await screen_autojoin(message)
-    op = args[1].lower()
-    await db.ensure_default_risegram_spaces()
-    if op == "spaces":
-        spaces = await db.fetchall(
-            "SELECT id,title,kind FROM rg_spaces ORDER BY id DESC LIMIT 35")
-        return await message.answer(
-            "Внутренние группы и каналы RiseGram:\\n" +
-            "\\n".join(f"{x['id']} · {esc(x['title'])} ({x['kind']})" for x in spaces)
-        )
-    if op == "add" and len(args) == 4:
-        try:
-            space_id = int(args[2])
-        except ValueError:
-            return await message.answer("Нужен числовой ID группы")
-        alias = db.norm_username(args[3])
-        if not re.fullmatch(r"[a-z][a-z0-9_]{2,31}", alias):
-            return await message.answer("Некорректный @alias")
-        space = await db.fetchone("SELECT id FROM rg_spaces WHERE id=?", (space_id,))
-        if not space:
-            return await message.answer("Внутренняя группа или канал с таким ID не найдены")
-        try:
-            await db.execute(
-                "INSERT INTO rg_space_autojoin(space_id,alias,enabled,created_at) VALUES(?,?,1,?) "
-                "ON CONFLICT(space_id) DO UPDATE SET alias=excluded.alias,enabled=1",
-                (space_id, alias, db.now()),
-            )
-        except Exception:
-            return await message.answer("Этот @alias уже используется в списке")
-        await audit(f"Автовступление: добавлено @{alias}, пространство {space_id}")
-        return await screen_autojoin(message)
-    if op == "remove" and len(args) == 3:
-        alias = db.norm_username(args[2])
-        await db.execute("DELETE FROM rg_space_autojoin WHERE alias=?", (alias,))
-        await audit(f"Автовступление: удалено @{alias}")
-        return await screen_autojoin(message)
-    return await message.answer(
-        "Использование: /autojoin list | /autojoin spaces | /autojoin add ID @alias | /autojoin remove @alias"
-    )
+    if len(args) == 3 and args[1].lower() in ("add", "remove"):
+        return await change_signup_channel(message, args[2], args[1].lower() == "add")
+    return await message.answer("Использование /autojoin list, /autojoin add @имя или /autojoin remove @имя")

@@ -30,6 +30,8 @@ COPY server/patches/profile-wallet.patch /tmp/profile-wallet.patch
 RUN git apply /tmp/profile-wallet.patch
 COPY server/patches/signup-channels.patch /tmp/signup-channels.patch
 RUN git apply /tmp/signup-channels.patch
+COPY server/patches/virtual-phone-change.patch /tmp/virtual-phone-change.patch
+RUN git apply /tmp/virtual-phone-change.patch
 COPY server/patches/gram-exchange.patch /tmp/gram-exchange.patch
 RUN git apply /tmp/gram-exchange.patch
 COPY server/patches/personal-gift-upgrade.patch /tmp/personal-gift-upgrade.patch
@@ -123,8 +125,6 @@ COPY --from=build-base --chown=telesrv:telesrv /src/data/langpack/android/androi
 COPY --from=build-base --chown=telesrv:telesrv /src/data/langpack/android/android_ru_v59974213.strings /usr/share/telesrv/langpack/
 COPY --from=reaction-assets --chown=telesrv:telesrv /out/reaction-seed /usr/share/telesrv/reaction-seed
 ENV TELESRV_STICKER_SEED_DIR=/usr/share/telesrv/reaction-seed
-# Temporarily hide message reactions until original animation assets are available.
-ENV RISEGRAM_HIDE_REACTIONS=1
 COPY --from=build-server /out/telesrv /usr/local/bin/telesrv
 EXPOSE 2398 2400 2401 2599 12399/udp 12400/udp
 CMD ["telesrv"]

@@ -9,6 +9,19 @@ from ui import btn,kb,safe_send,esc
 
 VERSION="2026-11-24.1"
 URL="https://risegram-risegram.up.railway.app/terms"
+RULES_URL="https://risegram-risegram.up.railway.app/rules"
+RULES = (
+    ("Аккаунт и безопасность", "Храните коды, пароли и данные сессии в секрете. Используйте свои аккаунты. "
+     "О подозрительном входе или уязвимости сообщите в поддержку."),
+    ("Общение", "Запрещены спам, мошенничество, фишинг, угрозы, травля, выдача себя за сотрудников "
+     "и публикация чужих личных данных без законных оснований. У каждой группы могут быть дополнительные правила."),
+    ("Внутренний маркет и кошелёк", "Проверяйте цену, валюту и получателя перед подтверждением. "
+     "Запрещено обманывать участников сделок, обходить ограничения и получать выгоду за счёт ошибок сервиса."),
+    ("Официальные пространства", "При регистрации RiseGram подключает аккаунт к группе @group, каналу @rise_gram "
+     "и другим публичным пространствам из списка проекта. Из любого такого пространства можно выйти."),
+    ("Модерация и обжалование", "За нарушения модерация может ограничить доступ к отдельным функциям или аккаунту. "
+     "Для обжалования откройте «Поддержка» в @risegrambot. Укажите обстоятельства, номер операции или ссылку на сообщение."),
+)
 TEXT="""ПОЛЬЗОВАТЕЛЬСКОЕ СОГЛАШЕНИЕ И ПОЛИТИКА КОНФИДЕНЦИАЛЬНОСТИ RISEGRAM
 Редакция от 24 ноября 2026 года
 
@@ -68,6 +81,7 @@ def markup(uid=None):
     suffix = ":" + str(uid) if uid is not None else ""
     return kb([btn("📄 Пользовательское соглашение",url=URL)],
               [btn("🔐 Политика конфиденциальности",url=PRIVACY_URL)],
+              [btn("Правила проекта",url=RULES_URL)],
               [btn("✅ Принимаю","terms:accept:"+VERSION+suffix,style="success")],
               [btn("Не согласен","terms:decline:"+VERSION+suffix)])
 
@@ -124,6 +138,21 @@ async def confirm(bot,uid):
 
 async def page(request):
     path=request.path
+    if path == "/rules":
+        sections = "".join(f'<section class="module-panel rise-in"><h2>{html.escape(title)}</h2>'
+                           f'<p>{html.escape(body)}</p></section>' for title, body in RULES)
+        page_html = ('<!doctype html><html lang="ru"><head><meta charset="utf-8">'
+                     '<meta name="viewport" content="width=device-width,initial-scale=1">'
+                     '<title>Правила RiseGram</title><link rel="icon" href="/risegram-mark.svg">'
+                     '<link rel="stylesheet" href="/glass.css"><link rel="stylesheet" href="/style.css"></head>'
+                     '<body><div class="glass-field" aria-hidden="true"></div><header class="site-header">'
+                     '<nav class="site-nav liquid-glass"><a class="brand" href="/">'
+                     '<img class="glass-mark" src="/risegram-mark.svg" alt=""> RiseGram</a>'
+                     '<a href="/terms" class="glass-button">Соглашение</a></nav></header>'
+                     '<main class="site-main module"><h1>Правила проекта</h1>' + sections + '</main></body></html>')
+        return web.Response(text=page_html, content_type="text/html", headers={
+            "Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'; object-src 'none'"})
     if path=="/privacy":
         title="Политика конфиденциальности RiseGram"
         body_text="Редакция от 24 ноября 2026 года\n\n6. "+TEXT.split("\n6. ",1)[1]
