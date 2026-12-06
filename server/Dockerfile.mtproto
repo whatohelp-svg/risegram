@@ -67,8 +67,7 @@ RUN if [ -f /tmp/official-reactions/telegram_reactions_export/global_json/availa
         rm -rf /out/reaction-seed && \
         python3 /tmp/prepare_official_reactions.py /tmp/official-reactions /out/reaction-seed; \
     fi
-COPY server/patches/dice_seed.py /tmp/dice_seed.py
-RUN python3 /tmp/dice_seed.py /out/reaction-seed
+COPY server/dice-assets/ /out/reaction-seed/telegram_default_stickers_export/
 
 FROM build-base AS build-server
 ARG TARGETOS

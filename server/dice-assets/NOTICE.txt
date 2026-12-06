@@ -1,0 +1,4 @@
+Telegram game emoji artwork. Source export:
+https://github.com/owpengram/owpengram-server/tree/2129118197ec3c2aee06d14a1c7fa78309aa8a07/data/sticker-seed/telegram_default_stickers_export
+
+Animation files and document ordering are preserved. Set IDs and set access hashes in the manifests use the existing RiseGram values for in-place upgrades.
