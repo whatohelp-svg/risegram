@@ -1,34 +1,8 @@
---- a/internal/otpdelivery/delivery.go
-+++ b/internal/otpdelivery/delivery.go
-@@ -34,6 +34,7 @@
- )
- 
- type Request struct {
-+	SourceUserID int64
- 	DeliveryID string
- 	Purpose    Purpose
- 	Channel    Channel
---- a/internal/otpdelivery/webhook/sender.go
-+++ b/internal/otpdelivery/webhook/sender.go
-@@ -70,6 +70,7 @@
- }
- 
- type requestBody struct {
-+	SourceUserID int64 `json:"source_user_id,omitempty"`
- 	Version    string              `json:"version"`
- 	DeliveryID string              `json:"delivery_id"`
- 	Purpose    otpdelivery.Purpose `json:"purpose"`
-@@ -98,6 +99,7 @@
- 		expiresIn = 1
- 	}
- 	body, err := json.Marshal(requestBody{
-+		SourceUserID: delivery.SourceUserID,
- 		Version:    protocolVersion,
- 		DeliveryID: delivery.DeliveryID,
- 		Purpose:    delivery.Purpose,
+diff --git a/internal/app/account/phone_change.go b/internal/app/account/phone_change.go
+index 2bacb53..b47fed8 100644
 --- a/internal/app/account/phone_change.go
 +++ b/internal/app/account/phone_change.go
-@@ -73,6 +73,7 @@
+@@ -73,6 +73,7 @@ func (s *Service) SendChangePhoneCode(ctx context.Context, userID int64, authKey
  	if s.phoneCodeSender != nil {
  		if err := deliverOTP(ctx, s.phoneCodeSender, otpdelivery.Request{
  			DeliveryID: deliveryID,
@@ -36,9 +10,24 @@
  			Purpose:    otpdelivery.PurposeChangePhone,
  			Channel:    otpdelivery.ChannelSMS,
  			Recipient:  phone,
+diff --git a/internal/app/account/phone_change_test.go b/internal/app/account/phone_change_test.go
+index bbd7ce4..91bcdd1 100644
+--- a/internal/app/account/phone_change_test.go
++++ b/internal/app/account/phone_change_test.go
+@@ -93,7 +93,7 @@ func TestPhoneChangeWebhookDeliversRandomScopedCode(t *testing.T) {
+ 		t.Fatalf("hash=%q delivery=%+v requests=%d", hash, delivery, len(sender.requests))
+ 	}
+ 	req := sender.requests[0]
+-	if req.Purpose != otpdelivery.PurposeChangePhone || req.Channel != otpdelivery.ChannelSMS || req.Recipient != "15550012020" || req.DeliveryID == "" {
++	if req.SourceUserID != f.user.ID || req.Purpose != otpdelivery.PurposeChangePhone || req.Channel != otpdelivery.ChannelSMS || req.Recipient != "15550012020" || req.DeliveryID == "" {
+ 		t.Fatalf("request = %+v", req)
+ 	}
+ 	rec, found, err := f.codes.Get(f.ctx, hash)
+diff --git a/internal/app/auth/service.go b/internal/app/auth/service.go
+index cc34c8d..da2c611 100644
 --- a/internal/app/auth/service.go
 +++ b/internal/app/auth/service.go
-@@ -860,6 +860,7 @@
+@@ -936,6 +936,7 @@ func (s *Service) recreateChangePhoneCode(ctx context.Context, rec store.PhoneCo
  	if s.phoneCodeSender != nil {
  		if err := deliverOTP(ctx, s.phoneCodeSender, otpdelivery.Request{
  			DeliveryID: rec.DeliveryID,
@@ -46,9 +35,43 @@
  			Purpose:    otpdelivery.PurposeChangePhone,
  			Channel:    otpdelivery.ChannelSMS,
  			Recipient:  rec.Phone,
+diff --git a/internal/otpdelivery/delivery.go b/internal/otpdelivery/delivery.go
+index 7ad7eaf..b010ee0 100644
+--- a/internal/otpdelivery/delivery.go
++++ b/internal/otpdelivery/delivery.go
+@@ -34,6 +34,7 @@ const (
+ )
+ 
+ type Request struct {
++	SourceUserID int64
+ 	DeliveryID string
+ 	Purpose    Purpose
+ 	Channel    Channel
+diff --git a/internal/otpdelivery/webhook/sender.go b/internal/otpdelivery/webhook/sender.go
+index 375654f..e615556 100644
+--- a/internal/otpdelivery/webhook/sender.go
++++ b/internal/otpdelivery/webhook/sender.go
+@@ -70,6 +70,7 @@ func New(cfg Config) (*Sender, error) {
+ }
+ 
+ type requestBody struct {
++	SourceUserID int64 `json:"source_user_id,omitempty"`
+ 	Version    string              `json:"version"`
+ 	DeliveryID string              `json:"delivery_id"`
+ 	Purpose    otpdelivery.Purpose `json:"purpose"`
+@@ -98,6 +99,7 @@ func (s *Sender) Deliver(ctx context.Context, delivery otpdelivery.Request) (otp
+ 		expiresIn = 1
+ 	}
+ 	body, err := json.Marshal(requestBody{
++		SourceUserID: delivery.SourceUserID,
+ 		Version:    protocolVersion,
+ 		DeliveryID: delivery.DeliveryID,
+ 		Purpose:    delivery.Purpose,
+diff --git a/internal/rpc/errors.go b/internal/rpc/errors.go
+index cde8d6a..b1bcf9d 100644
 --- a/internal/rpc/errors.go
 +++ b/internal/rpc/errors.go
-@@ -8,6 +8,7 @@
+@@ -8,6 +8,7 @@ import (
  
  	"telesrv/internal/app/auth"
  	"telesrv/internal/domain"
@@ -56,8 +79,8 @@
  )
  
  // This file centralizes the construction of every rpc_error: error_code follows the
-@@ -367,6 +368,10 @@
- func phoneCodeExpiredErr() error    { return tgerr.New(400, "PHONE_CODE_EXPIRED") }
+@@ -386,6 +387,10 @@ func phoneCodeExpiredErr() error    { return tgerr.New(400, "PHONE_CODE_EXPIRED"
+ func phoneNumberBannedErr() error { return tgerr.New(400, "PHONE_NUMBER_BANNED") }
  
  func phoneChangeErr(err error) error {
 +	var rejected *otpdelivery.RejectedError
@@ -67,14 +90,3 @@
  	switch {
  	case errors.Is(err, domain.ErrPhoneNumberInvalid):
  		return phoneNumberInvalidErr()
---- a/internal/app/account/phone_change_test.go
-+++ b/internal/app/account/phone_change_test.go
-@@ -93,7 +93,7 @@
- 		t.Fatalf("hash=%q delivery=%+v requests=%d", hash, delivery, len(sender.requests))
- 	}
- 	req := sender.requests[0]
--	if req.Purpose != otpdelivery.PurposeChangePhone || req.Channel != otpdelivery.ChannelSMS || req.Recipient != "15550012020" || req.DeliveryID == "" {
-+	if req.SourceUserID != f.user.ID || req.Purpose != otpdelivery.PurposeChangePhone || req.Channel != otpdelivery.ChannelSMS || req.Recipient != "15550012020" || req.DeliveryID == "" {
- 		t.Fatalf("request = %+v", req)
- 	}
- 	rec, found, err := f.codes.Get(f.ctx, hash)
