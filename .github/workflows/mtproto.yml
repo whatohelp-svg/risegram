@@ -66,3 +66,24 @@ jobs:
           target: ${{ matrix.target }}
           push: false
           tags: risegram/mtproto-${{ matrix.target }}:ci
+
+  profile-card-test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: risegram_card_test
+          POSTGRES_PASSWORD: test
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build the same patched source as production
+        run: docker buildx build --load -t risegram-card-test --target build-base -f server/Dockerfile.mtproto .
+      - name: Save, reopen, transfer, and remove an owned gift
+        run: |
+          docker run --rm --network host -v "$PWD/server/patches/profile_card_gifts_test.go:/src/internal/rpc/risegram_profile_card_test.go:ro" \
+            -e RISEGRAM_CARD_TEST_DATABASE=postgres://postgres:test@127.0.0.1:5432/risegram_card_test \
+            risegram-card-test go test -p 2 ./internal/rpc -run '^TestRiseGramProfileCardRoundTrip$' -count=1

@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7
 ARG GO_IMAGE=golang:1.26.11-alpine
 ARG ALPINE_IMAGE=alpine:3.22@sha256:14358309a308569c32bdc37e2e0e9694be33a9d99e68afb0f5ff33cc1f695dce
-ARG GRAMSRV_SHA=18511c2227b3cf4f4006ea3fc63ac10910f55530
+ARG GRAMSRV_SHA=68a0bbbeaa2b37c0cf473d64a935a517e062bb13
 
 FROM --platform=$BUILDPLATFORM ${GO_IMAGE} AS build-base
 ARG TARGETOS
@@ -50,6 +50,12 @@ COPY server/patches/owner_gift_permit.go /src/internal/rpc/risegram_owner_gift_p
 RUN gofmt -w /src/internal/rpc/risegram_owner_gift_permit.go
 COPY server/patches/gift_value_preferences.go /src/internal/rpc/risegram_gift_value_preferences.go
 RUN gofmt -w /src/internal/rpc/risegram_gift_value_preferences.go
+# Existing RiseGram databases have already migrated past the original upstream number.
+RUN for suffix in up down; do mv deploy/migrations/20261117010000_free_star_gift_upgrades.$suffix.sql deploy/migrations/20261121030000_free_star_gift_upgrades.$suffix.sql; done
+COPY server/patches/20261206010000_wallet_card_layout.up.sql deploy/migrations/
+COPY server/patches/profile_card_gifts.go internal/rpc/risegram_profile_card_gifts.go
+COPY server/patches/card-layout.patch /tmp/card-layout.patch
+RUN git apply /tmp/card-layout.patch
 RUN go mod download
 ENV CGO_ENABLED=0
 

@@ -2,7 +2,7 @@
 
 This directory pins the independent MTProto server implementation in
 `mtproto/` as a Git submodule. The pinned upstream revision is
-`18511c2227b3cf4f4006ea3fc63ac10910f55530` from
+`68a0bbbeaa2b37c0cf473d64a935a517e062bb13` from
 [iamxvbaba/gramsrv](https://github.com/iamxvbaba/gramsrv), licensed Apache-2.0.
 
 This server speaks Telegram's MTProto protocol and is the server-side protocol
