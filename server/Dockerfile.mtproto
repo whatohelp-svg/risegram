@@ -67,6 +67,8 @@ RUN if [ -f /tmp/official-reactions/telegram_reactions_export/global_json/availa
         rm -rf /out/reaction-seed && \
         python3 /tmp/prepare_official_reactions.py /tmp/official-reactions /out/reaction-seed; \
     fi
+COPY server/patches/slot_seed.py /tmp/slot_seed.py
+RUN python3 /tmp/slot_seed.py /out/reaction-seed
 
 FROM build-base AS build-server
 ARG TARGETOS
