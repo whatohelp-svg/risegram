@@ -1,5 +1,5 @@
 diff --git a/internal/rpc/wallet_longtail.go b/internal/rpc/wallet_longtail.go
-index 0f69644..502b9d2 100644
+index 0f69644..7242fb7 100644
 --- a/internal/rpc/wallet_longtail.go
 +++ b/internal/rpc/wallet_longtail.go
 @@ -227,7 +227,7 @@ func (r *Router) registerWalletLongtail(d *tlprofile.Dispatcher) {
@@ -7,7 +7,7 @@ index 0f69644..502b9d2 100644
  			return &tg.WalletCard{}, nil
  		}
 -		return &tg.WalletCard{Address: link.Address, Balance: balance}, nil
-+		return r.saveRiseGramCard(ctx, uid, req, tg.WalletCard{Address:link.Address, Balance:balance})
++		return r.saveRiseGramCard(ctx, uid, req, tg.WalletCard{Address: link.Address, Balance: balance})
  	})
  
  	// No onramp provider is configured, so availability is refused honestly and
@@ -26,17 +26,19 @@ index fea4d4a..bf4a475 100644
  	if !ok {
  		return &tg.WalletNftItems{Items: []tg.WalletNftItem{}, NextOffset: ""}, nil
 diff --git a/internal/rpc/widgets.go b/internal/rpc/widgets.go
-index ef84730..dbc0e3e 100644
+index ef84730..29e70ca 100644
 --- a/internal/rpc/widgets.go
 +++ b/internal/rpc/widgets.go
-@@ -633,7 +633,9 @@ func (r *Router) widgetWalletCard(ctx context.Context, userID int64) (tg.WalletC
+@@ -633,7 +633,11 @@ func (r *Router) widgetWalletCard(ctx context.Context, userID int64) (tg.WalletC
  	if err != nil || !ok || link.Address == "" {
  		return tg.WalletCard{}, false
  	}
 -	return tg.WalletCard{Address: link.Address, Balance: balance}, true
-+	card := tg.WalletCard{Address:link.Address,Balance:balance}
-+	if err := r.readRiseGramCard(ctx,userID,&card);err!=nil {return tg.WalletCard{},false}
-+	return card,true
++	card := tg.WalletCard{Address: link.Address, Balance: balance}
++	if err := r.readRiseGramCard(ctx, userID, &card); err != nil {
++		return tg.WalletCard{}, false
++	}
++	return card, true
  }
  
  func widgetQueryAnswerResult(ans domain.BotWidgetQueryAnswer) *tg.MessagesBotWidgetQueryAnswer {
