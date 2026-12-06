@@ -55,6 +55,20 @@ def webp(image,size):
     canvas.save(buf,format="WEBP",quality=90)
     return buf.getvalue()
 
+def center_animation(source):
+    # Android's settled-reaction decoder magnifies this layer by 2 before
+    # extracting the visible frame. A separate inset copy prevents clipping.
+    width, height = source["w"], source["h"]
+    center = [width / 2, height / 2, 0]
+    asset = "risegram-center-animation"
+    composition = {"id": asset, "layers": source["layers"]}
+    layer = {"ty": 0, "refId": asset, "ind": 1, "w": width, "h": height,
+             "ks": {key: {"a": 0, "k": value} for key, value in (
+                 ("a", center), ("p", center), ("s", [50, 50, 100]), ("r", 0), ("o", 100))},
+             "ddd": 0, "sr": 1, "bm": 0, "ip": source["ip"], "op": source["op"], "st": 0}
+    document = {**source, "assets": [*source.get("assets", []), composition], "layers": [layer]}
+    return gzip.compress(json.dumps(document, separators=(",", ":")).encode(), mtime=0)
+
 def make(item):
     emoji,title,emoji_path,preview_path,effect_path=item
     try:
@@ -89,9 +103,10 @@ def make(item):
         static=doc(1,still,"image/webp",512,512)
         anim=doc(2,animation,"application/x-tgsticker",meta["w"],meta["h"])
         fx=doc(3,effect,"application/x-tgsticker",effect_meta["w"],effect_meta["h"])
+        center=doc(4,center_animation(meta),"application/x-tgsticker",meta["w"],meta["h"])
         return {"reaction":emoji,"title":title,"inactive":False,"premium":False,"static_icon":static,
                 "appear_animation":anim,"select_animation":anim,"activate_animation":anim,
-                "effect_animation":fx,"around_animation":fx,"center_icon":anim}
+                "effect_animation":fx,"around_animation":fx,"center_icon":center}
     except Exception as exc:
         print("Telegram asset unavailable",emoji,type(exc).__name__,str(exc)[:160],flush=True)
         return None
