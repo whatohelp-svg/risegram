@@ -8,7 +8,7 @@ import config
 import native_economy as economy
 import nft_username_admin as native
 
-DEFAULTS = (("group", True), ("rise_gram", False))
+DEFAULTS = {"group": (3, True), "rise_gram": (6, False)}
 MAX_CHANNELS = 12
 
 
@@ -19,9 +19,9 @@ async def setup():
         await conn.execute("""CREATE TABLE IF NOT EXISTS risegram_signup_channels(
             alias text PRIMARY KEY, channel_id bigint CHECK(channel_id>0),
             is_group boolean NOT NULL, enabled boolean NOT NULL DEFAULT true)""")
-        await conn.execute("""INSERT INTO risegram_signup_channels(alias,is_group)
-            VALUES (%s,%s),(%s,%s) ON CONFLICT(alias) DO NOTHING""",
-            tuple(value for channel in DEFAULTS for value in channel))
+        await conn.execute("""INSERT INTO risegram_signup_channels(alias,channel_id,is_group)
+            VALUES (%s,%s,%s),(%s,%s,%s) ON CONFLICT(alias) DO NOTHING""",
+            tuple(value for alias, channel in DEFAULTS.items() for value in (alias, *channel)))
 
 
 def alias_from(raw):
@@ -57,7 +57,7 @@ async def add(actor, raw):
         raise ValueError("Публичная группа или канал с таким именем не найдены в RiseGram.")
     channel_id = int(result["channel_id"])
     group = bool(result["megagroup"])
-    if alias in dict(DEFAULTS) and dict(DEFAULTS)[alias] != group:
+    if alias in DEFAULTS and DEFAULTS[alias][1] != group:
         raise ValueError("Это имя закреплено за другим типом пространства.")
 
     async with economy.transaction() as conn:
@@ -78,7 +78,7 @@ async def disable(actor, raw):
     owner(actor)
     alias = alias_from(raw)
     async with economy.transaction() as conn:
-        query = ("UPDATE risegram_signup_channels SET enabled=false WHERE alias=%s" if alias in dict(DEFAULTS)
+        query = ("UPDATE risegram_signup_channels SET enabled=false WHERE alias=%s" if alias in DEFAULTS
                  else "DELETE FROM risegram_signup_channels WHERE alias=%s")
         cursor = await conn.execute(query, (alias,))
         if not cursor.rowcount:

@@ -706,7 +706,7 @@ async def msg_rs_custom(message: Message, state: FSMContext, user: dict):
     if n is None or n < config.MIN_CUSTOM_RISESTARS:
         await message.answer(f"Введите целое число не меньше {fmt_num(config.MIN_CUSTOM_RISESTARS)}.")
         return
-    stars = math.ceil(n / config.RISESTARS_PER_STAR)
+    stars = (n + config.RISESTARS_PER_STAR - 1) // config.RISESTARS_PER_STAR
     data = await state.get_data()
     err = await send_rs_invoice(message.bot, user, stars, int(data.get("target") or user["tg_id"]))
     if err:

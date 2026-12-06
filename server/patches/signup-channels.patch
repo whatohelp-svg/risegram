@@ -73,7 +73,7 @@
 +			if err != nil {
 +				var pgErr *pgconn.PgError
 +				if errors.As(err, &pgErr) && pgErr.Code == "42P01" {
-+					return []rpc.SignupChannel{{Alias: "group", Group: true}, {Alias: "rise_gram"}}, nil
++					return []rpc.SignupChannel{{Alias: "group", ChannelID: 3, Group: true}, {Alias: "rise_gram", ChannelID: 6}}, nil
 +				}
 +				return nil, err
 +			}
