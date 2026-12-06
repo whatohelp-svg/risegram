@@ -81,8 +81,9 @@ h2 { font-size: clamp(1.6rem, 3vw, 2.25rem); margin-bottom: 16px }
 .status { grid-column: 2 }
 .details { grid-column: 1/-1; width: fit-content; font-size: .8rem }
 .note { font-size: .82rem; margin-bottom: 0 }
-.site-footer { display: flex; gap: 9px; align-items: center; width: min(100% - 40px, 1110px); margin: 0 auto; border-top: 1px solid var(--line); padding: 19px 0 32px; font-size: .9rem }
+.site-footer { display: flex; flex-wrap: wrap; gap: 9px; align-items: center; width: min(100% - 40px, 1110px); margin: 0 auto; border-top: 1px solid var(--line); padding: 19px 0 32px; font-size: .9rem }
 .site-footer .glass-mark { width: 27px; height: 27px }
+.site-footer a { margin-inline-start: auto }
 .module { padding-top: 22px }
 .module-heading {
   display: grid; grid-template-columns: minmax(0, 1fr) minmax(70px, .46fr); gap: 10px; align-items: center; position: relative; isolation: isolate;

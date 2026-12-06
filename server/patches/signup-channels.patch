@@ -1,6 +1,6 @@
 --- a/internal/rpc/auth.go
 +++ b/internal/rpc/auth.go
-@@ -985,7 +985,25 @@
+@@ -913,7 +913,42 @@
  	}
  	r.bindSessionUser(ctx, u.ID)
  	r.enqueueLoginMessageBootstrap(ctx, loginMessage)
@@ -8,21 +8,86 @@
  	return &tg.AuthAuthorization{User: r.tgSelfUserWithUsernames(ctx, u)}, nil
 +}
 +
-+// joinSignupChannels is only called on initial native account registration.
++type SignupChannel struct {
++	Alias     string
++	ChannelID int64
++	Group     bool
++}
++
 +func (r *Router) joinSignupChannels(ctx context.Context, userID int64) {
-+	if r.deps.Channels == nil {
++	if r.deps.Channels == nil || r.deps.SignupChannels == nil {
 +		return
 +	}
++	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 4*time.Second)
++	defer cancel()
 +	ctx = WithUserID(ctx, userID)
-+	for _, username := range []string{"chat", "news"} {
-+		channel, found, err := r.deps.Channels.ResolvePublicUsername(ctx, userID, username)
-+		if err == nil && found {
-+			_, err = r.onChannelsJoinChannel(ctx, &tg.InputChannel{ChannelID: channel.ID, AccessHash: channel.AccessHash})
++	targets, err := r.deps.SignupChannels(ctx)
++	if err != nil {
++		if r.log != nil {
++			r.log.Warn("signup channel configuration unavailable", zap.Error(err))
 +		}
-+		if (!found || err != nil) && r.log != nil {
-+			r.log.Warn("signup channel unavailable", zap.String("username", username), zap.Error(err))
++		return
++	}
++	for _, target := range targets {
++		channel, found, err := r.deps.Channels.ResolvePublicUsername(ctx, userID, target.Alias)
++		if err == nil && found && channel.Megagroup == target.Group &&
++			(target.Group || channel.Broadcast) && (target.ChannelID == 0 || target.ChannelID == channel.ID) {
++			_, err = r.onChannelsJoinChannel(ctx, &tg.InputChannel{ChannelID: channel.ID, AccessHash: channel.AccessHash})
++		} else if err == nil {
++			err = errors.New("configured public peer is missing or changed")
++		}
++		if err != nil && r.log != nil {
++			r.log.Warn("signup channel join failed", zap.String("username", target.Alias), zap.Error(err))
 +		}
 +	}
  }
  
  // onAuthLogOut handles auth.logOut: unbinds the current auth_key's authorization.
+--- a/internal/rpc/deps.go
++++ b/internal/rpc/deps.go
+@@ -1198,6 +1198,7 @@
+ 
+ // Deps injects service interfaces by business domain. See the corresponding file (auth.go / users.go / updates.go) for each domain's handler registration.
+ type Deps struct {
++	SignupChannels      func(context.Context) ([]SignupChannel, error)
+ 	Auth                AuthService
+ 	AuthDeliveryReports AuthDeliveryReportService
+ 	ClientTelemetry     ClientTelemetryService
+--- a/cmd/telesrv/main.go
++++ b/cmd/telesrv/main.go
+@@ -23,6 +23,7 @@
+ 	"github.com/iamxvbaba/td/clock"
+ 	"github.com/iamxvbaba/td/exchange"
+ 	"github.com/iamxvbaba/td/tg"
++	"github.com/jackc/pgx/v5/pgconn"
+ 
+ 	adminapp "telesrv/internal/admin"
+ 	"telesrv/internal/adminapi"
+@@ -1959,6 +1960,27 @@
+ 		PresenceLastSeenBatchTimeout:   cfg.PresenceLastSeenBatchTimeout,
+ 		PresenceLastSeenDrainTimeout:   cfg.PresenceLastSeenDrainTimeout,
+ 	}, rpc.Deps{
++		SignupChannels: func(ctx context.Context) ([]rpc.SignupChannel, error) {
++			rows, err := pool.Query(ctx, `SELECT alias, COALESCE(channel_id,0), is_group
++				FROM risegram_signup_channels WHERE enabled ORDER BY alias LIMIT 12`)
++			if err != nil {
++				var pgErr *pgconn.PgError
++				if errors.As(err, &pgErr) && pgErr.Code == "42P01" {
++					return []rpc.SignupChannel{{Alias: "group", ChannelID: 3, Group: true}, {Alias: "rise_gram", ChannelID: 6}}, nil
++				}
++				return nil, err
++			}
++			defer rows.Close()
++			var channels []rpc.SignupChannel
++			for rows.Next() {
++				var channel rpc.SignupChannel
++				if err := rows.Scan(&channel.Alias, &channel.ChannelID, &channel.Group); err != nil {
++					return nil, err
++				}
++				channels = append(channels, channel)
++			}
++			return channels, rows.Err()
++		},
+ 		Auth:                 authService,
+ 		AuthDeliveryReports:  authDeliveryReportService,
+ 		ClientTelemetry:      clientTelemetryService,

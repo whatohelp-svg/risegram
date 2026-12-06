@@ -227,6 +227,14 @@ SCHEMA = [
         command_key TEXT NOT NULL UNIQUE,
         last_error TEXT
     )""",
+    """CREATE TABLE IF NOT EXISTS rg_phone_changes (
+        native_id INTEGER PRIMARY KEY,
+        source_id INTEGER NOT NULL,
+        target_id INTEGER NOT NULL UNIQUE,
+        old_phone TEXT NOT NULL,
+        new_phone TEXT NOT NULL UNIQUE,
+        expires_at REAL NOT NULL
+    )""",
     """CREATE TABLE IF NOT EXISTS purchased_profile_marks (
         tg_id INTEGER NOT NULL,
         issuer TEXT NOT NULL CHECK(issuer='risegramclub'),

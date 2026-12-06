@@ -104,4 +104,16 @@
   <rect width="7" height="7" x="14" y="3" rx="1" />
   <rect width="7" height="7" x="14" y="14" rx="1" />
   <rect width="7" height="7" x="3" y="14" rx="1" />
+</symbol><symbol id="badge-risegram" viewBox="0 0 24 24">
+  <circle cx="12" cy="12" r="10"/><path d="m7 11 10-4-2 10-3.2-3-2.8 2v-4l5-3-7 2Z"/>
+</symbol><symbol id="badge-major" viewBox="0 0 24 24">
+  <path d="M12 2 22 9l-10 13L2 9l10-7ZM2 9h20M7 9l5 13 5-13-5-7-5 7Z"/>
+</symbol><symbol id="badge-hold" viewBox="0 0 24 24">
+  <path d="M12 2c1.5 6.1 3.9 8.5 10 10-6.1 1.5-8.5 3.9-10 10-1.5-6.1-3.9-8.5-10-10 6.1-1.5 8.5-3.9 10-10Z"/>
+</symbol><symbol id="badge-code" viewBox="0 0 24 24">
+  <path d="m8 6-6 6 6 6m8-12 6 6-6 6m-2-15-4 18"/>
+</symbol><symbol id="badge-media" viewBox="0 0 24 24">
+  <rect x="2" y="4" width="20" height="16" rx="4"/><path d="m10 8 6 4-6 4Z"/>
+</symbol><symbol id="badge-headadmin" viewBox="0 0 24 24">
+  <path d="m4 11 8-7 8 7M4 19l8-7 8 7"/>
 </symbol></svg>

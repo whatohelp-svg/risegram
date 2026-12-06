@@ -13,6 +13,7 @@ from aiohttp.test_utils import TestClient, TestServer
 import api
 import config
 import database as db
+import phone_change
 import terms_policy
 
 
@@ -72,6 +73,44 @@ class MtprotoOtpWebhookTests(unittest.IsolatedAsyncioTestCase):
             "expires_in": 300,
             "locale": "ru",
         }
+
+    async def test_change_phone_preserves_both_linked_accounts(self):
+        source = self.user["tg_id"]
+        old_phone = self.user["phone_digits"]
+        issued = "88801234568"
+        self.assertTrue(await db.grant_number_to_user(source, issued))
+        target = await db.find_user("+" + issued)
+        peer = {"id": 7001, "phone": old_phone, "deleted_at": None, "is_bot": False}
+        payload = self.payload("phone_change_test_001")
+        payload.update(purpose="change_phone", recipient=issued, source_user_id=peer["id"])
+        raw = json.dumps(payload).encode()
+        with patch.object(phone_change.account_recovery, "native_by_id", AsyncMock(return_value=peer)), \
+                patch.object(api, "safe_send", AsyncMock(return_value=True)) as send:
+            response = await self.client.post("/internal/mtproto/otp", data=raw, headers=self.signed_headers(raw))
+            self.assertEqual(response.status, 200)
+            self.assertEqual(send.await_args.args[1], source)
+            self.assertIn("Код смены номера", send.await_args.args[2])
+            await phone_change.reconcile_for(issued)
+            self.assertEqual((await db.get_user(source))["phone_digits"], old_phone)
+            peer["phone"] = issued
+            await phone_change.reconcile_for(issued)
+        self.assertEqual((await db.get_user(source))["phone_digits"], issued)
+        self.assertEqual((await db.get_user(target["tg_id"]))["phone_digits"], old_phone)
+        self.assertEqual(await db.telegram_chat_id(source), await db.telegram_chat_id(target["tg_id"]))
+        self.assertIsNone(await db.fetchone("SELECT 1 FROM rg_phone_changes"))
+
+    async def test_change_phone_code_is_never_delivered_for_another_bot_owner(self):
+        other = await db.get_or_create_user(910000002, "Other", "other")
+        payload = self.payload("phone_change_denied")
+        payload.update(purpose="change_phone", recipient=other["phone_digits"], source_user_id=7001)
+        raw = json.dumps(payload).encode()
+        peer = {"id": 7001, "phone": self.user["phone_digits"], "deleted_at": None, "is_bot": False}
+        with patch.object(phone_change.account_recovery, "native_by_id", AsyncMock(return_value=peer)), \
+                patch.object(api, "safe_send", AsyncMock(return_value=True)) as send:
+            response = await self.client.post("/internal/mtproto/otp", data=raw, headers=self.signed_headers(raw))
+            self.assertEqual(response.status, 403)
+            self.assertEqual((await response.json())["error_code"], "change_number_unavailable")
+            send.assert_not_awaited()
 
     async def test_signed_delivery_routes_to_linked_bot_and_is_idempotent(self):
         raw = json.dumps(self.payload(), separators=(",", ":")).encode()

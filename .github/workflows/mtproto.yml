@@ -8,7 +8,7 @@ on:
       - 'server/**'
       - '.github/workflows/mtproto.yml'
   pull_request:
-    branches: [main]
+    branches: [main, feature/market-economy-sync]
     paths:
       - '.gitmodules'
       - 'server/**'
