@@ -173,12 +173,14 @@ def export_set(root, name, emoji, set_id, animations):
     directory = root / "telegram_default_stickers_export" / ("DefaultSet_Dice_" + name)
     stickers = directory / "stickers"
     stickers.mkdir(parents=True, exist_ok=True)
-    preview = Image.new("RGB", (128, 128), "#101625")
-    draw = ImageDraw.Draw(preview)
-    draw.rounded_rectangle((16, 41, 112, 91), 10, fill="#49d5c8")
-    for x in (37, 64, 91):
-        draw.rounded_rectangle((x-11, 51, x+11, 80), 5, fill="#1e2a42")
-        draw.polygon([(x-6, 59), (x+6, 59), (x+6, 62), (x, 73), (x-4, 73), (x+2, 62), (x-6, 62)], fill="#b6a0ff")
+    preview = None
+    if name == "Casino":
+        preview = Image.new("RGB", (128, 128), "#101625")
+        draw = ImageDraw.Draw(preview)
+        draw.rounded_rectangle((16, 41, 112, 91), 10, fill="#49d5c8")
+        for x in (37, 64, 91):
+            draw.rounded_rectangle((x-11, 51, x+11, 80), 5, fill="#1e2a42")
+            draw.polygon([(x-6, 59), (x+6, 59), (x+6, 62), (x, 73), (x-4, 73), (x+2, 62), (x-6, 62)], fill="#b6a0ff")
     manifest = []
     for index, layers in enumerate(animations):
         doc_id = set_id + index + 1
@@ -187,14 +189,17 @@ def export_set(root, name, emoji, set_id, animations):
         content = gzip.compress(json.dumps(animation, separators=(",", ":")).encode(), mtime=0)
         digest = hashlib.sha256(content).hexdigest()
         (stickers / f"{doc_id}.tgs").write_bytes(content)
-        thumb = stickers / f"{doc_id}_thumb1_PhotoSize_typem.jpg"
-        preview.save(thumb, quality=88)
+        thumbs = []
+        if preview is not None and index == 0:
+            thumb = stickers / f"{doc_id}_thumb1_PhotoSize_typem.jpg"
+            preview.save(thumb, quality=88)
+            thumbs.append({"_": "PhotoSize", "type": "m", "w": 128, "h": 128, "size": thumb.stat().st_size})
         manifest.append({"id": doc_id, "access_hash": int(digest[:15], 16), "file_reference": digest[:32],
                          "date": "2026-12-06T00:00:00Z", "mime_type": "application/x-tgsticker", "size": len(content),
                          "attributes": [{"_": "DocumentAttributeImageSize", "w": SIZE, "h": SIZE},
                                         {"_": "DocumentAttributeSticker", "alt": emoji,
                                          "stickerset": {"id": set_id, "access_hash": set_id + 100}}],
-                         "thumbs": [{"_": "PhotoSize", "type": "m", "w": 128, "h": 128, "size": thumb.stat().st_size}]})
+                         "thumbs": thumbs})
     pack = {"emoticon": emoji, "documents": [item["id"] for item in manifest]}
     set_hash = int(hashlib.sha256(json.dumps(manifest).encode()).hexdigest()[:7], 16)
     sticker_set = {"id": set_id, "access_hash": set_id + 100, "title": f"RiseGram {name}",
