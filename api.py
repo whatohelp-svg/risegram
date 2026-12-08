@@ -1637,6 +1637,10 @@ async def start_api(bot) -> web.AppRunner | None:
     if web_dist.is_dir():
         async def h_web_client(request):
             return web.FileResponse(web_dist / "index.html", headers={"Cache-Control": "no-cache"})
+        async def h_web_redirect(request):
+            location = "/web/" + ("?" + request.rel_url.query_string if request.rel_url.query_string else "")
+            raise web.HTTPTemporaryRedirect(location=location)
+        app.router.add_get("/web", h_web_redirect)
         app.router.add_get("/web/", h_web_client)
         app.router.add_static("/web/", web_dist)
     app.add_routes([
