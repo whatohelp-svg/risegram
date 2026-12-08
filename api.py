@@ -14,6 +14,7 @@ import html
 import json
 import logging
 import math
+import os
 import secrets
 import sqlite3
 from urllib.parse import parse_qsl
@@ -780,6 +781,8 @@ async def _telegram_bot_star_balance(bot) -> int:
 
 
 async def h_exchange(request: web.Request):
+    if os.environ.get("RISEGRAM_EXCHANGE_ENABLED", "0") != "1":
+        return web.json_response({"ok": False, "error": "feature_testing", "message": "Ошибка: данная функция тестируется"}, status=503, headers={"Cache-Control": "no-store"})
     user = await _current_user(request)
     if not user:
         return web.json_response({"ok": False, "error": "unauthorized"}, status=401)
