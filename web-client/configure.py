@@ -47,7 +47,7 @@ def once(s, a, b):
 def rsa(s):
     start = s.index("export const SERVER_KEYS = [")
     end = s.index("].reduce(", start)
-    return s[:start] + "export const SERVER_KEYS = [\n  { fingerprint: BigInt('" + str(fp) + "'), n: BigInt('" + str(int.from_bytes(n, "big")) + "'), e: " + str(int.from_bytes(e,"big")) + " },\n" + s[end:]
+    return s[:start] + "export const SERVER_KEYS = [\n  { fingerprint: BigInt('" + str(fp if fp < (1 << 63) else fp - (1 << 64)) + "'), n: BigInt('" + str(int.from_bytes(n, "big")) + "'), e: " + str(int.from_bytes(e,"big")) + " },\n" + s[end:]
 edit("src/lib/gramjs/crypto/RSA.ts", rsa)
 def dc(s):
     start = s.index("function getDC(")
