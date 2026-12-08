@@ -14,8 +14,8 @@ RUN git config --global url.https://github.com/.insteadOf ssh://git@github.com/ 
     && npm ci --no-audit --no-fund \
     && npm run gramjs:tl
 RUN APP_NAME=RiseGram APP_TITLE=RiseGram \
-    BASE_URL=https://risegram-risegram.up.railway.app/web/ \
-    TELESRV_WEB_DC_HOST=risegram-risegram.up.railway.app TELESRV_WEB_DC_PORT=443 \
+    BASE_URL=https://risegram-risegram-eefed8b4.up.railway.app/web/ \
+    TELESRV_WEB_DC_HOST=risegram-risegram-eefed8b4.up.railway.app TELESRV_WEB_DC_PORT=443 \
     TELEGRAM_API_ID=100000 TELEGRAM_API_HASH=00000000000000000000000000000000 \
     npm run build:production
 
