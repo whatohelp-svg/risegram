@@ -68,6 +68,7 @@ class Adm(StatesGroup):
     restore_confirm = State()
     nft_confirm = State()
     cast_confirm = State()
+    compensation_confirm = State()
 
 
 # ════════════════════════════ вспомогательное ════════════════════════════════
@@ -177,6 +178,7 @@ def home_actions(owner, page, pending):
         ]
         if owner:
             rows[1].insert(0, btn("💰 Валюта", "adm:grant"))
+            rows.append([btn("🎁 Массовая компенсация", "adm:compensation")])
             rows.append([btn("♻️ Восстановление","adm:recoverlist"),btn("🗑 Удаление через 30 дней","adm:delphone",style="danger")])
             rows.append([btn("🗑 Удалить навсегда","adm:purgephone",style="danger")])
             rows.append([btn("🛟 Поддержка","adm:sup:home"),btn("⭐ Звёзды поста","adm:postmenu")])
@@ -1101,6 +1103,84 @@ async def apply_balance(bot, uid, cur, delta, key, *, actor):
     return f"Готово. Баланс: {fmt_num(balance)} {cur}."
 
 
+async def compensation_recipients(conn, *, lock=False):
+    query = "SELECT id FROM users WHERE is_bot=false AND deleted_at IS NULL ORDER BY id"
+    if lock:
+        query += " FOR SHARE"
+    return [int(row["id"]) for row in await (await conn.execute(query)).fetchall()]
+
+
+async def compensation_preview(message, state, text):
+    if message.from_user.id != config.OWNER_TELEGRAM_ID:
+        await state.clear()
+        return await message.answer("Только владелец.")
+    parts = text.replace(",", ".").split()
+    if (len(parts) != 2 or not re.fullmatch(r"[0-9]{1,9}", parts[0])
+            or not re.fullmatch(r"[0-9]{1,6}(?:\.[0-9]{1,9})?", parts[1])):
+        return await message.answer("Введите две суммы: звёзды и GRAM, например 1000 5", reply_markup=kb(cancel_row()))
+    stars, gram = economy.units("stars", parts[0]), economy.units("gram", parts[1])
+    if not stars or not gram:
+        return await message.answer("Обе суммы должны быть положительными.", reply_markup=kb(cancel_row()))
+    try:
+        async with economy.transaction() as conn:
+            ids = await compensation_recipients(conn)
+    except (psycopg.Error, TimeoutError, OSError):
+        log.exception("Compensation preview failed")
+        return await message.answer("Не удалось проверить получателей. Попробуйте снова.")
+    if not ids:
+        await state.clear()
+        return await message.answer("Нет получателей.", reply_markup=kb(home_row()))
+    token = secrets.token_hex(16)
+    await state.set_state(Adm.compensation_confirm)
+    await state.set_data({"token": token, "created": time.time(), "actor": message.from_user.id,
+                          "ids": ids, "stars": stars, "gram": gram})
+    from decimal import Decimal
+    gram_display = Decimal(gram) / 10**9
+    return await message.answer(
+        f"🎁 <b>Массовая компенсация</b>\n"
+        f"Получателей: {len(ids)} (без ботов и удалённых аккаунтов)\n"
+        f"Каждому: {stars} RiseStars и {gram_display:f} GRAM\n"
+        f"Всего: {stars * len(ids)} RiseStars и {gram_display * len(ids):f} GRAM\n\n"
+        "Начисление только после подтверждения. Срок подтверждения — 5 минут.",
+        reply_markup=kb([btn("Подтвердить начисление", "adm:compensationgo:" + token, style="success")], cancel_row()))
+
+
+async def compensation_confirm(call, state, token):
+    if call.from_user.id != config.OWNER_TELEGRAM_ID:
+        return await call.answer("Только владелец", show_alert=True)
+    data = await state.get_data()
+    if (await state.get_state() != Adm.compensation_confirm.state
+            or not token or token != data.get("token")
+            or data.get("actor") != call.from_user.id
+            or time.time() - data.get("created", 0) > 300):
+        return await call.answer("Подтверждение устарело", show_alert=True)
+    ids = data["ids"]
+    stars, gram = int(data["stars"]), int(data["gram"])
+    try:
+        async with economy.transaction() as conn:
+            if await compensation_recipients(conn, lock=True) != ids:
+                raise economy.WalletError("Список получателей изменился. Создайте новую компенсацию.")
+            # Create missing wallet rows with ordinary defaults; existing signup grants
+            # are not changed. The shared ledger writes balances and receipt atomically.
+            for table in ("stars_balances", "ton_balances"):
+                await conn.execute(
+                    f"INSERT INTO {table}(user_id) SELECT unnest(%s::bigint[]) ON CONFLICT (user_id) DO NOTHING",
+                    (ids,))
+            movements = [(uid, cur, amount) for uid in ids
+                         for cur, amount in (("stars", stars), ("gram", gram))]
+            applied = await economy.post(conn, "owner-compensation:" + token, movements, "Компенсация RiseGram")
+    except (economy.WalletError, psycopg.Error, TimeoutError, OSError):
+        log.exception("Compensation transaction failed")
+        return await call.answer("Начисление не подтверждено. Проверьте список и повторите с тем же подтверждением.", show_alert=True)
+    await state.clear()
+    if applied:
+        try:
+            await audit(f"Массовая компенсация: {len(ids)} аккаунтов; {stars} RS; {gram} nanoGRAM; {token}")
+        except Exception:
+            log.exception("Compensation audit failed; ledger receipt committed")
+    await show(call, f"✅ {'Начислено' if applied else 'Уже начислено'}: {len(ids)} аккаунтов.", kb(home_row()))
+
+
 async def deletion_preview(event, state, raw, *, permanent=False):
     if getattr(event, "from_user", None) is None or event.from_user.id != config.OWNER_TELEGRAM_ID:
         return await event.answer("Только владелец может удалять аккаунты")
@@ -1294,6 +1374,9 @@ async def on_input(message: Message, state: FSMContext, user: dict):
     if act == "autojoin_add":
         await state.clear()
         return await change_signup_channel(message, text, True)
+
+    if act == "compensation_amount":
+        return await compensation_preview(message, state, text)
 
     if act in ("grant_target", "g_amount") and message.from_user.id != config.OWNER_TELEGRAM_ID:
         return await done("Только владелец может менять баланс.")
@@ -1783,10 +1866,14 @@ async def adm_cb(call: CallbackQuery, state: FSMContext, user: dict):
     route = parts[1] if len(parts) > 1 else "home"
     bot = call.bot
 
-    owner_routes = {"grant", "g", "delphone", "purgephone", "delconfirm", "udel", "udelok", "upurge",
+    owner_routes = {"compensation", "compensationgo", "grant", "g", "delphone", "purgephone", "delconfirm", "udel", "udelok", "upurge",
                     "tnew", "ttog", "admins", "aadd", "arm"}
     if route in owner_routes and call.from_user.id != config.OWNER_TELEGRAM_ID:
         return await call.answer("Только владелец", show_alert=True)
+    if route == "compensation":
+        return await ask(call, state, "compensation_amount", "🎁 Введите две суммы через пробел: RiseStars и GRAM на один аккаунт. Например: <code>1000 5</code>")
+    if route == "compensationgo":
+        return await compensation_confirm(call, state, parts[2] if len(parts) == 3 else "")
     if route in ("autojoin", "ajadd", "ajon", "ajoff"):
         if call.from_user.id != config.OWNER_TELEGRAM_ID:
             return await call.answer("Только владелец", show_alert=True)
