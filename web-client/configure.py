@@ -8,12 +8,12 @@ import sys
 
 root = Path(sys.argv[1])
 host = "risegram-risegram-eefed8b4.up.railway.app"
-pem = """MIIBCgKCAQEAmzg4fDC+4pvNzDaCaVUnFftTg5YdY9OLuZCq8a1GjvKhSaiXsxrv
-CM/tbpqdE8KLixEtL6VzmVLNbcGic8tcdj1QKPUAoHyCdlqU6dh8diI95OIQBJ7F
-v2ZUC3NPXrIxD1S+XvpPTnMyxxuL3IwDIWtcVdeNgKqtEpcX+Ba+PRo8QEnRSpu9
-HT5k4vQqyAK/E7ZXbHFa9RPTcAknnqBmIlbEYC0P6cVtcqV/l3ZvQPc9ErtIpGzn
-Zr86GptV70AmzujXwNJxajrHcBC1f8fAV+Vyu8JUhy0uWoRgDXC1kmoswmwD+0iN
-N8I20e+JfEeRKNWOxZck0aawO2RpHcO+PQIDAQAB"""
+pem = """MIIBCgKCAQEAyPeCEiYAG+reHrd66kn8enTPbmfztB5pf+B7O2XK+B6df8nN9tzm
+xDid4P8M7EWRDJ1DkUbix4KYOyINtiDTnRNK4vCj3T+28Ri80iNZKl8MEoc34ZE7
+wMD/JnOG01733JSGXa+RKHa8nyFgAqGx8MQcSHDx1q9R+KhWopUQiKKih+7R8oW2
+pcyoxDAnAu5w+blT6OoQgldnNYZhImNunc9bF508CyUJb4pkoeJjZi3EzhJKpqw6
+AtLEcyt56HEXChs0HjN6kF9/YmxnCH83vRfJJVEZu9DBj2Mt+w4aLZagtxPXVJHH
+PAe0rnO62tBnW1C/CphxS/ru6cN8dikkVQIDAQAB"""
 der = base64.b64decode(pem)
 def tlv(buf, pos, tag):
     assert buf[pos] == tag
@@ -34,7 +34,7 @@ def tl_bytes(b):
     h = bytes([len(b)]) if len(b) < 254 else bytes([254]) + len(b).to_bytes(3, "little")
     return h + b + bytes((-(len(h)+len(b))) % 4)
 fp = int.from_bytes(hashlib.sha1(tl_bytes(n)+tl_bytes(e)).digest()[-8:], "little")
-assert fp == 0x41684b3ac49ce891, hex(fp)
+assert fp == 0xfd27e9c11eefc240, hex(fp)
 def edit(path, transform):
     p = root / path
     old = p.read_text()
