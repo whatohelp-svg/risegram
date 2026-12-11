@@ -34,6 +34,8 @@ class PortalPrivacy(unittest.IsolatedAsyncioTestCase):
         from aiogram.types import Message
         import bot
 
+        import asyncio
+        offline = asyncio.Event()
         guard = bot.GuardMiddleware()
         state = AsyncMock()
         handler = AsyncMock()
@@ -43,10 +45,10 @@ class PortalPrivacy(unittest.IsolatedAsyncioTestCase):
         message.from_user = SimpleNamespace(id=100, is_bot=False)
         message.text = "/start unsubscribe"
         with patch.object(db, "set_newsletter", new_callable=AsyncMock) as preference:
-            await guard(handler, message, {"state": state})
+            await guard(handler, message, {"state": state, "ledger_ready": offline})
             preference.assert_awaited_once_with(100, False)
         message.text = "/start data_request"
-        await guard(handler, message, {"state": state})
+        await guard(handler, message, {"state": state, "ledger_ready": offline})
         state.set_state.assert_awaited_once_with(bot.Flow.support_message)
         message.text = "Хочу удалить данные профиля"
         state.get_state.return_value = bot.Flow.support_message.state
@@ -54,9 +56,16 @@ class PortalPrivacy(unittest.IsolatedAsyncioTestCase):
         with patch.object(db, "get_by_telegram", AsyncMock(return_value=account)), \
              patch.object(db, "create_support_ticket", AsyncMock(return_value=12)) as create, \
              patch.object(bot, "safe_send", AsyncMock(return_value=True)):
-            await guard(handler, message, {"state": state})
+            await guard(handler, message, {"state": state, "ledger_ready": offline})
             create.assert_awaited_once_with(111, message.text)
             self.assertIn("#12", message.answer.await_args.args[0])
+        message.text = "/start"
+        message.successful_payment = None
+        await guard(handler, message, {"state": state, "ledger_ready": offline})
+        self.assertIn("/support", message.answer.await_args.args[0])
+        checkout = AsyncMock()
+        await bot.on_pre_checkout(checkout, ledger_ready=offline)
+        self.assertFalse(checkout.answer.await_args.kwargs["ok"])
         handler.assert_not_awaited()
 
     async def test_public_documents_during_ledger_outage(self):
