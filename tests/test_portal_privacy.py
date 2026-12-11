@@ -58,3 +58,19 @@ class PortalPrivacy(unittest.IsolatedAsyncioTestCase):
             create.assert_awaited_once_with(111, message.text)
             self.assertIn("#12", message.answer.await_args.args[0])
         handler.assert_not_awaited()
+
+    async def test_public_documents_during_ledger_outage(self):
+        import asyncio
+        from aiohttp import web
+        from aiohttp.test_utils import TestClient, TestServer
+        import api
+
+        ready = asyncio.Event()
+        app = web.Application(middlewares=[api.startup_gate(ready)])
+        app.router.add_get("/refunds", terms_policy.page)
+        app.router.add_get("/health", api.h_health)
+        async with TestClient(TestServer(app)) as client:
+            self.assertEqual((await client.get("/refunds")).status, 200)
+            self.assertEqual((await client.get("/health")).status, 503)
+            ready.set()
+            self.assertEqual((await client.get("/health")).status, 200)

@@ -35,7 +35,7 @@ from admin import admin_router
 from support_console import support_router
 import account_recovery as recovery
 from aiohttp import ClientError
-from api import native_wallet, client_wallet_line, start_api, sync_collectible_usernames, sync_mtproto_verification
+from api import native_wallet, client_wallet_line, prepare_ledger, start_api, sync_collectible_usernames, sync_mtproto_verification
 from ui import back_row, btn, cancel_kb, esc, fmt_num, kb, safe_send, show
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
@@ -2350,8 +2350,22 @@ async def main():
         await asyncio.to_thread(seed_nov25_collectors_drop)
     except Exception:
         log.exception("Collectors drop seed failed; no partial batch committed")
-    await economy.setup()
-    runner = await start_api(bot)
+    ready = asyncio.Event()
+    runner = await start_api(bot, ready)
+    try:
+        while True:
+            try:
+                await prepare_ledger()
+                break
+            except psycopg.OperationalError:
+                log.warning("Native ledger unavailable at startup; public pages are available. Retrying in 30s.")
+                await asyncio.sleep(30)
+        ready.set()
+    except BaseException:
+        if runner:
+            await runner.cleanup()
+        await bot.session.close()
+        raise
     from issuer_marks import bootstrap
     from native_drops import worker
     recovery_task = asyncio.create_task(recover_wallet_jobs(bot))
