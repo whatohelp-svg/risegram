@@ -87,6 +87,10 @@ class GuardMiddleware(BaseMiddleware):
         tg_user = getattr(event, "from_user", None)
         if tg_user is None or tg_user.is_bot:
             return await handler(event, data)
+        ready = data.get("ledger_ready")
+        offline = ready is not None and not ready.is_set()
+        if isinstance(event, Message) and event.chat.type != "private" and offline:
+            return
         if isinstance(event, Message) and event.chat.type != "private":
             return await handler(event, data)
         is_cb = isinstance(event, CallbackQuery)
@@ -110,14 +114,31 @@ class GuardMiddleware(BaseMiddleware):
                 return await event.answer(
                     "Опишите, какие данные или аккаунт вы хотите удалить. Не присылайте пароль или код. /cancel — отмена."
                     if command.endswith("data_request") else "Напишите вопрос в поддержку. /cancel — отмена.")
+            if offline and state and command == "/start":
+                await state.clear()
             if state and await state.get_state() == Flow.support_message.state:
                 if command == "/cancel":
                     await state.clear()
                     return await event.answer("Обращение отменено.")
                 if command and not command.startswith("/"):
                     account = await db.get_by_telegram(tg_user.id)
+                    if not account and offline:
+                        account = await db.get_or_create_user(tg_user.id, tg_user.full_name or "User", tg_user.username)
                     if account:
                         return await msg_support(event, state, account)
+        if offline:
+            if isinstance(event, Message) and event.successful_payment:
+                # A receipt can arrive for an invoice approved before the outage.
+                return await on_paid(event)
+            if is_cb:
+                return await event.answer("Сервис временно ограничен. Поддержка доступна по /support.", show_alert=True)
+            import terms_policy
+            return await event.answer(
+                "RiseGram работает в ограниченном режиме. Вход и операции с балансом временно недоступны. "
+                "Чтобы написать в поддержку, отправьте /support.",
+                reply_markup=kb([btn("Открыть сайт", url=terms_policy.BASE)],
+                                [btn("Правила проекта", url=terms_policy.RULES_URL)]))
+
         user = await db.get_or_create_user(tg_user.id, tg_user.full_name or "User", tg_user.username)
         data["user"] = user
         # A recoverable admin deletion remains attached to the *same* account.
@@ -1464,7 +1485,9 @@ async def invoice_account(chat_id: int, payload: str):
 
 
 @router.pre_checkout_query()
-async def on_pre_checkout(q: PreCheckoutQuery):
+async def on_pre_checkout(q: PreCheckoutQuery, ledger_ready: asyncio.Event | None = None):
+    if ledger_ready is not None and not ledger_ready.is_set():
+        return await q.answer(ok=False, error_message="Оплата временно недоступна. Попробуйте позже.")
     # На техработах оплату не принимаем: pre_checkout не проходит через GuardMiddleware, поэтому проверяем здесь.
     if q.from_user.id != config.OWNER_TELEGRAM_ID and await db.get_meta("maintenance") == "1":
         await q.answer(ok=False, error_message="Технические работы. Оплатите чуть позже.")
@@ -1583,7 +1606,7 @@ async def complete_risestars_order(bot, order):
 
 
 @router.message(F.successful_payment)
-async def on_paid(message: Message, user: dict):
+async def on_paid(message: Message):
     sp = message.successful_payment
     linked, payload = await invoice_account(message.from_user.id, sp.invoice_payload)
     if not linked:
@@ -2352,20 +2375,26 @@ async def main():
         log.exception("Collectors drop seed failed; no partial batch committed")
     ready = asyncio.Event()
     runner = await start_api(bot, ready)
+    native_services = asyncio.create_task(run_native_services(bot, ready))
     try:
-        while True:
-            try:
-                await prepare_ledger()
-                break
-            except psycopg.OperationalError:
-                log.warning("Native ledger unavailable at startup; public pages are available. Retrying in 30s.")
-                await asyncio.sleep(30)
-        ready.set()
-    except BaseException:
+        await dp.start_polling(bot, ledger_ready=ready, allowed_updates=dp.resolve_used_update_types())
+    finally:
+        native_services.cancel()
+        await asyncio.gather(native_services, return_exceptions=True)
         if runner:
             await runner.cleanup()
         await bot.session.close()
-        raise
+
+
+async def run_native_services(bot, ready):
+    while True:
+        try:
+            await prepare_ledger()
+            break
+        except psycopg.OperationalError:
+            log.warning("Native ledger unavailable; Telegram support remains online. Retrying in 30s.")
+            await asyncio.sleep(30)
+    ready.set()
     from issuer_marks import bootstrap
     from native_drops import worker
     recovery_task = asyncio.create_task(recover_wallet_jobs(bot))
@@ -2385,7 +2414,7 @@ async def main():
     from premium_emoji import install_packs
     emoji_import = asyncio.create_task(install_packs())
     try:
-        await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
+        await asyncio.Future()
     finally:
         replacement.cancel()
         recovery_task.cancel()
@@ -2400,9 +2429,6 @@ async def main():
         await asyncio.gather(replacement, recovery_task, account_deletion_task,
                              freeze_appeal_worker, seasonal, emoji_import, issuer_setup, support_grant,
                              support_branding, drop_publisher, return_exceptions=True)
-        if runner:
-            await runner.cleanup()
-        await bot.session.close()
 
 
 if __name__ == "__main__":
