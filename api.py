@@ -1594,10 +1594,40 @@ async def h_platform_portal(request: web.Request):
     })
 
 
-async def start_api(bot) -> web.AppRunner | None:
+PUBLIC_DOCUMENTS = ("/terms", "/rules", "/privacy", "/cookies", "/refunds", "/contacts",
+                    "/data-requests", "/purchase-terms")
+
+
+async def prepare_ledger():
+    import native_economy
+    import typevirt_wallet
+    import typevirt_shared
+    import iris_moderation
+    import owner_gift_permit
+    import native_autojoin
+    for setup in (native_economy.setup, typevirt_wallet.setup, typevirt_shared.setup,
+                  iris_moderation.setup, owner_gift_permit.setup, native_autojoin.setup):
+        await setup()
+
+
+def startup_gate(ready):
+    @web.middleware
+    async def middleware(request, handler):
+        path = request.path
+        public_page = (path in PORTAL_FILES or path in PUBLIC_DOCUMENTS or
+                       path in ("/web", "/miniapp") or path.startswith("/web/"))
+        if ready.is_set() or (request.method in ("GET", "HEAD") and public_page):
+            return await handler(request)
+        return web.json_response({"ok": False, "error": "service_unavailable",
+                                  "message": "Сервис временно недоступен. Попробуйте позже."},
+                                 status=503, headers={"Retry-After": "30", "Cache-Control": "no-store"})
+    return middleware
+
+
+async def start_api(bot, ready) -> web.AppRunner | None:
     # Public auth endpoints are protected by per-phone cooldown and one-time codes.
     # API_SECRET is intentionally not required by a public APK.
-    app = web.Application(client_max_size=26 * 1024 * 1024)
+    app = web.Application(client_max_size=26 * 1024 * 1024, middlewares=[startup_gate(ready)])
     app["bot"] = bot
     import web_mtproto_proxy
     web_mtproto_proxy.install(app)
@@ -1611,28 +1641,19 @@ async def start_api(bot) -> web.AppRunner | None:
     app.on_cleanup.append(native_bot_proxy.cleanup)
     app.add_routes(native_bot_proxy.routes())
     import typevirt_wallet
-    await typevirt_wallet.setup()
     app.router.add_post("/internal/typevirt/wallet", typevirt_wallet.handle)
     import typevirt_shared
-    await typevirt_shared.setup()
     app.router.add_post("/internal/typevirt/shared", typevirt_shared.handle)
     import iris_moderation
-    await iris_moderation.setup()
     app.cleanup_ctx.append(iris_moderation.monitor)
     app.router.add_post("/internal/iris/moderation", iris_moderation.handle)
     import owner_gift_permit
-    await owner_gift_permit.setup()
     app.router.add_post("/internal/owner/gift-permit", owner_gift_permit.handle)
     import terms_policy
-    import native_autojoin
     import phone_change
-    await native_autojoin.setup()
     app.cleanup_ctx.append(phone_change.monitor)
-    app.router.add_get("/terms", terms_policy.page)
-    app.router.add_get("/rules", terms_policy.page)
-    for path in ("/privacy", "/cookies", "/refunds", "/contacts", "/data-requests"):
+    for path in PUBLIC_DOCUMENTS:
         app.router.add_get(path, terms_policy.page)
-    app.router.add_get("/purchase-terms", terms_policy.page)
     app.add_routes([web.get(path, h_platform_portal) for path in PORTAL_FILES])
     web_dist = Path(__file__).with_name("web-dist")
     if web_dist.is_dir():
