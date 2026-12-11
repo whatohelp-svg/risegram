@@ -41,7 +41,8 @@ nav span{display:block;font-size:22px;margin-bottom:4px}
 <section id="auth" class="info hidden">
  <h2 style="margin-top:0">Войти в RiseGram</h2>
  <p class="small">Введи виртуальный номер, который выдал бот RiseGram. Код придёт в личный чат с ботом</p>
- <form id="phoneForm"><label for="phone">Номер RiseGram</label><input id="phone" type="tel" autocomplete="tel" placeholder="+7 или +888" required>
+ <p class="small"><a href="/terms">Соглашение</a> · <a href="/privacy">Обработка данных</a> · <a href="/cookies">Хранилище браузера</a></p>
+ <form id="phoneForm"><label><input type="checkbox" required style="width:auto"> Принимаю условия использования и ознакомился с политикой обработки данных</label><label for="phone">Номер RiseGram</label><input id="phone" type="tel" autocomplete="tel" placeholder="+7 или +888" required>
  <button class="primary" type="submit">Получить код в боте</button></form>
  <form id="codeForm" class="hidden"><label for="code">Код из бота</label><input id="code" inputmode="numeric" pattern="[0-9]{5,8}" placeholder="12345" required>
  <button class="primary" type="submit">Войти</button><button class="secondary" style="margin-top:10px" type="button" id="changePhone">Изменить номер</button></form>
@@ -53,6 +54,7 @@ nav span{display:block;font-size:22px;margin-bottom:4px}
  </div><p>Дропы доступны в приложении RiseGram в разделе «Отправить подарок».</p></div>
  <div id="inventory" class="hidden"><h2>Мои подарки</h2><div id="owned" class="grid"></div></div>
  <div id="account" class="hidden"><div class="info"><h2 style="margin:0 0 14px">Аккаунт RiseGram</h2><div id="accountInfo"></div>
+ <p><a href="/data-requests">Запросить удаление данных</a> · <a href="/refunds">Запросить возврат</a></p>
  <button id="logout" class="secondary" style="margin-top:20px">Выйти</button></div>
  <div class="info"><b>О безопасности</b><p class="small">Код входа выдаёт только официальный бот. Не сообщай его другим. Доступ к покупкам привязан к твоему аккаунту</p></div></div>
 </section>

@@ -197,6 +197,9 @@ SCHEMA = [
         linked_at TEXT,
         FOREIGN KEY(tg_id) REFERENCES users(tg_id) ON DELETE CASCADE
     )""",
+    """CREATE TABLE IF NOT EXISTS newsletter_subscribers (
+        telegram_chat_id INTEGER PRIMARY KEY, subscribed_at TEXT NOT NULL
+    )""",
     """CREATE TABLE IF NOT EXISTS support_tickets (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         tg_id INTEGER NOT NULL,
@@ -961,6 +964,21 @@ async def list_users(limit: int = 8, offset: int = 0, search: str = "") -> list[
             (like, f"%{search.lower()}%", limit, offset),
         )
     return await fetchall("SELECT * FROM users ORDER BY created_at DESC, tg_id DESC LIMIT ? OFFSET ?", (limit, offset))
+
+
+async def set_newsletter(chat_id: int, enabled: bool):
+    if enabled:
+        await execute("INSERT OR IGNORE INTO newsletter_subscribers VALUES (?,?)", (chat_id, now()))
+    else:
+        await execute("DELETE FROM newsletter_subscribers WHERE telegram_chat_id=?", (chat_id,))
+
+
+async def newsletter_recipients():
+    rows = await fetchall("""SELECT n.telegram_chat_id FROM newsletter_subscribers n
+        WHERE EXISTS (SELECT 1 FROM telegram_links l JOIN users u ON u.tg_id=l.tg_id
+                      WHERE l.telegram_chat_id=n.telegram_chat_id AND u.banned=0)
+        ORDER BY n.telegram_chat_id""")
+    return [r["telegram_chat_id"] for r in rows]
 
 
 async def all_user_ids(only_active: bool = True) -> list[int]:

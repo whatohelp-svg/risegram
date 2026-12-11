@@ -851,7 +851,7 @@ async def h_market(request: web.Request):
         {"id": x["id"], "type": x["item_type"], "value": x["value"],
          "price": float(x["price"]), "seller_username": x.get("seller_username")}
         for x in rows
-    ], "balance": (await self_profile(user))["risestars"]})
+    ], "seller_fee_percent": config.MARKET_FEE_PERCENT, "balance": (await self_profile(user))["risestars"]})
 
 
 async def h_market_list(request: web.Request):
@@ -1630,7 +1630,8 @@ async def start_api(bot) -> web.AppRunner | None:
     app.cleanup_ctx.append(phone_change.monitor)
     app.router.add_get("/terms", terms_policy.page)
     app.router.add_get("/rules", terms_policy.page)
-    app.router.add_get("/privacy", terms_policy.page)
+    for path in ("/privacy", "/cookies", "/refunds", "/contacts", "/data-requests"):
+        app.router.add_get(path, terms_policy.page)
     app.router.add_get("/purchase-terms", terms_policy.page)
     app.add_routes([web.get(path, h_platform_portal) for path in PORTAL_FILES])
     web_dist = Path(__file__).with_name("web-dist")

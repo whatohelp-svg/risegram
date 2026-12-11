@@ -98,6 +98,26 @@ class GuardMiddleware(BaseMiddleware):
             _last_click[tg_user.id] = t
             if len(_last_click) > 20000:
                 _last_click.clear()
+        if isinstance(event, Message) and event.chat.type == "private":
+            command = (event.text or "").strip()
+            state = data.get("state")
+            if command in ("/unsubscribe", "/start unsubscribe"):
+                await db.set_newsletter(tg_user.id, False)
+                return await event.answer("Рассылка новостей отключена. Коды входа и чеки приходят отдельно.")
+            if command in ("/support", "/start support", "/start data_request") and state:
+                await state.clear()
+                await state.set_state(Flow.support_message)
+                return await event.answer(
+                    "Опишите, какие данные или аккаунт вы хотите удалить. Не присылайте пароль или код. /cancel — отмена."
+                    if command.endswith("data_request") else "Напишите вопрос в поддержку. /cancel — отмена.")
+            if state and await state.get_state() == Flow.support_message.state:
+                if command == "/cancel":
+                    await state.clear()
+                    return await event.answer("Обращение отменено.")
+                if command and not command.startswith("/"):
+                    account = await db.get_by_telegram(tg_user.id)
+                    if account:
+                        return await msg_support(event, state, account)
         user = await db.get_or_create_user(tg_user.id, tg_user.full_name or "User", tg_user.username)
         data["user"] = user
         # A recoverable admin deletion remains attached to the *same* account.
@@ -224,7 +244,7 @@ def main_kb():
         [btn("👥 Мои аккаунты", "accounts:list"), btn("💎 Донат", "donat:hub")],
         [btn("📱 Открыть приложение", web_app=local_miniapp_url(), style="primary")] if local_miniapp_url() else [webapp_button("primary")],
         [btn("🕒 Мои покупки", "menu:purchases"), btn("ℹ️ Как это работает", "menu:help")],
-        [btn("🆘 Поддержка", "menu:support"), btn("Правила проекта", url="https://risegram-risegram.up.railway.app/rules")],
+        [btn("🆘 Поддержка", "menu:support"), btn("Правила проекта", url="https://risegram-risegram-eefed8b4.up.railway.app/rules")],
         [btn("⚙️ Настройки", "menu:settings"), btn("✨ Ещё", "menu:more")],
     )
 
@@ -477,7 +497,13 @@ async def settings_screen(event, user: dict):
         "Закройте и откройте окно ценности подарка заново."
     )
     mark=lambda m:btn(("✓ " if mode==m else "")+GIFT_VALUE_MODES[m],f"set:gift:{m}",style="primary" if mode==m else None)
-    await show(event,text,kb([mark("stars")],[mark("telegram"),mark("real")],back_row()))
+    await show(event,text,kb([mark("stars")],[mark("telegram"),mark("real")],[btn("Подписаться на новости", "newsletter:subscribe")],[btn("Отписаться от новостей", url="https://t.me/risegrambot?start=unsubscribe")],back_row()))
+
+@router.callback_query(F.data == "newsletter:subscribe")
+async def subscribe_news(call: CallbackQuery):
+    await db.set_newsletter(call.from_user.id, True)
+    await show(call, "Вы подписались на новости. Отключить рассылку можно командой /unsubscribe.", kb(back_row("menu:settings")))
+
 
 @router.callback_query(F.data=="menu:settings")
 async def cb_settings(call:CallbackQuery,user:dict):
