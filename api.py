@@ -1583,6 +1583,7 @@ PORTAL_FILES = {
     "/risegram-mark.svg": "risegram-mark.svg",
     "/portal-motion.js": "portal-motion.js",
     "/services.js": "services.js",
+    "/data-request.js": "data-request.js",
 }
 
 
@@ -1610,12 +1611,23 @@ async def prepare_ledger():
         await setup()
 
 
+async def h_request_erasure(request):
+    token = _bearer(request)
+    user = await db.get_session_user(token) if token else None
+    if user is None:
+        return web.json_response({"error": "unauthorized"}, status=401)
+    ticket = await db.request_account_erasure(int(user["tg_id"]))
+    return web.json_response({"ticket": ticket}, headers={"Cache-Control": "no-store"})
+
+
 def startup_gate(ready):
     @web.middleware
     async def middleware(request, handler):
         path = request.path
         public_page = (path in PORTAL_FILES or path in PUBLIC_DOCUMENTS or
                        path in ("/web", "/miniapp") or path.startswith("/web/"))
+        if request.method == "POST" and path == "/api/privacy/request-erasure":
+            return await handler(request)
         if ready.is_set() or (request.method in ("GET", "HEAD") and public_page):
             return await handler(request)
         return web.json_response({"ok": False, "error": "service_unavailable",
@@ -1652,6 +1664,7 @@ async def start_api(bot, ready) -> web.AppRunner | None:
     import terms_policy
     import phone_change
     app.cleanup_ctx.append(phone_change.monitor)
+    app.router.add_post("/api/privacy/request-erasure", h_request_erasure)
     for path in PUBLIC_DOCUMENTS:
         app.router.add_get(path, terms_policy.page)
     app.add_routes([web.get(path, h_platform_portal) for path in PORTAL_FILES])
