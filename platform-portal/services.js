@@ -5,6 +5,16 @@ const production = 'https://risegram-risegram-eefed8b4.up.railway.app';
 const onPages = location.hostname.endsWith('.github.io');
 let token = sessionStorage.getItem('risegram-service-session');
 
+const notice = document.querySelector('#storage-notice');
+if (!onPages && !sessionStorage.getItem('risegram-storage-notice')) {
+  notice.hidden = false;
+  notice.querySelector('button').addEventListener('click', () => {
+    sessionStorage.setItem('risegram-storage-notice', 'closed');
+    notice.hidden = true;
+    document.querySelector('#main').focus();
+  });
+}
+
 const errors = {
   invalid_code: 'Проверьте код из бота.',
   terms_acceptance_required: 'Примите условия в боте RiseGram и запросите код заново.',
@@ -92,6 +102,16 @@ function login() {
   const loginPanel = panel('Вход в RiseGram');
   loginPanel.classList.add('login-panel');
   const form = element('form', '', loginPanel);
+  const info = element('p', 'Для входа нужен виртуальный номер RiseGram и одноразовый код. ', form);
+  element('a', 'Условия использования', info).href = '/terms';
+  info.append(' · ');
+  element('a', 'Обработка данных', info).href = '/privacy';
+  const consentLabel = element('label', '', form);
+  consentLabel.className = 'consent-line';
+  const consent = element('input', '', consentLabel);
+  consent.type = 'checkbox';
+  consent.required = true;
+  consentLabel.append('Принимаю условия использования и ознакомился с политикой обработки данных.');
   const phone = input(form, 'Номер RiseGram', { type: 'tel', autocomplete: 'tel' });
   const code = input(form, 'Код из бота', { inputMode: 'numeric', autocomplete: 'one-time-code' });
   code.parentElement.hidden = true;
@@ -137,12 +157,17 @@ function wallet(user) {
   transfer.className = 'glass-button';
   transfer.href = '/web/?wallet=1';
   const form = element('form', '', panel('Обмен'));
+  element('p', 'Внутренний курс: 1 GRAM = 100 RiseStars.', form);
   const select = element('select', '', element('label', 'Направление', form));
   element('option', 'GRAM → RiseStars', select).value = 'gram_to_stars';
   element('option', 'RiseStars → GRAM', select).value = 'stars_to_gram';
   const amount = input(form, 'Сумма', { type: 'number', min: '0.01', step: '0.01' });
   let pending;
   submit(form, 'Обменять', async () => {
+    const toStars = select.value === 'gram_to_stars';
+    const received = toStars ? Math.round(Number(amount.value) * 100) : Number(amount.value) / 100;
+    if (!confirm('Обменять ' + amount.value + (toStars ? ' GRAM на ' : ' RiseStars на ') +
+        received.toLocaleString('ru-RU') + (toStars ? ' RiseStars?' : ' GRAM?'))) return;
     const body = { direction: select.value, amount: amount.value };
     if (!pending || JSON.stringify(pending.body) !== JSON.stringify(body)) {
       pending = { body, key: crypto.randomUUID() };
@@ -158,6 +183,7 @@ function wallet(user) {
 async function market() {
   const [marketData, inventory] = await Promise.all([request('market?type=username'), request('inventory')]);
   const marketPanel = panel('Юзернеймы в продаже');
+  element('a', 'Оплата и возвраты', marketPanel).href = '/refunds';
   const list = element('ul', '', marketPanel);
   list.className = 'market-list';
   if (!marketData.items.length) element('p', 'Пока нет лотов.', marketPanel);
@@ -172,6 +198,7 @@ async function market() {
     });
   }
   const sell = panel('Выставить юзернейм');
+  element('p', 'Комиссия с продавца — ' + marketData.seller_fee_percent + '% от цены, с округлением до целой RiseStar. Покупатель платит цену лота.', sell);
   const items = inventory.items.filter((item) => item.type === 'username');
   if (!items.length) {
     element('p', 'В инвентаре пока нет коллекционных юзернеймов.', sell);
@@ -197,6 +224,7 @@ async function games(user) {
   }
   showBalance(user);
   const form = element('form', '', panel('Новый раунд'));
+  element('p', 'При старте спишется указанная ставка. Проигрыш означает потерю всей ставки.', form);
   const kind = element('select', '', element('label', 'Игра', form));
   element('option', 'Crash Rocket', kind).value = 'crash';
   element('option', 'Хай-Лоу', kind).value = 'hl';

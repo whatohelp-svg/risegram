@@ -1785,7 +1785,7 @@ async def on_input(message: Message, state: FSMContext, user: dict):
     if act == "cast_text":
         if len(text) > 3500:
             return await again("❌ Слишком длинно (до 3500 символов):")
-        total = len(await db.all_user_ids())
+        total = len(await db.newsletter_recipients())
         await state.set_state(Adm.cast_confirm)
         await state.set_data({"text": text})
         await message.answer(
@@ -1798,27 +1798,28 @@ async def on_input(message: Message, state: FSMContext, user: dict):
 
 
 async def run_broadcast(bot: Bot, text: str):
-    ids = await db.all_user_ids()
+    ids = await db.newsletter_recipients()
     ok = fail = 0
-    for uid in ids:
-        chat_id = await db.telegram_chat_id(uid)
-        if chat_id is None:
-            fail += 1
+    markup = kb([btn("Отписаться от новостей", url="https://t.me/risegrambot?start=unsubscribe")])
+    for chat_id in ids:
+        if not await db.scalar("SELECT 1 FROM newsletter_subscribers WHERE telegram_chat_id=?", (chat_id,)):
             continue
         try:
-            await bot.send_message(chat_id, f"📣 {esc(text)}")
+            await bot.send_message(chat_id, f"📣 {esc(text)}", reply_markup=markup)
             ok += 1
         except TelegramRetryAfter as e:
             await asyncio.sleep(e.retry_after)
+            if not await db.scalar("SELECT 1 FROM newsletter_subscribers WHERE telegram_chat_id=?", (chat_id,)):
+                continue
             try:
-                await bot.send_message(chat_id, f"📣 {esc(text)}")
+                await bot.send_message(chat_id, f"📣 {esc(text)}", reply_markup=markup)
                 ok += 1
             except Exception:  # noqa: BLE001
                 fail += 1
         except (TelegramForbiddenError, TelegramBadRequest):
             fail += 1
         except Exception:  # noqa: BLE001
-            log.exception("broadcast error uid=%s", uid)
+            log.exception("broadcast delivery failed")
             fail += 1
         await asyncio.sleep(0.05)
     await audit(f"Рассылка: доставлено {ok}, не доставлено {fail}")
@@ -2288,7 +2289,7 @@ async def adm_cb(call: CallbackQuery, state: FSMContext, user: dict):
 
     # ── рассылка, тестеры, перенос, логи ──
     if route == "cast":
-        return await ask(call, state, "cast_text", "📣 <b>Рассылка</b>\n\nВведите текст сообщения для всех игроков:")
+        return await ask(call, state, "cast_text", "📣 <b>Рассылка</b>\n\nВведите текст для подписчиков новостей:")
     if route == "testers":
         return await screen_testers(call)
     if route in ("admins", "aadd", "arm"):

@@ -168,3 +168,14 @@ h2 { font-size: clamp(1.6rem, 3vw, 2.25rem); margin-bottom: 16px }
   .hero-art { min-height: 230px }
   .art-window { min-height: 0 }
 }
+
+.skip-link { position: fixed; top: .5rem; left: .5rem; z-index: 20; transform: translateY(-180%); padding: .75rem; background: #fff; color: #111 }
+.skip-link:focus { transform: none }
+:where(a, button, input, select):focus-visible { outline: 3px solid white; outline-offset: 3px; box-shadow: 0 0 0 4px #111 }
+.site-footer nav { display: flex; flex-wrap: wrap; gap: .6rem 1.1rem }
+.site-footer nav a, #storage-notice a, .login-panel p a { color: #e5e5e5; text-decoration: underline }
+#storage-notice { padding: 1rem; background: #242424; color: #f4f4f4; border-radius: 12px }
+#storage-notice button { font: inherit; margin: .3rem; padding: .45rem .8rem }
+
+.module label.consent-line { display: flex; align-items: flex-start; gap: .65rem; line-height: 1.5 }
+.module .consent-line input { width: 1.15rem; height: 1.15rem; flex: none; margin: .13rem 0 }
