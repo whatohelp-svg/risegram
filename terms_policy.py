@@ -184,6 +184,12 @@ async def page(request):
     else:
         title="Пользовательское соглашение RiseGram"
         body_text=TEXT
+    form = ""
+    if path == "/data-requests":
+        form = ('<form id="erasure" hidden><h2>Обращение из текущего аккаунта</h2>'
+                '<p>Прошу удалить мой аккаунт и персональные данные. Поддержка проверит обращение до удаления.</p>'
+                '<button type="submit">Отправить запрос об удалении</button><p role="status"></p></form>'
+                '<script src="/data-request.js" defer></script>')
     action = "data_request" if path == "/data-requests" else "support"
     action_label = "Запросить удаление" if path == "/data-requests" else "Написать в поддержку"
     body = (
@@ -195,8 +201,8 @@ async def page(request):
         'nav{display:flex;flex-wrap:wrap;gap:1rem;margin:1rem 0}:focus-visible{outline:3px solid #184aad}'
         '</style></head><body><a href="/">На главную</a><main>'
         f'<h1>{html.escape(title)}</h1><article>{html.escape(body_text)}</article>'
-        f'<nav aria-label="Помощь"><a href="https://t.me/risegrambot?start={action}">{action_label}</a>'
+        f'{form}<nav aria-label="Помощь"><a href="https://t.me/risegrambot?start={action}">{action_label}</a>'
         '<a href="/privacy">Конфиденциальность</a><a href="/purchase-terms">Условия покупок</a>'
         '</nav></main></body></html>'
     )
-    return web.Response(text=body,content_type="text/html",headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'"})
+    return web.Response(text=body,content_type="text/html",headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'"})

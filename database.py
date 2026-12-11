@@ -2171,6 +2171,22 @@ async def remove_risk_label(username: str, label: str) -> int:
     return await execute("DELETE FROM account_risk_labels WHERE target=? AND label=?", (norm_username(username),label))
 
 
+async def request_account_erasure(uid: int) -> int:
+    message = "Запрос из личного кабинета: удалить мой аккаунт и персональные данные."
+    async with connect() as conn:
+        await conn.execute("BEGIN IMMEDIATE")
+        async with conn.execute("""SELECT id FROM support_tickets
+                WHERE tg_id=? AND message=? AND status='open' ORDER BY id DESC LIMIT 1""",
+                                (uid, message)) as cursor:
+            existing = await cursor.fetchone()
+        if existing:
+            return int(existing["id"])
+        cursor = await conn.execute("""INSERT INTO support_tickets(tg_id,message,status,created_at)
+                VALUES(?,?,'open',?)""", (uid, message, now()))
+        await conn.commit()
+        return int(cursor.lastrowid)
+
+
 async def create_support_ticket(tg_id: int, message: str) -> int:
     async with connect() as conn:
         cur = await conn.execute("INSERT INTO support_tickets(tg_id,message,status,created_at) VALUES(?,?,?,?)", (int(tg_id),message,"open",now()))

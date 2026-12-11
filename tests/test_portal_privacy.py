@@ -74,3 +74,28 @@ class PortalPrivacy(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await client.get("/health")).status, 503)
             ready.set()
             self.assertEqual((await client.get("/health")).status, 200)
+
+    async def test_erasure_requests_require_a_session_and_do_not_delete_accounts(self):
+        import asyncio
+        from aiohttp import web
+        from aiohttp.test_utils import TestClient, TestServer
+        from unittest.mock import AsyncMock, patch
+        import api
+
+        with tempfile.TemporaryDirectory() as tmp:
+            self.addCleanup(setattr, db, "DB_PATH", db.DB_PATH)
+            db.DB_PATH = os.path.join(tmp, "test.db")
+            await db.init_db()
+            user = await db.get_or_create_user(120003, "Test", None)
+            app = web.Application(middlewares=[api.startup_gate(asyncio.Event())])
+            app.router.add_post("/api/privacy/request-erasure", api.h_request_erasure)
+            async with TestClient(TestServer(app)) as client:
+                path = "/api/privacy/request-erasure"
+                self.assertEqual((await client.post(path)).status, 401)
+                with patch.object(db, "get_session_user", AsyncMock(return_value=user)):
+                    async def request():
+                        return await (await client.post(path, headers={"Authorization": "Bearer test"})).json()
+                    first, second = await asyncio.gather(request(), request())
+                    self.assertEqual(first["ticket"], second["ticket"])
+                    self.assertEqual((await db.get_support_ticket(first["ticket"]))["tg_id"], user["tg_id"])
+                    self.assertIsNotNone(await db.get_user(user["tg_id"]))
