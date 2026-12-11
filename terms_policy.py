@@ -3,6 +3,8 @@ import asyncio
 import hashlib
 import html
 import time
+from pathlib import Path
+from string import Template
 from aiohttp import web
 import database as db
 from ui import btn,kb,safe_send,esc
@@ -136,24 +138,35 @@ async def confirm(bot,uid):
             return await safe_send(bot,uid,pending[1])
     return False
 
+DOCUMENT_TEMPLATE = Template((Path(__file__).parent / "platform-portal" / "document.html").read_text(encoding="utf-8"))
+DOCUMENT_LINKS = {
+    "/terms": "Соглашение",
+    "/privacy": "Конфиденциальность",
+    "/cookies": "Cookie",
+    "/purchase-terms": "Условия покупок",
+    "/refunds": "Возвраты",
+    "/data-requests": "Удаление данных",
+    "/rules": "Правила проекта",
+    "/contacts": "Контакты",
+}
+
+
+def document_paragraphs(text):
+    paragraphs = []
+    for line in text.strip().splitlines():
+        if not line.strip():
+            continue
+        tag = "h2" if line.partition(". ")[0].isdigit() else "p"
+        paragraphs.append(f"<{tag}>{html.escape(line)}</{tag}>")
+    return "".join(paragraphs)
+
+
 async def page(request):
-    path=request.path
+    path = request.path
     if path == "/rules":
-        sections = "".join(f'<section class="module-panel rise-in"><h2>{html.escape(title)}</h2>'
-                           f'<p>{html.escape(body)}</p></section>' for title, body in RULES)
-        page_html = ('<!doctype html><html lang="ru"><head><meta charset="utf-8">'
-                     '<meta name="viewport" content="width=device-width,initial-scale=1">'
-                     '<title>Правила RiseGram</title><link rel="icon" href="/risegram-mark.svg">'
-                     '<link rel="stylesheet" href="/glass.css"><link rel="stylesheet" href="/style.css"></head>'
-                     '<body><div class="glass-field" aria-hidden="true"></div><header class="site-header">'
-                     '<nav class="site-nav liquid-glass"><a class="brand" href="/">'
-                     '<img class="glass-mark" src="/risegram-mark.svg" alt=""> RiseGram</a>'
-                     '<a href="/terms" class="glass-button">Соглашение</a></nav></header>'
-                     '<main class="site-main module"><h1>Правила проекта</h1>' + sections + '</main></body></html>')
-        return web.Response(text=page_html, content_type="text/html", headers={
-            "Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff",
-            "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'; object-src 'none'"})
-    if path=="/privacy":
+        title = "Правила проекта"
+        body_text = ""
+    elif path == "/privacy":
         title="Политика конфиденциальности RiseGram"
         body_text="Редакция от 11 декабря 2026 года\n\n6. "+TEXT.split("\n6. ",1)[1]
     elif path == "/cookies":
@@ -184,25 +197,26 @@ async def page(request):
     else:
         title="Пользовательское соглашение RiseGram"
         body_text=TEXT
+    content = document_paragraphs(body_text)
+    if path == "/rules":
+        content = "".join(f"<section><h2>{html.escape(label)}</h2><p>{html.escape(text)}</p></section>"
+                          for label, text in RULES)
     form = ""
     if path == "/data-requests":
-        form = ('<form id="erasure" hidden><h2>Обращение из текущего аккаунта</h2>'
+        form = ('<form id="erasure" class="doc-request" hidden><h2>Обращение из текущего аккаунта</h2>'
                 '<p>Прошу удалить мой аккаунт и персональные данные. Поддержка проверит обращение до удаления.</p>'
-                '<button type="submit">Отправить запрос об удалении</button><p role="status"></p></form>'
+                '<button class="glass-button primary" type="submit">Отправить запрос об удалении</button><p role="status"></p></form>'
                 '<script src="/data-request.js" defer></script>')
     action = "data_request" if path == "/data-requests" else "support"
     action_label = "Запросить удаление" if path == "/data-requests" else "Написать в поддержку"
-    body = (
-        '<!doctype html><html lang="ru"><head><meta charset="utf-8">'
-        '<meta name="viewport" content="width=device-width,initial-scale=1">'
-        f'<title>{html.escape(title)}</title><style>'
-        'body{max-width:760px;margin:32px auto;padding:0 20px;font:16px/1.6 system-ui;color:#25252a;background:white}'
-        'h1{font-size:1.6rem}article{white-space:pre-wrap;overflow-wrap:anywhere}a{color:#184aad}'
-        'nav{display:flex;flex-wrap:wrap;gap:1rem;margin:1rem 0}:focus-visible{outline:3px solid #184aad}'
-        '</style></head><body><a href="/">На главную</a><main>'
-        f'<h1>{html.escape(title)}</h1><article>{html.escape(body_text)}</article>'
-        f'{form}<nav aria-label="Помощь"><a href="https://t.me/risegrambot?start={action}">{action_label}</a>'
-        '<a href="/privacy">Конфиденциальность</a><a href="/purchase-terms">Условия покупок</a>'
-        '</nav></main></body></html>'
-    )
-    return web.Response(text=body,content_type="text/html",headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'"})
+    links = []
+    for href, label in DOCUMENT_LINKS.items():
+        current = ' aria-current="page"' if href == path else ""
+        links.append(f'<a href="{href}"{current}>{label}</a>')
+    body = DOCUMENT_TEMPLATE.substitute(title=html.escape(title), content=content, form=form,
+                                        navigation="".join(links), action=action, action_label=action_label)
+    return web.Response(text=body, content_type="text/html", headers={
+        "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "no-referrer",
+        "Content-Security-Policy": "default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    })

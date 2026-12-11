@@ -179,3 +179,21 @@ h2 { font-size: clamp(1.6rem, 3vw, 2.25rem); margin-bottom: 16px }
 
 .module label.consent-line { display: flex; align-items: flex-start; gap: .65rem; line-height: 1.5 }
 .module .consent-line input { width: 1.15rem; height: 1.15rem; flex: none; margin: .13rem 0 }
+
+.doc-main { padding-top: clamp(28px, 6vw, 72px) }
+.doc-main h1 { max-width: 22ch; font-size: clamp(2rem, 5.6vw, 4.75rem); line-height: 1.06; margin-bottom: clamp(24px, 4vw, 44px); overflow-wrap: anywhere }
+.doc-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(205px, 250px); align-items: start; gap: 20px }
+.doc-paper { border-radius: 26px; padding: clamp(20px, 4vw, 48px); overflow-wrap: anywhere }
+.doc-paper p { max-width: 70ch; color: var(--pearl); line-height: 1.7; margin-bottom: 1em }
+.doc-paper h2 { margin: 1.45em 0 .45em; font-size: clamp(1.25rem, 2.6vw, 1.75rem); line-height: 1.2 }
+.doc-paper > :first-child, .doc-paper section:first-child h2 { margin-top: 0 }
+.doc-support { margin-top: .6rem }
+.doc-nav { position: sticky; top: 88px; display: grid; gap: 3px; padding: 10px; border-radius: 22px }
+.doc-nav a { padding: .65rem .85rem; border-radius: 12px; color: var(--pearl) }
+.doc-nav a:hover, .doc-nav a[aria-current] { background: #ffffff18; color: var(--ink) }
+.doc-nav a[aria-current] { font-weight: 700 }
+.doc-request { margin-block: 1.5rem; padding-block: .5rem; border-block: 1px solid var(--line) }
+@media (max-width: 760px) {
+  .doc-layout { grid-template-columns: minmax(0, 1fr) }
+  .doc-nav { position: static; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)) }
+}

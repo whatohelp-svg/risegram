@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#141414">
+  <title>$title</title>
+  <link rel="icon" href="/risegram-mark.svg">
+  <link rel="stylesheet" href="/glass.css">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<a class="skip-link" href="#main">К содержимому</a>
+<div class="glass-field" aria-hidden="true"></div>
+<header class="site-header">
+  <nav class="site-nav liquid-glass" aria-label="Разделы RiseGram">
+    <a class="brand" href="/"><img class="glass-mark" src="/risegram-mark.svg" alt=""> RiseGram</a>
+    <div class="site-tabs">
+      <a href="/#downloads">Приложения</a>
+      <a href="/wallet/">Кошелёк</a>
+      <a href="/market/">Маркет</a>
+      <a href="/games/">Игры</a>
+    </div>
+    <a class="glass-button web-link" href="/web/">Веб-клиент <span aria-hidden="true">→</span></a>
+  </nav>
+</header>
+<main id="main" tabindex="-1" class="site-main doc-main">
+  <h1 class="rise-in">$title</h1>
+  <div class="doc-layout">
+    <article class="doc-paper liquid-glass rise-in">
+      $content
+      $form
+      <a class="glass-button doc-support" href="https://t.me/risegrambot?start=$action">$action_label</a>
+    </article>
+    <nav class="doc-nav liquid-glass rise-in" aria-label="Документы и поддержка">
+      $navigation
+    </nav>
+  </div>
+</main>
+<footer class="site-footer"><a href="/">RiseGram</a> · <a href="https://t.me/risegrambot?start=unsubscribe">Отписаться от рассылки</a></footer>
+</body></html>
