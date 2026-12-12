@@ -644,7 +644,7 @@ async def screen_user(event, uid: int, note: str = "", *, offline=False):
         return
     balance = "Баланс приложения временно недоступен" if offline else await client_wallet_line(u)
     nfts = len(await db.list_nft(uid))
-    st = await db.game_stats(uid)
+    played = "временно недоступно" if offline else (await db.game_stats(uid))["played"]
     spent = await db.scalar("SELECT SUM(price_xtr) FROM purchases WHERE tg_id=? AND status='done'", (uid,))
     text = (
         f"👤 <b>{esc(u.get('name'))}</b>\n"
@@ -654,7 +654,7 @@ async def screen_user(event, uid: int, note: str = "", *, offline=False):
         f"Активный юзернейм: {esc(u.get('active_username') or '—')}\n\n"
         f"{balance}\n"
         f"🏷 NFT/номера: {nfts}\n"
-        f"💳 Потратил: {fmt_num(spent)} ⭐ · 🎮 игр: {st['played']}\n"
+        f"💳 Потратил: {fmt_num(spent)} ⭐ · 🎮 игр: {played}\n"
         f"📅 Регистрация: {esc((u.get('created_at') or '')[:16])}\n"
         f"👁 Был: {esc((u.get('last_seen') or '')[:16])}"
     )

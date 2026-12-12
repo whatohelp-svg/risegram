@@ -91,6 +91,10 @@ class AdminWebsite(AioHTTPTestCase):
             keyboard = event.answer.await_args.kwargs["reply_markup"].inline_keyboard
             self.assertIn("adm:users:0", [b.callback_data for row in keyboard for b in row])
         self.assertEqual(event.answer.await_count, 2)
+        from admin import screen_user
+        linked = await panel.account(actor.id)
+        await screen_user(event, linked["tg_id"], offline=True)
+        self.assertIn("Регистрация", event.answer.await_args.args[0])
         self.assertNotEqual((await panel.account(actor.id))["tg_id"], config.OWNER_ID)
         actor.id += 1
         actor.username = "uglywav"
