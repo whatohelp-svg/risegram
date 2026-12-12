@@ -204,6 +204,10 @@ async def console(request):
             response = web.json_response({"ok": True})
             response.del_cookie(COOKIE, path="/", secure=True, httponly=True, samesite="Strict")
             return response
+        ready = request.app.get("ledger_ready")
+        offline = ready is not None and not ready.is_set()
+        if offline and mode not in ("overview", "analytics", "current"):
+            raise web.HTTPServiceUnavailable(headers={"Retry-After": "30"})
         bot = request.app["bot"]
         fsm = FSMContext(session.storage, StorageKey(bot.id, actor, actor))
         is_summary = mode in ("overview", "analytics")
@@ -211,6 +215,9 @@ async def console(request):
         pending = (result["stats"]["scam_pending"] if is_summary else
                    await db.scalar("SELECT COUNT(*) FROM scam_requests WHERE status='pending'"))
         nav = navigation(owner, pending)
+        if offline:
+            nav = [item for item in nav if item["action"] == "adm:stats"]
+            result["notice"] = "База RiseGram недоступна. Доступна статистика бота. Изменения временно приостановлены."
         if is_summary:
             if session.screen["text"] or session.screen["buttons"] or await fsm.get_state():
                 await fsm.clear()
@@ -302,7 +309,14 @@ async def console(request):
         return web.json_response(result)
 
 
-def install(app):
+def install(app, ready=None):
+    if ready is not None:
+        app["ledger_ready"] = ready
+
+    async def redirect(request):
+        raise web.HTTPFound("/admin/")
+
+    app.router.add_get("/admin", redirect)
     async def asset(request):
         name = request.path.rsplit("/", 1)[-1]
         return web.FileResponse(ASSETS / (name if name in ("panel.css","panel.js","nav-icons.svg","lucide-LICENSE.txt") else "index.html"))

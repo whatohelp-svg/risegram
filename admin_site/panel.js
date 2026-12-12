@@ -83,6 +83,7 @@ async function post(url, data) {
   }
   const errors = {401: 'Запросите новый код командой /webadmin.',
     403: 'Действие недоступно для вашей роли или этого экрана.',
+    503: 'База RiseGram временно недоступна. Можно открыть обзор и аналитику.',
     409: 'Экран изменился. Откройте раздел заново.'};
   if (res.status === 400 && data.mode === 'dropPreview') throw new Error(await res.text());
   throw new Error(errors[res.status] || 'Не удалось получить ответ. Перед повтором проверьте состояние операции.');
