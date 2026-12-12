@@ -121,7 +121,7 @@ async def account(actor):
     user = await db.get_by_telegram(actor)
     if not user:
         raise web.HTTPForbidden()
-    if actor != config.OWNER_TELEGRAM_ID:
+    if not config.is_owner_telegram(actor):
         uid = int(user["tg_id"])
         if not await db.is_admin(uid) or await account_recovery.pending_for_local(uid):
             raise web.HTTPForbidden()
@@ -197,7 +197,7 @@ async def console(request):
         if int(user["tg_id"]) != session.account_id:
             sessions.pop(token, None)
             raise web.HTTPUnauthorized()
-        owner = actor == config.OWNER_TELEGRAM_ID
+        owner = config.is_owner_telegram(actor)
         mode = data.get("mode")
         if mode == "logout":
             sessions.pop(token, None)

@@ -36,7 +36,7 @@ class StaffOnly(Filter):
     async def __call__(self, event, user: dict = None):
         if not event.from_user:
             return False
-        if event.from_user.id == config.OWNER_TELEGRAM_ID:
+        if config.is_owner_telegram(event.from_user.id):
             return True
         uid = int((user or {}).get("tg_id") or 0)
         if not uid:
@@ -54,7 +54,7 @@ class Work(StatesGroup):
 
 
 def owner(event):
-    return event.from_user.id == config.OWNER_TELEGRAM_ID
+    return config.is_owner_telegram(event.from_user.id)
 
 
 def back():

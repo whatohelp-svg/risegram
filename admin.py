@@ -43,7 +43,7 @@ from gift_catalog import available_telegram_gifts
 class OwnerOnly(Filter):
     async def __call__(self, event: Message | CallbackQuery) -> bool:
         u = event.from_user
-        return bool(u and u.id == config.OWNER_TELEGRAM_ID)
+        return bool(u and config.is_owner_telegram(u.id))
 
 
 class AdminOnly(Filter):
@@ -51,7 +51,7 @@ class AdminOnly(Filter):
         u = event.from_user
         if not u:
             return False
-        if u.id == config.OWNER_TELEGRAM_ID:
+        if config.is_owner_telegram(u.id):
             return True
         account = await db.get_by_telegram(u.id)
         return bool(account and await db.is_admin(int(account["tg_id"])))
@@ -138,7 +138,7 @@ async def native_admin_profile(event, nid: int):
     text += "\n"+esc(await native_label(nid))+"\nЮзернеймы: "+esc(aliases)
     text += "\nSCAM: "+("да" if u["scam"] else "нет")+" · FAKE: "+("да" if u["fake"] else "нет")
     rows = []
-    if event.from_user.id == config.OWNER_TELEGRAM_ID:
+    if config.is_owner_telegram(event.from_user.id):
         rows += [[btn("🏷 Выдать NFT-юзернейм",f"adm:nativemint:{nid}")],
                  [btn("🔎 Подробности",f"adm:sup:account:{nid}")]]
     await show(event,text,kb(*rows,home_row()))
@@ -200,7 +200,7 @@ async def home_screen(event, user: dict, page: int = 0):
     me = await db.get_user(user["tg_id"])
     maint = await db.get_meta("maintenance") == "1"
     pending = await db.scalar("SELECT COUNT(*) FROM scam_requests WHERE status='pending'")
-    owner = event.from_user.id == config.OWNER_TELEGRAM_ID
+    owner = config.is_owner_telegram(event.from_user.id)
     page = 1 if page==1 else 0
     text = (f"💎 <b>{config.BRAND} — GOD MODE</b>\n"
             f"Страница {page+1}/2 · {'Управление' if page==0 else 'Система'}\n\n"
@@ -250,7 +250,7 @@ async def admin_remove_native_nft_username(message: Message, state: FSMContext, 
     parts = menu_args if menu_args is not None else (message.text or "").split()
     command = parts[0].split("@")[0].lower() if parts else ""
     permanent = command == "/deletenft"
-    if permanent and message.from_user.id != config.OWNER_TELEGRAM_ID:
+    if permanent and not config.is_owner_telegram(message.from_user.id):
         await message.answer("Полностью удалять NFT может только владелец RiseGram.")
         return
     if len(parts) != 4 or parts[1].lower() not in nftnames.TYPES:
@@ -661,7 +661,7 @@ async def screen_user(event, uid: int, note: str = ""):
     ban_label = "✅ Разбанить" if u["banned"] else "🔨 Забанить"
     rise_label = "❎ Снять RiseGram" if u.get("verified_risegram") else "☑️ Выдать RiseGram"
     major_label = "❎ Снять Major" if u.get("verified_major") else "💠 Выдать Major"
-    owner = event.from_user.id == config.OWNER_TELEGRAM_ID
+    owner = config.is_owner_telegram(event.from_user.id)
     owner_actions = [[btn("⭐ RiseStars ±", f"adm:g:{uid}:stars"), btn("💎 Gram ±", f"adm:g:{uid}:gram")]] if owner else []
     account_actions = []
     if owner or uid != config.OWNER_ID:
@@ -852,7 +852,7 @@ async def refund_stars(bot: Bot, uid: int, charge: str) -> tuple[bool, str]:
 
 async def screen_tasks(call: CallbackQuery):
     tasks = await db.list_tasks(active_only=False)
-    owner = call.from_user.id == config.OWNER_TELEGRAM_ID
+    owner = config.is_owner_telegram(call.from_user.id)
     create = [btn("➕ Создать задание", "adm:tnew", style="success")] if owner else []
     table = getattr(call, "workspace_table", None)
     if table:
@@ -1091,7 +1091,7 @@ def parse_amount(text: str) -> float | None:
 
 
 async def apply_balance(bot, uid, cur, delta, key, *, actor):
-    if actor != config.OWNER_TELEGRAM_ID:
+    if not config.is_owner_telegram(actor):
         return "Только владелец может менять баланс."
     col = "risestars" if cur == "stars" else "gram_balance"
     try:
@@ -1111,7 +1111,7 @@ async def compensation_recipients(conn, *, lock=False):
 
 
 async def compensation_preview(message, state, text):
-    if message.from_user.id != config.OWNER_TELEGRAM_ID:
+    if not config.is_owner_telegram(message.from_user.id):
         await state.clear()
         return await message.answer("Только владелец.")
     parts = text.replace(",", ".").split()
@@ -1146,7 +1146,7 @@ async def compensation_preview(message, state, text):
 
 
 async def compensation_confirm(call, state, token):
-    if call.from_user.id != config.OWNER_TELEGRAM_ID:
+    if not config.is_owner_telegram(call.from_user.id):
         return await call.answer("Только владелец", show_alert=True)
     data = await state.get_data()
     if (await state.get_state() != Adm.compensation_confirm.state
@@ -1182,7 +1182,7 @@ async def compensation_confirm(call, state, token):
 
 
 async def deletion_preview(event, state, raw, *, permanent=False):
-    if getattr(event, "from_user", None) is None or event.from_user.id != config.OWNER_TELEGRAM_ID:
+    if getattr(event, "from_user", None) is None or not config.is_owner_telegram(event.from_user.id):
         return await event.answer("Только владелец может удалять аккаунты")
     try:
         info = await recovery.preview(await recovery_target(raw))
@@ -1233,7 +1233,7 @@ async def confirm_account_deletion(call, state, key):
     data = await state.get_data()
     if (not key or key != data.get("key")
             or await state.get_state() != Adm.delete_confirm.state
-            or call.from_user.id != config.OWNER_TELEGRAM_ID
+            or not config.is_owner_telegram(call.from_user.id)
             or data.get("actor") != call.from_user.id
             or time.time() - float(data.get("created") or 0) > 600):
         return await call.answer("Подтверждение устарело. Выбери номер снова.", show_alert=True)
@@ -1262,7 +1262,7 @@ async def confirm_account_deletion(call, state, key):
 
 
 async def restoration_preview(event, state, raw):
-    if getattr(event,"from_user",None) is None or event.from_user.id != config.OWNER_TELEGRAM_ID:
+    if getattr(event,"from_user",None) is None or not config.is_owner_telegram(event.from_user.id):
         return await event.answer("Только владелец может восстанавливать аккаунты")
     try:
         info = await recovery.preview(await recovery_target(raw))
@@ -1303,7 +1303,7 @@ async def confirm_account_restoration(call, state, key):
     data = await state.get_data()
     if (not key or key != data.get("key")
             or await state.get_state() != Adm.restore_confirm.state
-            or call.from_user.id != config.OWNER_TELEGRAM_ID
+            or not config.is_owner_telegram(call.from_user.id)
             or data.get("actor") != call.from_user.id
             or time.time() - float(data.get("created") or 0) > 600):
         return await call.answer("Подтверждение устарело. Проверь номер снова.", show_alert=True)
@@ -1329,7 +1329,7 @@ async def confirm_account_restoration(call, state, key):
 
 
 async def screen_recoverable(event):
-    if getattr(event,"from_user",None) is None or event.from_user.id != config.OWNER_TELEGRAM_ID:
+    if getattr(event,"from_user",None) is None or not config.is_owner_telegram(event.from_user.id):
         return await event.answer("Только владелец")
     rows = await recovery.recoverable_records()
     table = getattr(event, "workspace_table", None)
@@ -1378,9 +1378,9 @@ async def on_input(message: Message, state: FSMContext, user: dict):
     if act == "compensation_amount":
         return await compensation_preview(message, state, text)
 
-    if act in ("grant_target", "g_amount") and message.from_user.id != config.OWNER_TELEGRAM_ID:
+    if act in ("grant_target", "g_amount") and not config.is_owner_telegram(message.from_user.id):
         return await done("Только владелец может менять баланс.")
-    if act in ("t_title", "t_desc", "t_reward", "t_channel", "t_max", "admin_add") and message.from_user.id != config.OWNER_TELEGRAM_ID:
+    if act in ("t_title", "t_desc", "t_reward", "t_channel", "t_max", "admin_add") and not config.is_owner_telegram(message.from_user.id):
         return await done("Только владелец может выполнять это действие.")
 
     # Button flows use the same validated command implementations.
@@ -1394,7 +1394,7 @@ async def on_input(message: Message, state: FSMContext, user: dict):
             try:
                 peer,pid,entity=await role_marks.lookup(text)
                 if kind in role_marks.ROLES:
-                    if message.from_user.id!=config.OWNER_TELEGRAM_ID:
+                    if not config.is_owner_telegram(message.from_user.id):
                         return await done("Только владелец")
                     await state.clear()
                     return await role_verification(message,menu_args=["/grantrole" if mode=="grant" else "/revokerole",text,kind])
@@ -1454,10 +1454,10 @@ async def on_input(message: Message, state: FSMContext, user: dict):
                 if actual!=pid or peer!=("user" if kind=="user" else "channel"):
                     raise ValueError("Владелец имени изменился")
                 if mode in ("revoke","delete"):
-                    if mode=="delete" and message.from_user.id!=config.OWNER_TELEGRAM_ID:
+                    if mode=="delete" and not config.is_owner_telegram(message.from_user.id):
                         return await done("Только владелец")
                     return await admin_remove_native_nft_username(message,state,menu_args=["/deletenft" if mode=="delete" else "/removenft",kind,target,name])
-                if mode!="grant" or message.from_user.id!=config.OWNER_TELEGRAM_ID:
+                if mode!="grant" or not config.is_owner_telegram(message.from_user.id):
                     return await done("Только владелец")
                 key=f"rg-menu-nft-{message.chat.id}-{message.message_id}"
                 payload={"username":name,"owner_user_id" if kind=="user" else "owner_channel_id":str(pid),"currency":"USD","amount":"0","purchase_date":int(time.time()),"actor":"risegram-owner","reason":"Owner requested NFT grant from menu"}
@@ -1510,7 +1510,7 @@ async def on_input(message: Message, state: FSMContext, user: dict):
         if not t:
             if len(await db.fetchall("SELECT tg_id FROM users WHERE lower(replace(username,'@',''))=? LIMIT 2", (db.norm_username(text),))) > 1:
                 return await again("Несколько аккаунтов. Введите точный номер с + или внутренний ID.")
-            if act == "inv_target" and message.from_user.id == config.OWNER_TELEGRAM_ID:
+            if act == "inv_target" and config.is_owner_telegram(message.from_user.id):
                 from support_console import resolve, native_label
                 nid = await resolve(text)
                 if nid:
@@ -1550,7 +1550,7 @@ async def on_input(message: Message, state: FSMContext, user: dict):
         return
 
     if act == "native_mint":
-        if message.from_user.id != config.OWNER_TELEGRAM_ID:
+        if not config.is_owner_telegram(message.from_user.id):
             return await done("Только владелец")
         from support_console import profile, native_label, sql
         nid = int(data["uid"])
@@ -1869,14 +1869,14 @@ async def adm_cb(call: CallbackQuery, state: FSMContext, user: dict):
 
     owner_routes = {"compensation", "compensationgo", "grant", "g", "delphone", "purgephone", "delconfirm", "udel", "udelok", "upurge",
                     "tnew", "ttog", "admins", "aadd", "arm"}
-    if route in owner_routes and call.from_user.id != config.OWNER_TELEGRAM_ID:
+    if route in owner_routes and not config.is_owner_telegram(call.from_user.id):
         return await call.answer("Только владелец", show_alert=True)
     if route == "compensation":
         return await ask(call, state, "compensation_amount", "🎁 Введите две суммы через пробел: RiseStars и GRAM на один аккаунт. Например: <code>1000 5</code>")
     if route == "compensationgo":
         return await compensation_confirm(call, state, parts[2] if len(parts) == 3 else "")
     if route in ("autojoin", "ajadd", "ajon", "ajoff"):
-        if call.from_user.id != config.OWNER_TELEGRAM_ID:
+        if not config.is_owner_telegram(call.from_user.id):
             return await call.answer("Только владелец", show_alert=True)
         await state.clear()
         if route == "ajadd":
@@ -1895,13 +1895,13 @@ async def adm_cb(call: CallbackQuery, state: FSMContext, user: dict):
     if route == "recoverlist":
         return await screen_recoverable(call)
     if route == "restorephone":
-        if call.from_user.id != config.OWNER_TELEGRAM_ID:
+        if not config.is_owner_telegram(call.from_user.id):
             return await call.answer("Только владелец", show_alert=True)
         return await ask(call, state, "restore_phone",
                          "♻️ Введите @юзернейм удаляемого аккаунта RiseGram или номер\n"
                          "Будет восстановлен исходный серверный профиль, если удаление ещё не завершено")
     if route == "recoverpick":
-        if call.from_user.id != config.OWNER_TELEGRAM_ID:
+        if not config.is_owner_telegram(call.from_user.id):
             return await call.answer("Только владелец", show_alert=True)
         return await restoration_preview(call, state, parts[2] if len(parts) == 3 else "")
     if route == "restoreconfirm":
@@ -1942,7 +1942,7 @@ async def adm_cb(call: CallbackQuery, state: FSMContext, user: dict):
             return await call.answer("Неверное действие")
         rows=[[btn("RiseGram",f"adm:verinput:{mode}:risegram"),btn("Major",f"adm:verinput:{mode}:major")],
               [btn("Синяя галочка",f"adm:verinput:{mode}:official")]]
-        if call.from_user.id==config.OWNER_TELEGRAM_ID:
+        if config.is_owner_telegram(call.from_user.id):
             rows += [[btn("Hold",f"adm:verinput:{mode}:hold"),btn("Разработчик",f"adm:verinput:{mode}:developer")],
                      [btn("Тестер",f"adm:verinput:{mode}:tester"),btn("Модератор",f"adm:verinput:{mode}:moderator")],
                      [btn("Админ",f"adm:verinput:{mode}:admin"),btn("Медиа",f"adm:verinput:{mode}:media")],
@@ -1954,21 +1954,21 @@ async def adm_cb(call: CallbackQuery, state: FSMContext, user: dict):
         return await ask(call,state,"menuverify","Введите @юзернейм аккаунта, бота, группы или канала","adm:vermenu",mode=parts[2],kind=parts[3])
     if route == "nftmenu":
         rows=[[btn("Снять NFT в резерв","adm:nftpick:revoke")]]
-        if call.from_user.id==config.OWNER_TELEGRAM_ID:
+        if config.is_owner_telegram(call.from_user.id):
             rows.insert(0,[btn("Выдать NFT","adm:nftpick:grant",style="success")])
             rows.append([btn("Удалить навсегда","adm:nftpick:delete",style="danger")])
         return await show(call,"🏷 <b>NFT-юзернеймы</b>\nАккаунты, боты, группы и каналы",kb(*rows,home_row()))
     if route == "nftpick":
         mode=parts[2] if len(parts)==3 else ""
-        if mode not in ("grant","revoke","delete") or (mode!="revoke" and call.from_user.id!=config.OWNER_TELEGRAM_ID):
+        if mode not in ("grant","revoke","delete") or (mode!="revoke" and not config.is_owner_telegram(call.from_user.id)):
             return await call.answer("Нет доступа",show_alert=True)
         return await ask(call,state,"menunfttarget","Введите @юзернейм владельца NFT","adm:nftmenu",mode=mode)
     if route == "postmenu":
-        if call.from_user.id!=config.OWNER_TELEGRAM_ID:
+        if not config.is_owner_telegram(call.from_user.id):
             return await call.answer("Только владелец",show_alert=True)
         return await ask(call,state,"menupost","Введите ссылку на пост и необязательное количество звёзд для снятия\nНапример: t.me/rise_gram/2 1000","adm:home:0")
     if route == "dbmenu":
-        if call.from_user.id!=config.OWNER_TELEGRAM_ID:
+        if not config.is_owner_telegram(call.from_user.id):
             return await call.answer("Только владелец",show_alert=True)
         await call.answer()
         if isinstance(call.message, Message):
@@ -2090,7 +2090,7 @@ async def adm_cb(call: CallbackQuery, state: FSMContext, user: dict):
     if route == "nativeprofile":
         return await native_admin_profile(call,num(parts,2))
     if route == "nativemint":
-        if call.from_user.id != config.OWNER_TELEGRAM_ID:
+        if not config.is_owner_telegram(call.from_user.id):
             return await call.answer("Только владелец",show_alert=True)
         from support_console import native_label
         nid=num(parts,2)
@@ -2125,7 +2125,7 @@ async def adm_cb(call: CallbackQuery, state: FSMContext, user: dict):
                 note += " Сервер клиента пока не подтвердил синхронизацию."
             return await screen_user(call, uid, note)
         if route == "ucode":
-            if uid == config.OWNER_ID and call.from_user.id != config.OWNER_TELEGRAM_ID:
+            if uid == config.OWNER_ID and not config.is_owner_telegram(call.from_user.id):
                 return await call.answer("Только владелец", show_alert=True)
             code = await db.issue_auth_code(uid)
             await audit(f"Выдан код входа игроку {uid}")
@@ -2195,7 +2195,7 @@ async def adm_cb(call: CallbackQuery, state: FSMContext, user: dict):
                 or not pending or int(data.get("nft_actor") or 0) != call.from_user.id):
             return await call.answer("Подтверждение устарело. Запусти команду ещё раз.",show_alert=True)
         if (pending.get("mode") == "delete"
-                and call.from_user.id != config.OWNER_TELEGRAM_ID):
+                and not config.is_owner_telegram(call.from_user.id)):
             return await call.answer("Удаление навсегда доступно только владельцу", show_alert=True)
         try:
             result = await nftnames.execute(
@@ -2322,7 +2322,7 @@ async def adm_cb(call: CallbackQuery, state: FSMContext, user: dict):
 
 @admin_router.message(Command("reply"))
 async def cmd_support_reply(message: Message):
-    if int(message.from_user.id) != int(config.OWNER_TELEGRAM_ID):
+    if not config.is_owner_telegram(message.from_user.id):
         return await message.answer("❌ Только владелец может отвечать на обращения")
     parts = (message.text or "").split(maxsplit=2)
     if len(parts) != 3 or not parts[2].strip():
@@ -2352,7 +2352,7 @@ async def cmd_support_reply(message: Message):
 
 @admin_router.message(Command("markfake", "markscam", "unmarkfake", "unmarkscam"))
 async def cmd_risk_mark(message: Message):
-    if int(message.from_user.id) != int(config.OWNER_TELEGRAM_ID):
+    if not config.is_owner_telegram(message.from_user.id):
         return await message.answer("❌ Метки может менять только владелец")
     parts = (message.text or "").split(maxsplit=2)
     cmd = parts[0].split("@")[0].lstrip("/").lower()
@@ -2373,7 +2373,7 @@ async def cmd_risk_mark(message: Message):
 
 @admin_router.message(Command("tickets"))
 async def cmd_support_tickets(message: Message):
-    if int(message.from_user.id) != int(config.OWNER_TELEGRAM_ID):
+    if not config.is_owner_telegram(message.from_user.id):
         return await message.answer("❌ Только владелец может просматривать обращения")
     rows = await db.fetchall("SELECT id,tg_id,message,created_at FROM support_tickets WHERE status='open' ORDER BY id DESC LIMIT 15")
     if not rows:

@@ -28,7 +28,7 @@ LINK=re.compile(r"(?:(?:https?://)?(?:t\.me|risegram\.me)/|@)([A-Za-z][A-Za-z0-9
 
 
 async def identity(event,user):
-    if event.from_user.id==config.OWNER_TELEGRAM_ID:
+    if config.is_owner_telegram(event.from_user.id):
         # The project's actual native owner is distinct from the support peer.
         async with economy.transaction() as conn:
             row=await (await conn.execute("""SELECT u.id FROM users u JOIN peer_usernames p ON p.peer_id=u.id

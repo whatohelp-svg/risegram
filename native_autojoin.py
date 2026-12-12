@@ -32,7 +32,7 @@ def alias_from(raw):
 
 
 def owner(actor):
-    if actor != config.OWNER_TELEGRAM_ID:
+    if not config.is_owner_telegram(actor):
         raise ValueError("Автовступление настраивает только владелец.")
 
 
