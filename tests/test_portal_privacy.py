@@ -59,7 +59,7 @@ class PortalPrivacy(unittest.IsolatedAsyncioTestCase):
             await guard(handler, message, {"state": state, "ledger_ready": offline})
             create.assert_awaited_once_with(111, message.text)
             self.assertIn("#12", message.answer.await_args.args[0])
-        message.text = "/start"
+        message.text = "/code"
         message.successful_payment = None
         await guard(handler, message, {"state": state, "ledger_ready": offline})
         self.assertIn("/support", message.answer.await_args.args[0])

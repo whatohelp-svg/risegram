@@ -65,6 +65,7 @@ class Flow(StatesGroup):
     game_bet = State()
     market_price = State()
     support_message = State()
+    panel_search = State()
     migrate_number = State()
 
 
@@ -132,40 +133,88 @@ class GuardMiddleware(BaseMiddleware):
                 return await on_paid(event)
             state = data.get("state")
             panel_command = "" if is_cb else command.partition(" ")[0].partition("@")[0]
-            if panel_command in ("/owner", "/admin", "/webadmin"):
+            if is_cb and (not isinstance(event.message, Message) or event.message.chat.type != "private"):
+                return await event.answer()
+            action = (event.data or "") if is_cb else ""
+            searching = (not is_cb and not panel_command.startswith("/") and state
+                         and await state.get_state() == Flow.panel_search.state)
+            if panel_command in ("/owner", "/admin", "/webadmin") or action.startswith("adm:") or searching:
                 from web_admin import account
                 from aiohttp.web import HTTPForbidden
-                from admin import web_admin_login
+                import admin
                 if panel_command == "/owner" and not config.is_owner_telegram(tg_user.id):
                     return await event.answer("Эта команда доступна владельцам RiseGram.")
-                if config.is_owner_telegram(tg_user.id):
+                if config.is_owner_telegram(tg_user.id) and not is_cb:
                     await db.get_or_create_user(tg_user.id, tg_user.full_name or "User", tg_user.username)
                 try:
-                    await account(tg_user.id)
+                    user = await account(tg_user.id)
                 except HTTPForbidden:
-                    return await event.answer("Вход в панель доступен администраторам RiseGram.")
-                if state:
+                    return await _reply_block(event, "Вход в панель доступен администраторам RiseGram.")
+                if panel_command == "/webadmin":
+                    return await admin.web_admin_login(event)
+                if searching:
                     await state.clear()
-                if panel_command != "/webadmin":
-                    title = "Панель владельца" if config.is_owner_telegram(tg_user.id) else "Панель администратора"
-                    stats = await db.stats()
-                    await event.answer(
-                        f"<b>{title}</b>\nПользователей: {stats['users']} · новых за сутки: {stats['new_day']}\n"
-                        f"Оплаченных покупок: {stats['purchases']}\n\n"
-                        "База RiseGram временно недоступна. Расширенная аналитика доступна в веб-панели."
-                    )
-                return await web_admin_login(event)
-            if is_cb:
-                if not isinstance(event.message, Message) or event.message.chat.type != "private":
-                    return await event.answer()
-                if event.data == "menu:support" and state:
+                    await state.update_data(panel_query=command[:128])
+                    return await admin.screen_users(event, 0, command[:128])
+                if is_cb:
                     await event.answer()
-                    return await cb_support(event, state)
-                if event.data != "menu:main":
-                    return await event.answer("Раздел временно недоступен. Поддержка доступна по /support.", show_alert=True)
+                if panel_command or action in ("adm:home", "adm:home:0", "adm:home:1"):
+                    if state:
+                        await state.clear()
+                    return await admin.home_screen(event, user, int(action == "adm:home:1"), offline=True)
+                if action == "adm:usearch":
+                    await state.set_state(Flow.panel_search)
+                    return await show(event, "Введите @юзернейм, имя или номер игрока.", kb(admin.home_row()))
+                if re.fullmatch(r"adm:users:[0-9]{1,8}", action):
+                    query = (await state.get_data()).get("panel_query", "") if state else ""
+                    return await admin.screen_users(event, int(action.split(":")[2]), query)
+                if re.fullmatch(r"adm:u:[0-9]{1,18}", action):
+                    return await admin.screen_user(event, int(action.split(":")[2]), offline=True)
+                read_pages = {"buys": admin.screen_buys, "buy": admin.screen_buy, "logs": admin.screen_logs,
+                              "mkt": admin.screen_market, "nfts": admin.screen_nfts, "scam": admin.screen_scam}
+                page_match = re.fullmatch(r"adm:(\w+):([0-9]{1,18})", action)
+                if page_match and page_match[1] in read_pages:
+                    return await read_pages[page_match[1]](event, int(page_match[2]))
+                read_sections = {"adm:stats": admin.screen_stats, "adm:feat": admin.screen_features,
+                                 "adm:tasks": admin.screen_tasks, "adm:testers": admin.screen_testers,
+                                 "adm:legacy": admin.screen_legacy}
+                if config.is_owner_telegram(tg_user.id):
+                    read_sections["adm:admins"] = admin.screen_admins
+                if action in read_sections:
+                    return await read_sections[action](event)
+                if action == "adm:noop":
+                    return
+                return await show(event, "Для этого действия требуется подключение к базе RiseGram.", kb(admin.home_row()))
+            if action == "menu:support" and state:
                 await event.answer()
+                return await cb_support(event, state)
+            public_actions = {"menu:main", "menu:number", "menu:help", "menu:more", "menu:purchases",
+                              "accounts:list", "menu:settings"}
+            if (action in public_actions or panel_command == "/start" or action.startswith("terms:")):
+                user = await db.get_or_create_user(tg_user.id, tg_user.full_name or "User", tg_user.username)
+                if not config.is_owner_telegram(tg_user.id):
+                    if user.get("banned") or await recovery.pending_for_local(int(user["tg_id"])):
+                        return await _reply_block(event, "Аккаунт ограничен. Обратитесь в /support.")
+                    if await db.get_meta("maintenance") == "1" and not await db.is_admin(int(user["tg_id"])):
+                        return await _reply_block(event, "Идут технические работы.")
                 if state:
                     await state.clear()
+                if action == "menu:settings":
+                    await event.answer()
+                    return await settings_screen(event, user)
+                if action == "menu:main" or panel_command == "/start":
+                    import terms_policy
+                    if is_cb:
+                        await event.answer()
+                    if not await terms_policy.accepted(int(user["tg_id"])):
+                        return await show(event, terms_policy.PROMPT, terms_policy.markup())
+                    return await show(event, await main_text(user, offline=True), main_kb())
+                if not action.startswith("terms:"):
+                    await event.answer()
+                data["user"] = user
+                return await handler(event, data)
+            if is_cb:
+                return await event.answer("Раздел временно недоступен. Поддержка доступна по /support.", show_alert=True)
             import terms_policy
             return await show(event,
                 "RiseGram работает в ограниченном режиме. Вход и операции с балансом временно недоступны. "
@@ -265,12 +314,13 @@ async def badges(user: dict) -> str:
     return (" · " + " · ".join(parts)) if parts else ""
 
 
-async def main_text(user: dict) -> str:
+async def main_text(user: dict, *, offline=False) -> str:
+    balance = "Баланс приложения временно недоступен" if offline else await client_wallet_line(user)
     return (
         f"💼 <b>{config.BRAND}</b>\n\n"
         f"📞 <b>Номер:</b> <code>{esc(user['phone'])}</code>\n"
         f"👤 <b>Аккаунт:</b> {esc(user.get('name') or 'User')} · ID <code>{user['rise_id']}</code>{await badges(user)}\n"
-        f"{await client_wallet_line(user)}\n"
+        f"{balance}\n"
         f"Выберите действие ниже или откройте приложение."
     )
 
