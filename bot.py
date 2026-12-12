@@ -130,13 +130,33 @@ class GuardMiddleware(BaseMiddleware):
             if isinstance(event, Message) and event.successful_payment:
                 # A receipt can arrive for an invoice approved before the outage.
                 return await on_paid(event)
+            state = data.get("state")
+            if not is_cb and command.split("@", 1)[0] == "/webadmin":
+                from web_admin import account
+                from aiohttp.web import HTTPForbidden
+                from admin import web_admin_login
+                try:
+                    await account(tg_user.id)
+                except HTTPForbidden:
+                    return await event.answer("Вход в панель доступен администраторам RiseGram.")
+                return await web_admin_login(event)
             if is_cb:
-                return await event.answer("Сервис временно ограничен. Поддержка доступна по /support.", show_alert=True)
+                if not isinstance(event.message, Message) or event.message.chat.type != "private":
+                    return await event.answer()
+                if event.data == "menu:support" and state:
+                    await event.answer()
+                    return await cb_support(event, state)
+                if event.data != "menu:main":
+                    return await event.answer("Раздел временно недоступен. Поддержка доступна по /support.", show_alert=True)
+                await event.answer()
+                if state:
+                    await state.clear()
             import terms_policy
-            return await event.answer(
+            return await show(event,
                 "RiseGram работает в ограниченном режиме. Вход и операции с балансом временно недоступны. "
                 "Чтобы написать в поддержку, отправьте /support.",
-                reply_markup=kb([btn("Открыть сайт", url=terms_policy.BASE)],
+                kb([btn("Написать в поддержку", "menu:support")],
+                                [btn("Открыть сайт", url=terms_policy.BASE)],
                                 [btn("Правила проекта", url=terms_policy.RULES_URL)]))
 
         user = await db.get_or_create_user(tg_user.id, tg_user.full_name or "User", tg_user.username)

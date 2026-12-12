@@ -1625,8 +1625,10 @@ def startup_gate(ready):
     async def middleware(request, handler):
         path = request.path
         public_page = (path in PORTAL_FILES or path in PUBLIC_DOCUMENTS or
-                       path in ("/web", "/miniapp") or path.startswith("/web/"))
-        if request.method == "POST" and path == "/api/privacy/request-erasure":
+                       path in ("/web", "/miniapp", "/admin", "/admin/", "/admin/panel.css",
+                                "/admin/panel.js", "/admin/nav-icons.svg", "/admin/lucide-LICENSE.txt") or
+                       path.startswith("/web/"))
+        if request.method == "POST" and path in ("/api/privacy/request-erasure", "/admin/login", "/admin/console"):
             return await handler(request)
         if ready.is_set() or (request.method in ("GET", "HEAD") and public_page):
             return await handler(request)
@@ -1644,7 +1646,7 @@ async def start_api(bot, ready) -> web.AppRunner | None:
     import web_mtproto_proxy
     web_mtproto_proxy.install(app)
     import web_admin
-    web_admin.install(app)
+    web_admin.install(app, ready)
     import web_games
     web_games.install(app)
     # Route the public Bot API to the native MTProto identity store used by Android.
