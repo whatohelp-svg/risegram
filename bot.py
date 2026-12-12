@@ -131,14 +131,29 @@ class GuardMiddleware(BaseMiddleware):
                 # A receipt can arrive for an invoice approved before the outage.
                 return await on_paid(event)
             state = data.get("state")
-            if not is_cb and command.split("@", 1)[0] == "/webadmin":
+            panel_command = "" if is_cb else command.partition(" ")[0].partition("@")[0]
+            if panel_command in ("/owner", "/admin", "/webadmin"):
                 from web_admin import account
                 from aiohttp.web import HTTPForbidden
                 from admin import web_admin_login
+                if panel_command == "/owner" and not config.is_owner_telegram(tg_user.id):
+                    return await event.answer("Эта команда доступна владельцам RiseGram.")
+                if config.is_owner_telegram(tg_user.id):
+                    await db.get_or_create_user(tg_user.id, tg_user.full_name or "User", tg_user.username)
                 try:
                     await account(tg_user.id)
                 except HTTPForbidden:
                     return await event.answer("Вход в панель доступен администраторам RiseGram.")
+                if state:
+                    await state.clear()
+                if panel_command != "/webadmin":
+                    title = "Панель владельца" if config.is_owner_telegram(tg_user.id) else "Панель администратора"
+                    stats = await db.stats()
+                    await event.answer(
+                        f"<b>{title}</b>\nПользователей: {stats['users']} · новых за сутки: {stats['new_day']}\n"
+                        f"Оплаченных покупок: {stats['purchases']}\n\n"
+                        "База RiseGram временно недоступна. Расширенная аналитика доступна в веб-панели."
+                    )
                 return await web_admin_login(event)
             if is_cb:
                 if not isinstance(event.message, Message) or event.message.chat.type != "private":
@@ -164,7 +179,7 @@ class GuardMiddleware(BaseMiddleware):
         # A recoverable admin deletion remains attached to the *same* account.
         # Don't auto-provision a new identity or allow ordinary bot actions while
         # the server has the account frozen. Pending paid invoices still settle.
-        if (tg_user.id != config.OWNER_TELEGRAM_ID and
+        if (not config.is_owner_telegram(tg_user.id) and
                 not (isinstance(event, Message) and event.successful_payment) and
                 await recovery.pending_for_local(int(user["tg_id"]))):
             await _reply_block(event, "♻️ Аккаунт ожидает удаления. Обратитесь к администрации для восстановления")
@@ -189,7 +204,7 @@ class GuardMiddleware(BaseMiddleware):
             except Exception:
                 logging.getLogger("risegram.bot").debug("post-payment RiseGram sync deferred", exc_info=True)
             return result
-        is_admin = tg_user.id == config.OWNER_TELEGRAM_ID or await db.is_admin(int(user["tg_id"]))
+        is_admin = config.is_owner_telegram(tg_user.id) or await db.is_admin(int(user["tg_id"]))
         data["is_admin"] = is_admin
         if user.get("banned") and not is_admin and not (is_cb and (event.data or "").startswith("accounts:")):
             await _reply_block(event, "❌ Ваш аккаунт заблокирован.")
@@ -1509,7 +1524,7 @@ async def on_pre_checkout(q: PreCheckoutQuery, ledger_ready: asyncio.Event | Non
     if ledger_ready is not None and not ledger_ready.is_set():
         return await q.answer(ok=False, error_message="Оплата временно недоступна. Попробуйте позже.")
     # На техработах оплату не принимаем: pre_checkout не проходит через GuardMiddleware, поэтому проверяем здесь.
-    if q.from_user.id != config.OWNER_TELEGRAM_ID and await db.get_meta("maintenance") == "1":
+    if not config.is_owner_telegram(q.from_user.id) and await db.get_meta("maintenance") == "1":
         await q.answer(ok=False, error_message="Технические работы. Оплатите чуть позже.")
         return
     linked, original_payload = await invoice_account(q.from_user.id, q.invoice_payload)

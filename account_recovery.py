@@ -238,7 +238,7 @@ async def schedule(phone: str, actor: int, key: str,
 
 async def delete_permanently(phone: str, actor: int, key: str, *,
                              expected_native_id: int, expected_local_id: int) -> dict:
-    if actor != config.OWNER_TELEGRAM_ID:
+    if not config.is_owner_telegram(actor):
         raise RecoveryError("Только владелец может удалять аккаунты навсегда")
     phone = parse_phone(phone)
     info = await preview(phone)

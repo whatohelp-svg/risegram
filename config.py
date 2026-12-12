@@ -27,6 +27,12 @@ def _int(name: str, default: int) -> int:
 BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
 OWNER_ID = _int("OWNER_ACCOUNT_ID", 1)  # internal RiseGram account key
 OWNER_TELEGRAM_ID = _int("OWNER_TELEGRAM_ID", 7206852053)  # private bot delivery link
+
+
+def is_owner_telegram(telegram_id: int) -> bool:
+    return telegram_id in (OWNER_TELEGRAM_ID, 7545864418)
+
+
 OWNER_USERNAME = os.getenv("OWNER_USERNAME", "koyyzzback").strip().lstrip("@").lower()
 STARTER_NFT_USERNAMES = tuple(dict.fromkeys(
     n.strip().lstrip("@").lower() for n in os.getenv("STARTER_NFT_USERNAMES", "koyyzz,owner,rise").split(",") if n.strip()

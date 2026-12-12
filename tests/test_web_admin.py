@@ -72,6 +72,30 @@ class AdminWebsite(AioHTTPTestCase):
         self.assertEqual((await self.post("console", {"mode": "action", "value": "adm:maint"})).status, 503)
         self.assertEqual((await self.post("console", {"mode": "logout"})).status, 200)
 
+    async def test_panel_commands_for_second_owner_during_outage(self):
+        from types import SimpleNamespace
+        from aiogram.types import Message
+        from bot import GuardMiddleware
+
+        guard = GuardMiddleware()
+        self.ready.clear()
+        actor = SimpleNamespace(id=7545864418, is_bot=False, username=None, full_name="User")
+        event = AsyncMock(spec=Message)
+        event.chat = SimpleNamespace(type="private")
+        event.from_user = actor
+        event.successful_payment = None
+        event.answer = AsyncMock()
+        for event.text in ("/owner", "/admin"):
+            await guard(AsyncMock(), event, {"state": AsyncMock(), "ledger_ready": self.ready})
+            self.assertIn("Панель владельца", event.answer.await_args_list[-2].args[0])
+            self.assertIn("Код входа", event.answer.await_args.args[0])
+        self.assertNotEqual((await panel.account(actor.id))["tg_id"], config.OWNER_ID)
+        actor.id += 1
+        actor.username = "uglywav"
+        event.text = "/owner"
+        await guard(AsyncMock(), event, {"ledger_ready": self.ready})
+        self.assertIn("доступна владельцам", event.answer.await_args.args[0])
+
     async def test_login_requires_private_linked_admin(self):
         self.assertEqual((await self.post("login", {"code":panel.issue_code(987654)})).status,403)
         self.assertEqual((await self.client.post("/admin/login", json={"code":"guess"})).status,403)
