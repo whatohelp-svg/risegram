@@ -195,16 +195,17 @@ def home_actions(owner, page, pending):
     return rows
 
 
-async def home_screen(event, user: dict, page: int = 0):
+async def home_screen(event, user: dict, page: int = 0, *, offline=False):
     await db.ensure_owner()
     me = await db.get_user(user["tg_id"])
     maint = await db.get_meta("maintenance") == "1"
     pending = await db.scalar("SELECT COUNT(*) FROM scam_requests WHERE status='pending'")
     owner = config.is_owner_telegram(event.from_user.id)
     page = 1 if page==1 else 0
+    balance = "Баланс приложения временно недоступен" if offline else await client_wallet_line(me)
     text = (f"💎 <b>{config.BRAND} — GOD MODE</b>\n"
             f"Страница {page+1}/2 · {'Управление' if page==0 else 'Система'}\n\n"
-            f"ID: <b>{me['rise_id']}</b>\n{await client_wallet_line(me)}\n"
+            f"ID: <b>{me['rise_id']}</b>\n{balance}\n"
             f"Техработы: <b>{'ВКЛ' if maint else 'выкл'}</b>")
     rows = home_actions(owner, page, pending)
     from web_admin import panel_url
@@ -636,13 +637,14 @@ async def screen_users(call: CallbackQuery, page: int, search: str = ""):
     await show(call, text, kb(*buttons, pager("adm:users", page, total), [btn("🔎 Поиск", "adm:usearch")], home_row()))
 
 
-async def screen_user(event, uid: int, note: str = ""):
+async def screen_user(event, uid: int, note: str = "", *, offline=False):
     u = await db.get_user(uid)
     if not u:
         await show(event, "❌ Игрок не найден.", kb(home_row()))
         return
+    balance = "Баланс приложения временно недоступен" if offline else await client_wallet_line(u)
     nfts = len(await db.list_nft(uid))
-    st = await db.game_stats(uid)
+    played = "временно недоступно" if offline else (await db.game_stats(uid))["played"]
     spent = await db.scalar("SELECT SUM(price_xtr) FROM purchases WHERE tg_id=? AND status='done'", (uid,))
     text = (
         f"👤 <b>{esc(u.get('name'))}</b>\n"
@@ -650,9 +652,9 @@ async def screen_user(event, uid: int, note: str = ""):
         f"{config.BRAND} ID: <code>{u['rise_id']}</code>\n"
         f"Номер: <code>{esc(u['phone'])}</code>\n"
         f"Активный юзернейм: {esc(u.get('active_username') or '—')}\n\n"
-        f"{await client_wallet_line(u)}\n"
+        f"{balance}\n"
         f"🏷 NFT/номера: {nfts}\n"
-        f"💳 Потратил: {fmt_num(spent)} ⭐ · 🎮 игр: {st['played']}\n"
+        f"💳 Потратил: {fmt_num(spent)} ⭐ · 🎮 игр: {played}\n"
         f"📅 Регистрация: {esc((u.get('created_at') or '')[:16])}\n"
         f"👁 Был: {esc((u.get('last_seen') or '')[:16])}"
     )
