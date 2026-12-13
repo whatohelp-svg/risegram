@@ -203,6 +203,40 @@ def inspect_database_targets():
     except (ValueError, KeyError, TypeError):
         log.warning("BACKUP_TARGETS not available")
 
+def report_inventory():
+    """Inspect local backup files without exporting data or opening a database."""
+    for folder in (ROOT, Path("/data/release-reset-backup-20261123")):
+        if not folder.is_dir():
+            log.info("BACKUP_INVENTORY directory=%s absent", folder.name)
+            continue
+        files = [path for path in folder.iterdir() if path.is_file() and not path.is_symlink()]
+        log.info("BACKUP_INVENTORY directory=%s files=%s", folder.name, len(files))
+        for manifest_path in sorted(files):
+            if manifest_path.suffix != ".json":
+                continue
+            try:
+                info = json.loads(manifest_path.read_text())
+                filename = info.get("filename")
+                if not isinstance(filename, str) or Path(filename).name != filename:
+                    continue
+                archive = folder / filename
+                if archive not in files:
+                    continue
+                verified = archive.stat().st_size == info["bytes"] and digest(archive) == info["sha256"]
+                kind = "sqlite" if archive.suffix == ".db" else "postgres"
+                log.info("BACKUP_ARCHIVE kind=%s timestamp=%s bytes=%s verified=%s",
+                         kind, int(info["created_unix"]), archive.stat().st_size, verified)
+            except (OSError, ValueError, TypeError, KeyError, AttributeError):
+                log.warning("BACKUP_INVENTORY unreadable manifest")
+
+
+async def report_inventory_async():
+    try:
+        await asyncio.to_thread(report_inventory)
+    except OSError:
+        log.warning("BACKUP_INVENTORY unavailable")
+
+
 def run():
     try:
         ROOT.mkdir(parents=True, exist_ok=True)
