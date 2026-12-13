@@ -2472,13 +2472,15 @@ async def main():
 
 
 async def run_native_services(bot, ready):
+    retry_delay = 30
     while True:
         try:
             await prepare_ledger()
             break
         except psycopg.OperationalError:
-            log.warning("Native ledger unavailable; Telegram support remains online. Retrying in 30s.")
-            await asyncio.sleep(30)
+            log.warning("Native ledger unavailable; Telegram support remains online. Retrying in %ss.", retry_delay)
+            await asyncio.sleep(retry_delay)
+            retry_delay = min(2 * retry_delay, 120)
     ready.set()
     from issuer_marks import bootstrap
     from native_drops import worker

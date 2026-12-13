@@ -39,6 +39,8 @@ if __name__ == "__main__":
         # block login, chat delivery or the bot while the archive is produced.
         import os
         import sys
+        from safe_db_backup_once import report_inventory_async
+        asyncio.create_task(report_inventory_async(), name="risegram-backup-inventory")
         if os.getenv("RISEGRAM_BACKUP_ON_START") == "1":
             from safe_db_backup_once import run_async
             asyncio.create_task(run_async(), name="risegram-safe-backup")
