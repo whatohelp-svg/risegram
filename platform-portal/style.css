@@ -174,8 +174,22 @@ h2 { font-size: clamp(1.6rem, 3vw, 2.25rem); margin-bottom: 16px }
 :where(a, button, input, select):focus-visible { outline: 3px solid white; outline-offset: 3px; box-shadow: 0 0 0 4px #111 }
 .site-footer nav { display: flex; flex-wrap: wrap; gap: .6rem 1.1rem }
 .site-footer nav a, #storage-notice a, .login-panel p a { color: #e5e5e5; text-decoration: underline }
-#storage-notice { padding: 1rem; background: #242424; color: #f4f4f4; border-radius: 12px }
-#storage-notice button { font: inherit; margin: .3rem; padding: .45rem .8rem }
+#storage-notice {
+  position: fixed;
+  z-index: 10;
+  inset-inline: 1rem;
+  bottom: max(1rem, env(safe-area-inset-bottom));
+  max-width: 34rem;
+  margin-inline: auto;
+  padding: 1rem;
+  background: #242424;
+  color: #f4f4f4;
+  border: 1px solid #666;
+  border-radius: 12px;
+  box-shadow: 0 12px 32px #0008;
+}
+#storage-notice p { margin: 0 0 .75rem }
+#storage-notice button { font: inherit; padding: .45rem .8rem }
 
 .module label.consent-line { display: flex; align-items: flex-start; gap: .65rem; line-height: 1.5 }
 .module .consent-line input { width: 1.15rem; height: 1.15rem; flex: none; margin: .13rem 0 }
