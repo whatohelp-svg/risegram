@@ -5,16 +5,6 @@ const production = 'https://risegram-risegram-eefed8b4.up.railway.app';
 const onPages = location.hostname.endsWith('.github.io');
 let token = sessionStorage.getItem('risegram-service-session');
 
-const notice = document.querySelector('#storage-notice');
-if (!onPages && !sessionStorage.getItem('risegram-storage-notice')) {
-  notice.hidden = false;
-  notice.querySelector('button').addEventListener('click', () => {
-    sessionStorage.setItem('risegram-storage-notice', 'closed');
-    notice.hidden = true;
-    document.querySelector('#main').focus();
-  });
-}
-
 const errors = {
   invalid_code: 'Проверьте код из бота.',
   terms_acceptance_required: 'Примите условия в боте RiseGram и запросите код заново.',

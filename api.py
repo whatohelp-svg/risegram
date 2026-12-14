@@ -1590,6 +1590,7 @@ PORTAL_FILES = {
     "/portal-motion.js": "portal-motion.js",
     "/services.js": "services.js",
     "/data-request.js": "data-request.js",
+    "/storage-notice.js": "storage-notice.js",
 }
 
 
