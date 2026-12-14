@@ -35,6 +35,7 @@ RUN python3 -m venv /opt/risegram-venv \
     && /opt/risegram-venv/bin/pip install --no-cache-dir -r /app/requirements.txt
 COPY . /app/
 COPY --from=risegram-web /build/upstream/dist /app/web-dist
+RUN python3 /app/web-client/brand_dist.py /app/web-dist /app/platform-portal
 ENV PATH="/opt/risegram-venv/bin:/usr/lib/postgresql/18/bin:${PATH}"
 STOPSIGNAL SIGTERM
 ENTRYPOINT ["/opt/risegram-venv/bin/python"]
