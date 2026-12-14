@@ -1580,6 +1580,7 @@ PORTAL_FILES = {
     "/games/": "games/index.html",
     "/style.css": "style.css",
     "/glass.css": "glass.css",
+    "/miniapp.css": "miniapp.css",
     "/risegram-mark.svg": "risegram-mark.svg",
     "/favicon.ico": "favicon.ico",
     "/risegram-32.png": "risegram-32.png",

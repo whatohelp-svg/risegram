@@ -1,0 +1,104 @@
+/* The login shell follows the public portal. Chat colors remain user settings. */
+#root .is-auth { background: #0f0f0f }
+
+#root .Auth {
+  isolation: isolate;
+  color-scheme: dark;
+  --color-background: #202020;
+  --color-text: #f4f4f4;
+  --color-text-secondary: #b9b9b9;
+  --color-text-secondary-rgb: 185, 185, 185;
+  --color-primary: #e0e0e0;
+  --color-primary-shade: #c7c7c7;
+  --color-primary-shade-rgb: 199, 199, 199;
+  --color-primary-shade-darker: #b6b6b6;
+  --color-primary-tint: #f2f2f2;
+  --color-borders: #ffffff24;
+  --color-borders-input: #ffffff55;
+  --color-placeholders: #b9b9b9;
+  --color-interactive-element-hover: #ffffff15;
+  color: var(--color-text);
+  background: radial-gradient(ellipse at 86% 14%, #303030 0, transparent 47%),
+              radial-gradient(ellipse at 9% 56%, #282828 0, transparent 44%), #0f0f0f;
+}
+
+#root .Auth::before,
+#root .Auth::after {
+  content: "";
+  position: fixed;
+  z-index: -1;
+  pointer-events: none;
+  width: 100vmax;
+  height: 41vmax;
+  top: 17%;
+  left: 25%;
+  border-radius: 50%;
+  transform: rotate(-38deg);
+  background: radial-gradient(ellipse closest-side, transparent 79%, #9898982a 90%, #b7b7b750 95%, transparent);
+}
+
+#root .Auth::after {
+  width: 81vmax;
+  left: -28%;
+  top: 25%;
+  transform: rotate(59deg);
+  background: radial-gradient(ellipse closest-side, transparent 78%, #91919116 89%, #d0d0d050 95%, transparent);
+}
+
+#root .Auth .auth-form {
+  box-sizing: border-box;
+  width: min(28rem, calc(100% - 2rem));
+  max-width: none;
+  margin: clamp(2rem, 10vh, 7rem) auto 2rem;
+  padding: clamp(1.25rem, 5vw, 2rem);
+  border: 1px solid #cecece29;
+  border-radius: 24px;
+  background: linear-gradient(140deg, #bbbbbb26, #4949493b 60%, #212121a8), #191919b3;
+  box-shadow: inset 0 1px 0 #ffffff35, inset 0 -1px 0 #d3d3d30d, 0 16px 42px #06060646;
+}
+
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  #root .Auth .auth-form {
+    -webkit-backdrop-filter: blur(24px);
+    backdrop-filter: blur(24px);
+  }
+}
+
+#root .Auth .auth-form #logo {
+  width: 4.5rem;
+  height: 4.5rem;
+  margin-bottom: 1rem;
+  border-radius: 50%;
+  background-image: url("./favicon.svg");
+  box-shadow: 0 0 0 1px #ffffff69, 0 4px 14px #0008;
+}
+
+#root .Auth .auth-form h1 { color: var(--color-text); line-height: 1.2 }
+#root .Auth .auth-form .note { margin-bottom: 1.5rem; line-height: 1.5 }
+#root #auth-phone-number-form .form { min-height: 0 }
+#root .Auth .auth-form .form-control { background: #121212b3; color: var(--color-text); border-radius: 12px }
+#root .Auth .auth-form .input-group label { color: var(--color-text-secondary) }
+#root .Auth .auth-form .input-group:focus-within label { color: var(--color-text) }
+#root .Auth .auth-form .Button.primary:not(.text) {
+  --button-text-color: #1b1b1b;
+  color: #1b1b1b;
+  border-radius: 999px;
+  background: linear-gradient(151deg, #ededed, #b7b7b7 60%, #a8a8a8);
+}
+#root .Auth .auth-form .Button.primary:not(.text):hover {
+  background: linear-gradient(151deg, #f9f9f9, #d6d6d6 65%, #bababa);
+}
+#root .Auth .auth-form .auth-button { margin-top: 1.25rem }
+#root .Auth .auth-form .auth-button + .auth-button { margin-top: .5rem }
+#root .Auth .auth-form :focus-visible:not(.form-control) { outline: 2px solid #d3d3d3; outline-offset: 3px }
+#root .Auth .auth-form .Checkbox input:checked ~ .Checkbox-main::after { border-color: #1b1b1b }
+
+@media (max-width: 599px) {
+  #root .Auth .auth-form { margin-top: clamp(1rem, 7vh, 3rem) }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  #root .Auth { background: #0f0f0f }
+  #root .Auth::before, #root .Auth::after { display: none }
+  #root .Auth .auth-form { background: #1b1b1b; -webkit-backdrop-filter: none; backdrop-filter: none }
+}

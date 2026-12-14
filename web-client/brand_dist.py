@@ -17,6 +17,15 @@ def brand(dist: Path, portal: Path):
     for filename, source in icons.items():
         shutil.copyfile(portal / source, dist / filename)
 
+    source_css = Path(__file__).with_name("auth-glass.css")
+    shutil.copyfile(source_css, dist / source_css.name)
+    index = dist / "index.html"
+    page = index.read_text()
+    head_end = page.find("</head>")
+    if head_end == -1:
+        raise ValueError("Missing head in bundled web index")
+    index.write_text(page[:head_end] + '<link rel="stylesheet" href="./auth-glass.css">\n' + page[head_end:])
+
     path = dist / "site.webmanifest"
     manifest = json.loads(path.read_text())
     manifest.update(

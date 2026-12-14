@@ -1,0 +1,42 @@
+body { font-size: 15px }
+main { max-width: 720px; margin: auto; padding: 28px 16px calc(100px + env(safe-area-inset-bottom)) }
+h1 { font-size: clamp(1.8rem, 5vw, 2.4rem); margin: 0; letter-spacing: -.04em }
+h2 { font-size: 1.25rem; margin: 24px 0 16px }
+a { color: var(--pearl); text-underline-offset: 3px }
+.small { color: var(--muted); font-size: .875rem; line-height: 1.55 }
+.top, .row { display: flex; justify-content: space-between; align-items: center; gap: 12px }
+.mini-brand { display: flex; align-items: center; gap: 12px }
+.wallet { border-radius: 999px; padding: 8px 14px; white-space: nowrap; font-variant-numeric: tabular-nums }
+.info { border-radius: 24px; padding: 24px; margin-top: 20px }
+#auth { max-width: 460px; margin-inline: auto }
+#auth h2 { margin-top: 0 }
+label { display: block; margin: 16px 0 6px; color: var(--pearl) }
+input:not([type="checkbox"]) {
+  width: 100%; background: #121212b3; color: var(--ink);
+  border: 1px solid #b9b9b95c; border-radius: 12px; padding: 14px;
+}
+input[type="checkbox"] { accent-color: #cfcfcf; flex: none; margin: 3px 0 0 }
+.consent { display: flex; gap: 10px; font-size: .875rem; line-height: 1.5 }
+#auth button.primary { width: 100%; margin-top: 18px }
+#changePhone, #logout { margin-top: 12px }
+.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 16px }
+.tile, .apps a { min-width: 0; border-radius: 18px; padding: 16px }
+.apps a { min-height: 72px; display: flex; align-items: center; text-decoration: none }
+.apps a:hover { border-color: #dddddd85 }
+.art { min-height: 110px; display: grid; place-items: center; border-radius: 12px; background: #252525; margin-bottom: 12px; font-size: 2.6rem }
+.tile b { display: block; overflow-wrap: anywhere }
+.price { color: var(--ink); font-weight: 650; margin-top: 8px }
+.empty { grid-column: 1 / -1; padding: 24px; text-align: center; color: var(--muted); border-radius: 18px }
+#tabs {
+  position: fixed; bottom: max(12px, env(safe-area-inset-bottom)); inset-inline: 12px;
+  display: flex; padding: 4px; gap: 4px; max-width: 480px; margin-inline: auto; border-radius: 22px;
+}
+#tabs button { flex: 1; min-width: 0; background: transparent; color: var(--muted); border: 0; padding: 12px 4px; border-radius: 17px }
+#tabs button.active { background: #ffffff24; color: var(--ink) }
+.hidden { display: none !important }
+.pill { display: inline-block; border-radius: 999px; padding: 5px 10px; background: #ffffff14; color: var(--pearl); font-size: .75rem }
+#notice { position: fixed; top: max(12px, env(safe-area-inset-top)); inset-inline: 12px; z-index: 2; display: none; max-width: 440px; margin-inline: auto; padding: 12px 16px; border-radius: 16px; background-color: #242424 }
+@media (max-width: 480px) {
+  main { padding-top: 20px }
+  .info { padding: 18px }
+}
