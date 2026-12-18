@@ -12,6 +12,21 @@ fi
 
 umask 077
 
+# Preserve private routes, paths and custom domains on existing installations.
+for key in TELESRV_PUBLIC_BASE_URL TELESRV_PUBLIC_WEB_BASE_URL TELESRV_BOT_API_PUBLIC_URL TELESRV_OTP_WEBHOOK_URL; do
+  value="$(printenv "$key" || true)"
+  host="${value#https://}"
+  host="${host%%/*}"
+  case "$host" in
+    risegram-mtproto-risegram-3fd327c8.up.railway.app) target=flygram-mtproto.up.railway.app ;;
+    risegram.up.railway.app|risegram-risegram.up.railway.app|risegram-risegram-eefed8b4.up.railway.app) target=flygram.up.railway.app ;;
+    *) continue ;;
+  esac
+  case "$value" in
+    https://*) export "$key=https://$target${value#https://$host}" ;;
+  esac
+done
+
 command_name="${1##*/}"
 
 require_secret() {

@@ -45,6 +45,10 @@ MTPROTO_OTP_SECRET = os.getenv("MTPROTO_OTP_SECRET", "").strip()
 MTPROTO_ADMIN_API_URL = os.getenv("MTPROTO_ADMIN_API_URL", "").strip().rstrip("/")
 MTPROTO_ADMIN_API_TOKEN = os.getenv("MTPROTO_ADMIN_API_TOKEN", "").strip()
 WEBAPP_URL = os.getenv("WEBAPP_URL", "").strip()
+for _host in ("risegram", "risegram-risegram", "risegram-risegram-eefed8b4"):
+    _origin = f"https://{_host}.up.railway.app"
+    if WEBAPP_URL == _origin or WEBAPP_URL.startswith(_origin + "/"):
+        WEBAPP_URL = "https://flygram.up.railway.app" + WEBAPP_URL[len(_origin):]
 API_SECRET = os.getenv("API_SECRET", "").strip()
 PORT = _int("PORT", 8080)
 

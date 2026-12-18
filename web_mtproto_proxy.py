@@ -3,10 +3,8 @@ import asyncio
 import os
 from aiohttp import ClientError, ClientSession, ClientTimeout, WSMsgType, web
 
-ORIGIN = "https://risegram-risegram.up.railway.app"
-PUBLIC_ORIGIN = "https://risegram.up.railway.app"
+PUBLIC_ORIGIN = "https://flygram.up.railway.app"
 PAGES_ORIGIN = "https://whatohelp-svg.github.io"
-MIGRATED_ORIGIN = "https://risegram-risegram-eefed8b4.up.railway.app"
 UPSTREAM = "http://risegram-mtproto.railway.internal:2398/apiws"
 MAX_CONNECTIONS = 64
 MAX_MESSAGE = 2**22
@@ -14,7 +12,7 @@ MAX_MESSAGE = 2**22
 async def handle(request):
     if os.environ.get("RISEGRAM_WEB_ENABLED", "1") != "1":
         raise web.HTTPServiceUnavailable(text="Web beta disabled")
-    if request.headers.get("Origin") not in (PUBLIC_ORIGIN, ORIGIN, PAGES_ORIGIN, MIGRATED_ORIGIN):
+    if request.headers.get("Origin") not in (PUBLIC_ORIGIN, PAGES_ORIGIN):
         raise web.HTTPForbidden()
     ws = web.WebSocketResponse(protocols=("binary",), max_msg_size=MAX_MESSAGE, heartbeat=30)
     if not ws.can_prepare(request).ok:

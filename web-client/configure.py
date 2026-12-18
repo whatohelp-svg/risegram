@@ -7,7 +7,7 @@ import re
 import sys
 
 root = Path(sys.argv[1])
-host = "risegram.up.railway.app"
+host = "flygram.up.railway.app"
 pem = """MIIBCgKCAQEAyPeCEiYAG+reHrd66kn8enTPbmfztB5pf+B7O2XK+B6df8nN9tzm
 xDid4P8M7EWRDJ1DkUbix4KYOyINtiDTnRNK4vCj3T+28Ri80iNZKl8MEoc34ZE7
 wMD/JnOG01733JSGXa+RKHa8nyFgAqGx8MQcSHDx1q9R+KhWopUQiKKih+7R8oW2

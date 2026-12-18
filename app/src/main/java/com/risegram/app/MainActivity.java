@@ -21,7 +21,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
-    private static final String API = "https://risegram.up.railway.app";
+    private static final String API = "https://flygram.up.railway.app";
     private static final String PREFS = "risegram_session";
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final ExecutorService eventIo = Executors.newSingleThreadExecutor();
@@ -85,14 +85,14 @@ public class MainActivity extends Activity {
     private void showLogin() {
         content.removeAllViews();
         title("Вход в RiseGram");
-        TextView hint = label("1. Откройте @risegrambot и нажмите /start\n2. Введите постоянный номер из раздела «Мой номер»\n3. Нажмите «Получить код» и проверьте личные сообщения бота\n4. Введите одноразовый код и войдите\n\nМожно добавить несколько аккаунтов и переключаться между ними");
+        TextView hint = label("1. Откройте @flygramauthbot и нажмите /start\n2. Введите постоянный номер из раздела «Мой номер»\n3. Нажмите «Получить код» и проверьте личные сообщения бота\n4. Введите одноразовый код и войдите\n\nМожно добавить несколько аккаунтов и переключаться между ними");
         content.addView(hint);
         if (!token.isEmpty()) {
             Button back = button("← Вернуться в текущий аккаунт", panel);
             content.addView(back);
             back.setOnClickListener(v -> loadProfile());
         }
-        EditText phone = field("Постоянный номер из @risegrambot");
+        EditText phone = field("Постоянный номер из @flygramauthbot");
         phone.setInputType(android.text.InputType.TYPE_CLASS_PHONE);
         content.addView(phone);
         EditText code = field("Одноразовый код из бота");
@@ -104,12 +104,12 @@ public class MainActivity extends Activity {
         content.addView(enter);
         request.setOnClickListener(v -> {
             String p = phone.getText().toString().trim();
-            if (p.replaceAll("\\D", "").length() < 7) { toast("Введите постоянный номер из @risegrambot полностью"); return; }
+            if (p.replaceAll("\\D", "").length() < 7) { toast("Введите постоянный номер из @flygramauthbot полностью"); return; }
             request.setEnabled(false);
             api("POST", "/api/auth/request", null, json("phone", p), (res, err) -> {
                 request.setEnabled(true);
                 if (err != null) toast(err);
-                else toast("Проверьте личные сообщения @risegrambot — там должен быть код входа");
+                else toast("Проверьте личные сообщения @flygramauthbot — там должен быть код входа");
             });
         });
         enter.setOnClickListener(v -> {

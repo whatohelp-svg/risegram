@@ -7,7 +7,7 @@ RiseGram is an independent messenger/economy backend and native Android client. 
 - `users.user_id` is the stable UUID for a RiseGram account.
 - `users.rise_id` is a unique random 8-digit public Rise ID, separate from the login number.
 - `users.tg_id` is a legacy-named internal database key, never a Telegram ID.
-- `/start` in the existing `@risegrambot` creates the account and assigns its permanent login number.
+- `/start` in the existing `@flygramauthbot` creates the account and assigns its permanent login number.
 - `telegram_links` maps the private bot chat to the internal account key only for delivery of one-time login codes and private bot messages.
 - The login number stays fixed unless purchased or changed by an administrator; each login code is one-time and expires.
 - Balances, games, purchases, transfers, NFT inventory, and market listings are owned by internal RiseGram account keys.

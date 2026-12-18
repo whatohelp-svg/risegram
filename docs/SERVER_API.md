@@ -80,7 +80,7 @@ number with a linked private bot chat are forwarded. OTP values and phone
 numbers are not written to the delivery audit table.
 
 For production, set `TELESRV_PHONE_CODE_DELIVERY_PROVIDER=webhook`,
-`TELESRV_OTP_WEBHOOK_URL=https://risegram.up.railway.app/internal/mtproto/otp`,
+`TELESRV_OTP_WEBHOOK_URL=https://flygram.up.railway.app/internal/mtproto/otp`,
 and `TELESRV_OTP_WEBHOOK_SECRET` on the MTProto service. Set the exact same
 secret as `MTPROTO_OTP_SECRET` on the Python service. Do not use the static
 development code. This currently bridges delivery for already linked phone
