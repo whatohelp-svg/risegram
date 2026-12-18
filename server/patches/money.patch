@@ -1,0 +1,22 @@
+--- a/internal/rpc/wallet.go
++++ b/internal/rpc/wallet.go
+@@ -109,13 +109,12 @@
+ 		return r.onWalletTransactions(ctx, req)
+ 	})
+ 	registerRPC[*tg.WalletGetNftsRequest](d, tlprofile.SemanticMethodWalletGetNfts, func(ctx context.Context, req *tg.WalletGetNftsRequest) (any, error) {
+-		if _, _, err := r.walletCaller(ctx, "nfts", 60); err != nil {
+-			return nil, err
+-		}
+-		if req.Limit < 0 || req.Limit > 100 {
+-			return nil, inputRequestInvalidErr()
+-		}
+-		return &tg.WalletNftItems{Items: []tg.WalletNftItem{}, NextOffset: ""}, nil
++		uid, _, err := r.walletCaller(ctx, "nfts", 60)
++		if err != nil { return nil, err }
++		return r.rgInventory(ctx, uid, req)
++	})
++	registerRPC[*tg.WalletSetCardStickersRequest](d, tlprofile.SemanticMethodWalletSetCardStickers, func(ctx context.Context, req *tg.WalletSetCardStickersRequest) (any,error) {
++		return r.rgSaveCard(ctx, req)
+ 	})
+ 	registerRPC[*tg.PaymentsGetOnrampProvidersRequest](d, tlprofile.SemanticMethodPaymentsGetOnrampProviders, func(ctx context.Context, _ *tg.PaymentsGetOnrampProvidersRequest) (any, error) {
+ 		if _, _, err := r.walletCaller(ctx, "onramp", 60); err != nil {

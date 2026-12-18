@@ -7,7 +7,7 @@ index b39ce43..4198d55 100644
  		r.applyNotifySettingsToUserFull(ctx, currentUserID, u.ID, &full)
  		r.applyBotVerificationToUserFull(ctx, u.ID, &full)
 +		if !u.Bot && !full.Blocked {
-+			if card, ok := r.widgetWalletCard(ctx, u.ID); ok {
++			if card, ok := r.rgProfileCard(ctx, currentUserID, u.ID); ok {
 +				full.SetWalletCard(card)
 +			}
 +		}
@@ -19,7 +19,7 @@ index b39ce43..4198d55 100644
  	// the next response instead of lingering for the cache TTL.
  	r.applyBotVerificationToUserFull(ctx, u.ID, &full)
 +	if !u.Bot && !full.Blocked {
-+		if card, ok := r.widgetWalletCard(ctx, u.ID); ok {
++		if card, ok := r.rgProfileCard(ctx, currentUserID, u.ID); ok {
 +			full.SetWalletCard(card)
 +		}
 +	}
