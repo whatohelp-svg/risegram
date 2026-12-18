@@ -170,37 +170,63 @@ function wallet(user) {
   });
 }
 
+let marketType = 'username';
+let marketOffset = 0;
 async function market() {
-  const [marketData, inventory] = await Promise.all([request('market?type=username'), request('inventory')]);
-  const marketPanel = panel('Юзернеймы в продаже');
-  element('a', 'Оплата и возвраты', marketPanel).href = '/refunds';
-  const list = element('ul', '', marketPanel);
+  const kind = marketType;
+  const numbers = kind === 'number';
+  const offset = marketOffset;
+  const pageSize = 20;
+  const [data, inventory] = await Promise.all([
+    request('market?type=' + kind + '&limit=21&offset=' + offset), request('inventory')
+  ]);
+  if (!token || marketType !== kind || marketOffset !== offset) return;
+  const change = async (type, start = 0) => {
+    marketType = type;
+    marketOffset = start;
+    await openService();
+  };
+  const format = value => numbers ? '+' + value.replace(/^\+/, '') : '@' + value.replace(/^@/, '');
+  const tabs = element('div');
+  tabs.className = 'market-tabs';
+  for (const [type, title] of [['username', 'Имена'], ['number', 'Номера +888']]) {
+    const tab = button(tabs, title, () => change(type));
+    tab.setAttribute('aria-pressed', String(type === kind));
+  }
+  const offers = panel(numbers ? 'Номера в продаже' : 'Имена в продаже');
+  element('p', 'Ваш баланс · ' + (data.balance ?? '—') + ' RiseStars', offers);
+  const list = element('ul', '', offers);
   list.className = 'market-list';
-  if (!marketData.items.length) element('p', 'Пока нет лотов.', marketPanel);
-  for (const listing of marketData.items) {
+  if (!data.items.length) element('p', 'Здесь пока нет лотов.', offers);
+  for (const listing of data.items.slice(0, pageSize)) {
     const row = element('li', '', list);
-    element('span', '@' + listing.value.replace(/^@/, '') + ' · ' + listing.price + ' RiseStars', row);
-    button(row, 'Купить', async () => {
-      if (!confirm('Купить этот юзернейм за ' + listing.price + ' RiseStars?')) return;
-      await request('market/' + listing.id + '/buy', {});
-      await openService();
-      status.textContent = 'Покупка завершена.';
+    const name = format(listing.value);
+    element('span', name + ' · ' + listing.price + ' RiseStars', row);
+    button(row, listing.mine ? 'Снять' : 'Купить', async () => {
+      if (!confirm(listing.mine ? 'Снять ' + name + ' с продажи?' : 'Купить ' + name + ' за ' + listing.price + ' RiseStars?')) return;
+      await request('market/' + listing.id + (listing.mine ? '/cancel' : '/buy'), {});
+      await change(kind);
+      status.textContent = listing.mine ? 'Лот снят с продажи.' : 'Покупка завершена.';
     });
   }
-  const sell = panel('Выставить юзернейм');
-  element('p', 'Комиссия с продавца — ' + marketData.seller_fee_percent + '% от цены, с округлением до целой RiseStar. Покупатель платит цену лота.', sell);
-  const items = inventory.items.filter((item) => item.type === 'username');
+  if (offset) button(offers, 'Назад', () => change(kind, offset - pageSize));
+  if (data.items.length > pageSize) button(offers, 'Дальше', () => change(kind, offset + pageSize));
+  const sell = panel(numbers ? 'Продать номер' : 'Продать имя');
+  element('p', 'Комиссия с продавца — ' + data.seller_fee_percent + '% от цены с округлением до целой RiseStar. Покупатель платит цену лота.', sell);
+  element('a', 'Оплата и возвраты', sell).href = '/refunds';
+  const items = inventory.items.filter(item => item.type === kind && !item.in_use && (!numbers || item.value.startsWith('888')));
   if (!items.length) {
-    element('p', 'В инвентаре пока нет коллекционных юзернеймов.', sell);
+    element('p', numbers ? 'Для продажи нужен свободный номер +888.' : 'Для продажи нужно неактивное коллекционное имя.', sell);
     return;
   }
   const form = element('form', '', sell);
-  const item = element('select', '', element('label', 'Юзернейм', form));
-  for (const entry of items) element('option', '@' + entry.value.replace(/^@/, ''), item).value = entry.id;
-  const price = input(form, 'Цена в RiseStars', { type: 'number', min: '1', step: '1' });
+  const item = element('select', '', element('label', numbers ? 'Номер' : 'Имя', form));
+  for (const entry of items) element('option', format(entry.value), item).value = entry.id;
+  const price = input(form, 'Цена в RiseStars', { type: 'number', min: data.minimum, max: data.maximum, step: '1' });
   submit(form, 'Выставить', async () => {
+    if (!confirm('Выставить ' + item.selectedOptions[0].textContent + ' за ' + price.value + ' RiseStars?')) return;
     await request('market', { item_id: item.value, price: price.value });
-    await openService();
+    await change(kind);
     status.textContent = 'Лот опубликован.';
   });
 }

@@ -769,7 +769,9 @@ async def h_inventory(request: web.Request):
     gifts = await db.list_user_gifts(user["tg_id"])
     return web.json_response({"ok": True, "items": [
         {"id": x["id"], "type": x["item_type"], "value": x["value"],
-         "created_at": x.get("created_at"), "price_stars": x.get("price_stars", 0)}
+         "created_at": x.get("created_at"), "price_stars": x.get("price_stars", 0),
+         "in_use": bool(x.get("is_active")) if x["item_type"] == "username"
+                   else x["value"] == user.get("phone_digits")}
         for x in items
     ], "gifts": gifts, "local_gifts": await asyncio.to_thread(local_gifts.inventory,user["tg_id"])})
 
@@ -849,9 +851,12 @@ async def h_market(request: web.Request):
     rows = await db.market_page(kind, limit, offset)
     return web.json_response({"ok": True, "items": [
         {"id": x["id"], "type": x["item_type"], "value": x["value"],
-         "price": float(x["price"]), "seller_username": x.get("seller_username")}
+         "price": float(x["price"]), "seller_username": x.get("seller_username"),
+         "mine": x["seller_id"] == user["tg_id"]}
         for x in rows
-    ], "seller_fee_percent": config.MARKET_FEE_PERCENT, "balance": (await self_profile(user))["risestars"]})
+    ], "seller_fee_percent": config.MARKET_FEE_PERCENT,
+        "minimum": config.MARKET_MIN_PRICE if kind == "number" else 1,
+        "maximum": config.MARKET_MAX_PRICE, "balance": (await self_profile(user))["risestars"]})
 
 
 async def h_market_list(request: web.Request):
@@ -869,6 +874,19 @@ async def h_market_list(request: web.Request):
     if not ok:
         return web.json_response({"ok": False, "error": "listing_rejected", "message": message}, status=400)
     return web.json_response({"ok": True, "listing_id": listing_id})
+
+
+async def h_market_cancel(request: web.Request):
+    user = await _current_user(request)
+    if not user:
+        return web.json_response({"ok": False, "error": "unauthorized"}, status=401)
+    try:
+        listing_id = int(request.match_info["listing_id"])
+    except ValueError:
+        return web.json_response({"ok": False, "error": "bad_listing_id"}, status=400)
+    if not await db.cancel_listing(user["tg_id"], listing_id):
+        return web.json_response({"ok": False, "message": "Лот недоступен."}, status=409)
+    return web.json_response({"ok": True})
 
 
 async def h_market_buy(request: web.Request):
@@ -1734,6 +1752,7 @@ async def start_api(bot, ready) -> web.AppRunner | None:
         web.get("/api/market", h_market),
         web.post("/api/market", h_market_list),
         web.post("/api/market/{listing_id}/buy", h_market_buy),
+        web.post("/api/market/{listing_id}/cancel", h_market_cancel),
         web.get("/api/games/stats", h_game_stats),
         web.get("/api/purchases", h_purchases),
         web.post("/internal/mtproto/otp", h_mtproto_otp_delivery),

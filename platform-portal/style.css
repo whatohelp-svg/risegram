@@ -211,3 +211,5 @@ h2 { font-size: clamp(1.6rem, 3vw, 2.25rem); margin-bottom: 16px }
   .doc-layout { grid-template-columns: minmax(0, 1fr) }
   .doc-nav { position: static; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)) }
 }
+#content .market-tabs { grid-column: 1/-1; display: flex; gap: 8px; flex-wrap: wrap }
+.market-tabs button[aria-pressed=true] { background: #f2f2f2; color: #111 }
