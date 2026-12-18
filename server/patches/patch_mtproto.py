@@ -619,3 +619,37 @@ if help_text.count(config_line) != 1:
 help_source.write_text(help_text.replace(
     config_line, config_line + '\tconfig.MeURLPrefix = "https://risegram.up.railway.app/"\n', 1,
 ))
+
+# Reuse packaged public gift assets when their exact content hash is requested
+# but the movable state volume no longer has the original file.
+blob_source = Path("internal/app/files/blobfs.go")
+blob_text = blob_source.read_text()
+blob_read = "\treturn os.ReadFile(l.pathFor(objectKey))"
+blob_open = "\tf, err := os.Open(l.pathFor(objectKey))"
+if blob_text.count(blob_read) != 1 or blob_text.count(blob_open) != 1:
+    raise SystemExit("RiseGram gift media fallback patch did not match LocalFS")
+blob_source.write_text(blob_text.replace(blob_read, '''	file, err := l.openObject(objectKey)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	return io.ReadAll(file)''', 1).replace(blob_open, "\tf, err := l.openObject(objectKey)", 1) + '''
+
+func (l *LocalFS) openObject(key string) (*os.File, error) {
+	file, err := os.Open(l.pathFor(key))
+	if !os.IsNotExist(err) {
+		return file, err
+	}
+	if len(key) != sha256.Size*2 {
+		return nil, err
+	}
+	if _, decodeErr := hex.DecodeString(key); decodeErr != nil {
+		return nil, err
+	}
+	fallback, fallbackErr := os.Open(filepath.Join("/usr/share/telesrv/gift-blobs", key))
+	if os.IsNotExist(fallbackErr) {
+		return nil, err
+	}
+	return fallback, fallbackErr
+}
+''')

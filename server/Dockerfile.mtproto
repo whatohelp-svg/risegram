@@ -69,6 +69,11 @@ RUN if [ -f /tmp/official-reactions/telegram_reactions_export/global_json/availa
     fi
 COPY server/dice-assets/ /out/reaction-seed/telegram_default_stickers_export/
 
+FROM build-base AS gift-blobs
+COPY data/ /tmp/gift-assets/
+COPY server/patches/prepare_gift_blobs.py /tmp/prepare_gift_blobs.py
+RUN python3 /tmp/prepare_gift_blobs.py /tmp/gift-assets /out/gift-blobs
+
 FROM build-base AS build-server
 ARG TARGETOS
 ARG TARGETARCH
@@ -125,6 +130,7 @@ RUN apk add --no-cache ffmpeg openssl \
 COPY --from=build-base --chown=telesrv:telesrv /src/data/langpack/android/android_en_v59885528.strings /usr/share/telesrv/langpack/
 COPY --from=build-base --chown=telesrv:telesrv /src/data/langpack/android/android_ru_v59974213.strings /usr/share/telesrv/langpack/
 COPY --from=reaction-assets --chown=telesrv:telesrv /out/reaction-seed /usr/share/telesrv/reaction-seed
+COPY --from=gift-blobs /out/gift-blobs /usr/share/telesrv/gift-blobs
 ENV TELESRV_STICKER_SEED_DIR=/usr/share/telesrv/reaction-seed
 COPY --from=build-server /out/telesrv /usr/local/bin/telesrv
 EXPOSE 2398 2400 2401 2599 12399/udp 12400/udp
