@@ -2,6 +2,7 @@
 import asyncio
 import json
 import logging
+import zipfile
 from pathlib import Path
 from urllib.parse import quote
 
@@ -26,6 +27,9 @@ _MISSING_ASSET_WARNED = set()
 
 
 async def asset(session, path):
+    if path == "originals/5956308547863052791/Original.tgs":
+        with zipfile.ZipFile(Path(__file__).parent / "data/pools/Hoarse Horse.zip") as package:
+            return package.read("Original.tgs")
     url = ("https://api.changes.tg/original/" + path.split("/")[1] + ".tgs"
            if path.startswith("originals/") else SOURCE + quote(path))
     async with session.get(url) as response:

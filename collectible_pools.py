@@ -38,11 +38,14 @@ async def pool_material(session, slug):
     local = ROOT / (title + ".zip")
     # A local archived pool may predate the crafted-only models. Refresh it
     # from the source metadata, and use the current source artwork when needed.
-    crafts = await fresh_crafts(session, slug)
+    # The Hoarse Horse snapshot includes the verified craft tiers and animations.
+    # Keep that release consistent even if the live feed changes mid-publication.
+    bundled = slug == "hoarsehorse" and local.exists()
+    crafts = [] if bundled else await fresh_crafts(session, slug)
     if local.exists():
         with zipfile.ZipFile(local) as archive:
             catalog = json.loads(archive.read("catalog.json"))
-            files = {name[:-4]: archive.read(name) for name in archive.namelist() if name.endswith(".tgs")}
+            files = {name[:-4]: archive.read(name) for name in archive.namelist() if name.endswith(".tgs") and name != "Original.tgs"}
     else:
         limit = asyncio.Semaphore(6)
 
