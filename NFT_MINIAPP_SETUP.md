@@ -27,7 +27,7 @@ No Telegram or third-party collectible image files are copied into this project.
 ## Activation
 
 1. Review PR #4 and ensure the automated checks pass before merging it into `feature/market-economy-sync`.
-2. The Railway `risegram` service is configured from that branch and runs behind a domain such as `https://risegram-risegram.up.railway.app`. Verify the deployment is successful after merging.
+2. The Railway `risegram` service is configured from that branch and runs behind a domain such as `https://risegram.up.railway.app`. Verify the deployment is successful after merging.
 3. Check `DB_PATH` is on the persistent Railway `/data` volume and `BOT_TOKEN`, `WEBAPP_URL` are set. Never put `BOT_TOKEN` or `API_SECRET` into a client.
 4. Set `WEBAPP_URL` to the HTTPS app origin if necessary: the bot's **NFT Mini App** button opens the origin's `/miniapp` path. Telegram requires an HTTPS Mini App URL.
 5. Enter the admin screen and publish a trial drop (e.g. 2 units, low RiseStars price) to validate the first purchase in a test account.

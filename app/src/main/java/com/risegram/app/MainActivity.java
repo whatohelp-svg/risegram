@@ -21,7 +21,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
-    private static final String API = "https://risegram-risegram.up.railway.app";
+    private static final String API = "https://risegram.up.railway.app";
     private static final String PREFS = "risegram_session";
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final ExecutorService eventIo = Executors.newSingleThreadExecutor();

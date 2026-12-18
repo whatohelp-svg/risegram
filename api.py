@@ -1076,7 +1076,7 @@ async def sync_mtproto_verification(user_id: int, force: bool = False) -> dict:
 
 async def h_public_link(request: web.Request):
     username = str(request.match_info.get("username", "")).strip().lstrip("@")
-    if (len(username) < 5 or len(username) > 32 or not username[0].isalpha()
+    if (len(username) < 3 or len(username) > 32 or not username[0].isalpha()
             or not username.isascii() or not all(ch.isalnum() or ch == "_" for ch in username)):
         return web.Response(text="Not found", status=404)
     safe_name = html.escape(username)
