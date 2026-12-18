@@ -350,7 +350,7 @@ def main_kb():
         [btn("👥 Мои аккаунты", "accounts:list"), btn("💎 Донат", "donat:hub")],
         [btn("📱 Открыть приложение", web_app=local_miniapp_url(), style="primary")] if local_miniapp_url() else [webapp_button("primary")],
         [btn("🕒 Мои покупки", "menu:purchases"), btn("ℹ️ Как это работает", "menu:help")],
-        [btn("🆘 Поддержка", "menu:support"), btn("Правила проекта", url="https://risegram-risegram-eefed8b4.up.railway.app/rules")],
+        [btn("🆘 Поддержка", "menu:support"), btn("Правила проекта", url="https://risegram.up.railway.app/rules")],
         [btn("⚙️ Настройки", "menu:settings"), btn("✨ Ещё", "menu:more")],
     )
 
@@ -2071,7 +2071,7 @@ async def msg_transfer_amount(message: Message, state: FSMContext, user: dict):
 async def games_hub(event, user: dict):
     if not await need_feature(event, "games"):
         return
-    url = local_miniapp_url().removesuffix("/miniapp") or "https://risegram-risegram.up.railway.app"
+    url = local_miniapp_url().removesuffix("/miniapp") or "https://risegram.up.railway.app"
     await show(
         event,
         "🎮 <b>Игровой зал</b>\n\nCrash Rocket и Хай-Лоу доступны на сайте RiseGram.",

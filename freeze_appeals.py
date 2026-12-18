@@ -24,7 +24,7 @@ import config
 from ui import safe_send
 
 log = logging.getLogger("risegram.freeze_appeals")
-BASE = "https://risegram-risegram.up.railway.app/appeal"
+BASE = "https://risegram.up.railway.app/appeal"
 TICKET = re.compile(r"^[A-Za-z0-9_-]{40,64}$")
 HEADERS = {
     "Cache-Control": "no-store, private",
