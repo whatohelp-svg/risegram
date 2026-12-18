@@ -28,6 +28,10 @@ COPY server/patches/channel-lookup.patch /tmp/channel-lookup.patch
 RUN git apply /tmp/channel-lookup.patch
 COPY server/patches/profile-wallet.patch /tmp/profile-wallet.patch
 RUN git apply /tmp/profile-wallet.patch
+COPY server/patches/money.go /src/internal/rpc/risegram_money.go
+COPY server/patches/chain.go /src/internal/rpc/risegram_chain.go
+COPY server/patches/money.patch /tmp/money.patch
+RUN git apply /tmp/money.patch
 COPY server/patches/signup-channels.patch /tmp/signup-channels.patch
 RUN git apply /tmp/signup-channels.patch
 COPY server/patches/virtual-phone-change.patch /tmp/virtual-phone-change.patch
@@ -119,6 +123,7 @@ EXPOSE 2600
 CMD ["telesrv-admin"]
 
 FROM runtime-base AS server
+ENV TELESRV_WALLET_STATE_DIR=/var/lib/telesrv/wallet/state TELESRV_WALLET_KEY_FILE=/var/lib/telesrv/wallet/keys.key
 USER root
 RUN apk add --no-cache ffmpeg openssl \
     && install -d -o telesrv -g telesrv -m 0750 \
