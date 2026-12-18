@@ -24,7 +24,7 @@ import config
 from ui import safe_send
 
 log = logging.getLogger("risegram.freeze_appeals")
-BASE = "https://risegram.up.railway.app/appeal"
+BASE = "https://flygram.up.railway.app/appeal"
 TICKET = re.compile(r"^[A-Za-z0-9_-]{40,64}$")
 HEADERS = {
     "Cache-Control": "no-store, private",
@@ -91,7 +91,7 @@ async def h_appeal_get(request: web.Request) -> web.Response:
         "и опишите проблему.</p>"
         "<p>Укажите свой юзернейм или ID в FlyGram и причину обращения. "
         "Не отправляйте коды входа и пароли.</p>"
-        '<a href="https://t.me/risegrambot?start=appeal" '
+        '<a href="https://t.me/flygramauthbot?start=appeal" '
         'rel="noreferrer noopener" style="display:block;text-align:center;'
         'background:#278fe1;color:#fff;text-decoration:none;border-radius:12px;'
         'padding:13px;font-size:17px;font-weight:600">Перейти в бот FlyGram</a>'

@@ -26,7 +26,7 @@ class PortalPrivacy(unittest.IsolatedAsyncioTestCase):
     async def test_deletion_and_refund_links(self):
         for path, action in [("/data-requests", "data_request"), ("/refunds", "support")]:
             response = await terms_policy.page(SimpleNamespace(path=path))
-            self.assertIn("https://t.me/risegrambot?start=" + action, response.text)
+            self.assertIn("https://t.me/flygramauthbot?start=" + action, response.text)
             self.assertEqual(response.status, 200)
 
     async def test_private_controls_work_before_login_and_during_maintenance(self):

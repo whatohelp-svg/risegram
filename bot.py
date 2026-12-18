@@ -350,7 +350,7 @@ def main_kb():
         [btn("👥 Мои аккаунты", "accounts:list"), btn("💎 Донат", "donat:hub")],
         [btn("📱 Открыть приложение", web_app=local_miniapp_url(), style="primary")] if local_miniapp_url() else [webapp_button("primary")],
         [btn("🕒 Мои покупки", "menu:purchases"), btn("ℹ️ Как это работает", "menu:help")],
-        [btn("🆘 Поддержка", "menu:support"), btn("Правила проекта", url="https://risegram.up.railway.app/rules")],
+        [btn("🆘 Поддержка", "menu:support"), btn("Правила проекта", url="https://flygram.up.railway.app/rules")],
         [btn("⚙️ Настройки", "menu:settings"), btn("✨ Ещё", "menu:more")],
     )
 
@@ -603,7 +603,7 @@ async def settings_screen(event, user: dict):
         "Закройте и откройте окно ценности подарка заново."
     )
     mark=lambda m:btn(("✓ " if mode==m else "")+GIFT_VALUE_MODES[m],f"set:gift:{m}",style="primary" if mode==m else None)
-    await show(event,text,kb([mark("stars")],[mark("telegram"),mark("real")],[btn("Подписаться на новости", "newsletter:subscribe")],[btn("Отписаться от новостей", url="https://t.me/risegrambot?start=unsubscribe")],back_row()))
+    await show(event,text,kb([mark("stars")],[mark("telegram"),mark("real")],[btn("Подписаться на новости", "newsletter:subscribe")],[btn("Отписаться от новостей", url="https://t.me/flygramauthbot?start=unsubscribe")],back_row()))
 
 @router.callback_query(F.data == "newsletter:subscribe")
 async def subscribe_news(call: CallbackQuery):
@@ -1583,7 +1583,7 @@ async def on_pre_checkout(q: PreCheckoutQuery, ledger_ready: asyncio.Event | Non
         return
     import terms_policy
     if not await terms_policy.purchase_accepted(int(linked["tg_id"])):
-        await q.answer(ok=False,error_message="Примите условия покупки в @risegrambot и повторите оплату")
+        await q.answer(ok=False,error_message="Примите условия покупки в @flygramauthbot и повторите оплату")
         return
     err = await validate_order(linked["tg_id"], original_payload, q.total_amount)
     if err:
@@ -2071,7 +2071,7 @@ async def msg_transfer_amount(message: Message, state: FSMContext, user: dict):
 async def games_hub(event, user: dict):
     if not await need_feature(event, "games"):
         return
-    url = local_miniapp_url().removesuffix("/miniapp") or "https://risegram.up.railway.app"
+    url = local_miniapp_url().removesuffix("/miniapp") or "https://flygram.up.railway.app"
     await show(
         event,
         "🎮 <b>Игровой зал</b>\n\nCrash Rocket и Хай-Лоу доступны на сайте FlyGram.",

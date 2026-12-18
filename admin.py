@@ -1802,7 +1802,7 @@ async def on_input(message: Message, state: FSMContext, user: dict):
 async def run_broadcast(bot: Bot, text: str):
     ids = await db.newsletter_recipients()
     ok = fail = 0
-    markup = kb([btn("Отписаться от новостей", url="https://t.me/risegrambot?start=unsubscribe")])
+    markup = kb([btn("Отписаться от новостей", url="https://t.me/flygramauthbot?start=unsubscribe")])
     for chat_id in ids:
         if not await db.scalar("SELECT 1 FROM newsletter_subscribers WHERE telegram_chat_id=?", (chat_id,)):
             continue
