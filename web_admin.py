@@ -217,7 +217,7 @@ async def console(request):
         nav = navigation(owner, pending)
         if offline:
             nav = [item for item in nav if item["action"] == "adm:stats"]
-            result["notice"] = "База RiseGram недоступна. Доступна статистика бота. Изменения временно приостановлены."
+            result["notice"] = "База FlyGram недоступна. Доступна статистика бота. Изменения временно приостановлены."
         if is_summary:
             if session.screen["text"] or session.screen["buttons"] or await fsm.get_state():
                 await fsm.clear()

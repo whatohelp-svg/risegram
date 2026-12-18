@@ -67,7 +67,7 @@ class AdminWebsite(AioHTTPTestCase):
         response = await self.post("login", {"code": panel.issue_code(config.OWNER_TELEGRAM_ID)})
         self.cookie = f"{panel.COOKIE}={response.cookies[panel.COOKIE].value}"
         overview = await (await self.post("console", {"mode": "overview"})).json()
-        self.assertIn("База RiseGram", overview["notice"])
+        self.assertIn("База FlyGram", overview["notice"])
         self.assertEqual([b["action"] for b in overview["nav"]], ["adm:stats"])
         self.assertEqual((await self.post("console", {"mode": "action", "value": "adm:maint"})).status, 503)
         self.assertEqual((await self.post("console", {"mode": "logout"})).status, 200)

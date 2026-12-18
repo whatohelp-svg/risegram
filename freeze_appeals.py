@@ -1,4 +1,4 @@
-"""HTTPS appeal guide and legacy form endpoint for frozen RiseGram accounts.
+"""HTTPS appeal guide and legacy form endpoint for frozen FlyGram accounts.
 
 The stock Android freeze sheet opens links in a WebView and cannot handle
 tg:// URLs. Use one unguessable, per-freeze capability URL, validated against
@@ -89,12 +89,12 @@ async def h_appeal_get(request: web.Request) -> web.Response:
         "<p>Чтобы оспорить заморозку аккаунта, перейдите по кнопке ниже, "
         "нажмите «Старт» (если потребуется), затем выберите «🆘 Поддержка» "
         "и опишите проблему.</p>"
-        "<p>Укажите свой юзернейм или ID в RiseGram и причину обращения. "
+        "<p>Укажите свой юзернейм или ID в FlyGram и причину обращения. "
         "Не отправляйте коды входа и пароли.</p>"
         '<a href="https://t.me/risegrambot?start=appeal" '
         'rel="noreferrer noopener" style="display:block;text-align:center;'
         'background:#278fe1;color:#fff;text-decoration:none;border-radius:12px;'
-        'padding:13px;font-size:17px;font-weight:600">Перейти в бот RiseGram</a>'
+        'padding:13px;font-size:17px;font-weight:600">Перейти в бот FlyGram</a>'
     ))
 
 
@@ -146,7 +146,7 @@ async def h_appeal_post(request: web.Request) -> web.Response:
 
     try:
         text = (f"❄️ <b>Обращение о заморозке #{appeal_id}</b>\n"
-                f"RiseGram ID: <code>{user_id}</code>\n"
+                f"FlyGram ID: <code>{user_id}</code>\n"
                 f"<b>Текст:</b>\n{html.escape(message)}\n\n"
                 "Ответьте пользователю из внутреннего аккаунта поддержки @support")
         notified = await safe_send(request.app["bot"], config.OWNER_ID, text)
@@ -157,7 +157,7 @@ async def h_appeal_post(request: web.Request) -> web.Response:
         log.exception("Appeal saved, staff Telegram notification failed")
     return _page("✅ Обращение принято", (
         "<p>Заявка №" + str(appeal_id) +
-        " сохранена и передана в очередь поддержки RiseGram</p>"
+        " сохранена и передана в очередь поддержки FlyGram</p>"
         "<p>Аккаунт остаётся замороженным до решения модерации</p>"
     ))
 

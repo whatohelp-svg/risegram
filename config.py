@@ -1,4 +1,4 @@
-"""config.py — настройки RiseGram Ecosystem.
+"""config.py — настройки FlyGram Ecosystem.
 
 Всё секретное берётся из переменных окружения (Railway -> Variables), в коде токенов нет.
 
@@ -25,7 +25,7 @@ def _int(name: str, default: int) -> int:
 
 
 BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
-OWNER_ID = _int("OWNER_ACCOUNT_ID", 1)  # internal RiseGram account key
+OWNER_ID = _int("OWNER_ACCOUNT_ID", 1)  # internal FlyGram account key
 OWNER_TELEGRAM_ID = _int("OWNER_TELEGRAM_ID", 7206852053)  # private bot delivery link
 
 
@@ -48,7 +48,7 @@ WEBAPP_URL = os.getenv("WEBAPP_URL", "").strip()
 API_SECRET = os.getenv("API_SECRET", "").strip()
 PORT = _int("PORT", 8080)
 
-BRAND = "RiseGram"
+BRAND = "FlyGram"
 CURRENCY_NAME = "RiseStars"
 GRAM_TO_RISESTARS = 100  # 1 Gram = 100 RiseStars
 
@@ -143,7 +143,7 @@ MARKET_MAX_PRICE = 1_000_000_000.0
 MARKET_PAGE = 6
 
 # ── Владелец: обычный кошелёк ───────────────────────────────────────────────
-# Стартовые значения совпадают с текущим RiseGram wallet в Android-клиенте.
+# Стартовые значения совпадают с текущим FlyGram wallet в Android-клиенте.
 OWNER_START_RISESTARS = 1_000.0
 OWNER_START_GRAM = 10.0
 INFINITE = 1e15  # legacy sentinel; owner balances are no longer infinite

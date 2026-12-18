@@ -76,13 +76,13 @@ async def preview(message:Message,user:dict,*,menu_args=None):
         return await message.answer("⭐ Управление звёздами поста\n/poststars t.me/канал/2\n/removepoststars t.me/канал/2 1000\n\nУдаляются только административные начисления. Чужие платные реакции остаются.")
     match=LINK.fullmatch(args[1])
     if not match or int(match[2])>2147483647:
-        return await message.answer("Укажи ссылку на пост RiseGram, например t.me/rise_gram/2")
+        return await message.answer("Укажи ссылку на пост FlyGram, например t.me/rise_gram/2")
     if len(args)==3 and (not args[2].isascii() or not args[2].isdigit() or not 1<=len(args[2])<=10 or not 0<int(args[2])<=2147483647):
         return await message.answer("Укажи положительное целое количество звёзд")
     try:
         uid=await identity(message,user)
         if not uid:
-            return await message.answer("Не удалось подтвердить связь с аккаунтом RiseGram. Войди в клиент и открой бота заново")
+            return await message.answer("Не удалось подтвердить связь с аккаунтом FlyGram. Войди в клиент и открой бота заново")
         name,mid=match[1].lower(),int(match[2])
         async with economy.transaction() as conn:
             c=await find(conn,name,mid,uid)

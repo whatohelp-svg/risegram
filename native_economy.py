@@ -51,12 +51,12 @@ async def account(user):
     # Native services apply their configured starting grant on first use.
     from api import native_wallet
     if not user or await native_wallet(user) is None:
-        raise WalletError("Сначала войдите с этим номером в клиент RiseGram.")
+        raise WalletError("Сначала войдите с этим номером в клиент FlyGram.")
     async with transaction() as conn:
         row = await (await conn.execute("SELECT id FROM users WHERE phone=%s AND deleted_at IS NULL",
                                         (user["phone_digits"],))).fetchone()
     if not row:
-        raise WalletError("Аккаунт RiseGram не найден.")
+        raise WalletError("Аккаунт FlyGram не найден.")
     return row["id"]
 
 

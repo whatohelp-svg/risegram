@@ -1,4 +1,4 @@
-"""Native RiseGram bot transport (private chats, first phase).
+"""Native FlyGram bot transport (private chats, first phase).
 
 No Telegram token or Telegram session is required. This module deliberately
 supports a subset of the Telegram Bot API compatible with aiogram polling.
@@ -187,10 +187,10 @@ async def create_bot(request: web.Request):
         return _err("Username must end with bot and be 8-34 characters")
     if not 1 <= len(name) <= 80:
         return _err("Name must be 1-80 characters")
-    # Reserve the first-party TypeVirt identity for RiseGram's configured owner.
+    # Reserve the first-party TypeVirt identity for FlyGram's configured owner.
     if username == "typevirtbot" and int(user["tg_id"]) != int(config.OWNER_ID):
-        return _err("This username is reserved for the RiseGram owner", 403)
-    # Avoid stealing an ordinary RiseGram username.
+        return _err("This username is reserved for the FlyGram owner", 403)
+    # Avoid stealing an ordinary FlyGram username.
     taken = await db.scalar(
         """SELECT COUNT(*) FROM users WHERE lower(username)=?
            OR lower(active_username)=?""", (username, username), 0,

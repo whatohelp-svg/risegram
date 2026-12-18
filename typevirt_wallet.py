@@ -128,7 +128,7 @@ async def handle(request):
             row = await (await conn.execute("UPDATE risegram_typevirt_wallet SET balance=balance+%s,updated_at=now() WHERE user_id=%s RETURNING balance",(delta,uid))).fetchone()
             native = await (await conn.execute("SELECT balance FROM stars_balances WHERE user_id=%s",(uid,))).fetchone()
             if not native and action not in ("gimp","gdon"):
-                raise economy.WalletError("Нет активного кошелька RiseGram")
+                raise economy.WalletError("Нет активного кошелька FlyGram")
             native_after=int(native["balance"]) if native else 0
             await conn.execute("""INSERT INTO risegram_typevirt_wallet_receipts(command_key,user_id,action,amount,balance_after,native_after)
                 VALUES(%s,%s,%s,%s,%s,%s)""",(key,uid,action,amount,row["balance"],native_after))

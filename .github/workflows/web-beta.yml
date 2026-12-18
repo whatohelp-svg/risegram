@@ -1,4 +1,4 @@
-name: RiseGram Web beta build
+name: FlyGram Web beta build
 on:
   push:
     branches: [risegram/platform-portal]
@@ -23,15 +23,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Configure RiseGram Web A
+      - name: Configure FlyGram Web A
         run: |
           python3 web-client/configure.py web-upstream
           git -C web-upstream apply "$GITHUB_WORKSPACE/web-client/regular-gift-quantity.patch" "$GITHUB_WORKSPACE/web-client/phone-auth.patch" "$GITHUB_WORKSPACE/web-client/internal-wallet.patch"
       - name: Build full Web A client
         working-directory: web-upstream
         env:
-          APP_NAME: RiseGram
-          APP_TITLE: RiseGram
+          APP_NAME: FlyGram
+          APP_TITLE: FlyGram
           BASE_URL: https://risegram.up.railway.app/web/
           TELESRV_WEB_DC_HOST: risegram.up.railway.app
           TELESRV_WEB_DC_PORT: '443'
@@ -39,13 +39,13 @@ jobs:
           TELEGRAM_API_HASH: ${{ vars.RISEGRAM_WEB_API_HASH }}
         run: |
           set -euo pipefail
-          # The private RiseGram MTProto server uses the API ID as client
+          # The private FlyGram MTProto server uses the API ID as client
           # metadata, not a Telegram account credential. These placeholders
           # are for an unpublished experimental artifact only.
           if [ -z "$TELEGRAM_API_ID" ] && [ -z "$TELEGRAM_API_HASH" ]; then
             export TELEGRAM_API_ID=100000
             export TELEGRAM_API_HASH=00000000000000000000000000000000
-            echo "::notice::Using isolated RiseGram beta client identifiers; do not publish until authentication is verified."
+            echo "::notice::Using isolated FlyGram beta client identifiers; do not publish until authentication is verified."
           fi
           [[ "$TELEGRAM_API_ID" =~ ^[1-9][0-9]*$ ]]
           [[ "$TELEGRAM_API_HASH" =~ ^[a-fA-F0-9]{32}$ ]]
@@ -57,6 +57,6 @@ jobs:
           npm run build:production
       - uses: actions/upload-artifact@v4
         with:
-          name: RiseGram-Web-experimental
+          name: FlyGram-Web-experimental
           path: web-upstream/dist/
           if-no-files-found: error

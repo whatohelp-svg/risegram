@@ -17,13 +17,13 @@ from issuer_marks import command
 LOG=logging.getLogger("risegram.roles")
 OWNER=1780243200
 ROLES={
-    "developer":("RiseGram Developer","Официальный аккаунт разработчика «RiseGram»."),
-    "tester":("RiseGram Tester","Официальный аккаунт тестера «RiseGram»."),
-    "moderator":("RiseGram Moderator","Официальный аккаунт модератора «RiseGram»."),
-    "media":("RiseGram Media","Официальный медиа-партнёр «RiseGram»."),
-    "admin":("RiseGram Admin","Официальный аккаунт администратора «RiseGram»."),
-    "headadmin":("RiseGram Head Admin","Официальный аккаунт главного администратора «RiseGram»."),
-    "support":("RiseGram Support","Официальный аккаунт поддержки «RiseGram»."),
+    "developer":("RiseGram Developer","Официальный аккаунт разработчика «FlyGram»."),
+    "tester":("RiseGram Tester","Официальный аккаунт тестера «FlyGram»."),
+    "moderator":("RiseGram Moderator","Официальный аккаунт модератора «FlyGram»."),
+    "media":("RiseGram Media","Официальный медиа-партнёр «FlyGram»."),
+    "admin":("RiseGram Admin","Официальный аккаунт администратора «FlyGram»."),
+    "headadmin":("RiseGram Head Admin","Официальный аккаунт главного администратора «FlyGram»."),
+    "support":("RiseGram Support","Официальный аккаунт поддержки «FlyGram»."),
     "hold":("Hold","Аккаунт верифицирован организацией «Hold»."),
 }
 

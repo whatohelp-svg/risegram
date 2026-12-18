@@ -27,7 +27,7 @@ async def setup():
 def alias_from(raw):
     alias = raw.strip().lower().removeprefix("@").removeprefix("https://t.me/").removeprefix("t.me/").rstrip("/")
     if not re.fullmatch(r"[a-z][a-z0-9_]{0,31}", alias):
-        raise ValueError("Укажите @имя публичной группы или канала RiseGram.")
+        raise ValueError("Укажите @имя публичной группы или канала FlyGram.")
     return alias
 
 
@@ -49,12 +49,12 @@ async def add(actor, raw):
         async with native.native_session() as session:
             async with session.get(native.base() + "/v1/channels/resolve-username", params={"username": alias}) as response:
                 if response.status != 200:
-                    raise ValueError("Сервер RiseGram не подтвердил адрес пространства.")
+                    raise ValueError("Сервер FlyGram не подтвердил адрес пространства.")
                 result = await response.json(content_type=None)
     except (ClientError, TimeoutError) as exc:
-        raise ValueError("Сервер RiseGram временно недоступен.") from exc
+        raise ValueError("Сервер FlyGram временно недоступен.") from exc
     if not result.get("found") or not (result.get("megagroup") or result.get("broadcast")):
-        raise ValueError("Публичная группа или канал с таким именем не найдены в RiseGram.")
+        raise ValueError("Публичная группа или канал с таким именем не найдены в FlyGram.")
     channel_id = int(result["channel_id"])
     group = bool(result["megagroup"])
     if alias in DEFAULTS and DEFAULTS[alias][1] != group:

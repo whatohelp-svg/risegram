@@ -1,24 +1,24 @@
-<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>RiseGram · Панель управления</title><meta name="theme-color" content="#141414"><link rel="icon" type="image/svg+xml" href="/risegram-mark.svg"><link rel="stylesheet" href="/glass.css"><link rel="stylesheet" href="/admin/panel.css"><script defer src="/admin/panel.js"></script></head>
-<body><div class="glass-field" aria-hidden="true"></div><main id="login"><form id="auth" class="card liquid-glass rise-in"><div class="brand"><img class="glass-mark" src="/risegram-mark.svg" alt=""> RiseGram</div><h1 id="authTitle">Вход в панель</h1><p>Введите код из личного чата с ботом RiseGram. Получить код можно командой <strong>/webadmin</strong>.</p>
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>FlyGram · Панель управления</title><meta name="theme-color" content="#141414"><link rel="icon" type="image/svg+xml" href="/risegram-mark.svg"><link rel="stylesheet" href="/glass.css"><link rel="stylesheet" href="/admin/panel.css"><script defer src="/admin/panel.js"></script></head>
+<body><div class="glass-field" aria-hidden="true"></div><main id="login"><form id="auth" class="card liquid-glass rise-in"><div class="brand"><img class="glass-mark" src="/risegram-mark.svg" alt=""> FlyGram</div><h1 id="authTitle">Вход в панель</h1><p>Введите код из личного чата с ботом FlyGram. Получить код можно командой <strong>/webadmin</strong>.</p>
 <fieldset class="otp"><legend>Одноразовый код</legend><div class="otp-stage"><div class="otp-fields">
 <input aria-label="Часть 1 из 4" autocomplete="one-time-code" autocapitalize="none" spellcheck="false" pattern="[0-9a-fA-F]{5}" required placeholder="·····"><input aria-label="Часть 2 из 4" autocomplete="off" autocapitalize="none" spellcheck="false" pattern="[0-9a-fA-F]{5}" required placeholder="·····"><input aria-label="Часть 3 из 4" autocomplete="off" autocapitalize="none" spellcheck="false" pattern="[0-9a-fA-F]{5}" required placeholder="·····"><input aria-label="Часть 4 из 4" autocomplete="off" autocapitalize="none" spellcheck="false" pattern="[0-9a-fA-F]{5}" required placeholder="·····">
 </div><div class="otp-orbit" aria-hidden="true"><i></i><i></i><i></i><i></i></div><div class="otp-check" aria-hidden="true">✓</div></div></fieldset>
 <button class="glass-button primary" id="authSubmit">Подтвердить вход</button><output id="loginError" role="status"></output></form></main>
 <div id="app" hidden>
 <aside class="liquid-glass">
-  <div class="brand"><img class="glass-mark" src="/risegram-mark.svg" alt=""> RiseGram</div>
+  <div class="brand"><img class="glass-mark" src="/risegram-mark.svg" alt=""> FlyGram</div>
   <button id="overviewNav" type="button">Обзор</button>
   <label for="search">Инструменты</label><input type="search" id="search" placeholder="Найти раздел" autocomplete="off">
   <nav id="nav" aria-label="Разделы админки"></nav>
 </aside>
 <main class="workspace" aria-labelledby="title">
-  <header class="topbar liquid-glass"><div>Панель RiseGram <span id="access"></span></div><button class="glass-button" id="logout">Выйти</button></header>
+  <header class="topbar liquid-glass"><div>Панель FlyGram <span id="access"></span></div><button class="glass-button" id="logout">Выйти</button></header>
   <section class="section-heading" id="sectionHeading">
     <div class="section-copy"><p id="sectionGroup" class="kicker"></p><h1 id="title" tabindex="-1">Обзор</h1><p id="sectionDescription"></p></div>
     <div id="sectionSymbol" aria-hidden="true"></div>
   </section>
   <output id="notice" role="status"></output>
-  <section id="overview" aria-label="Показатели RiseGram">
+  <section id="overview" aria-label="Показатели FlyGram">
     <div class="metrics" id="metrics"></div>
     <div class="charts">
       <article class="card"><div class="heading"><h2>Регистрации</h2><small>Последние 7 дней · UTC</small></div><div id="bars"></div></article>

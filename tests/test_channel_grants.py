@@ -122,7 +122,7 @@ class ChannelGrantTests(unittest.IsolatedAsyncioTestCase):
                 await admin.grant_channel_username(self.message("/grantverify @group risegram"))
                 payload = session.post.call_args.kwargs["json"]
                 self.assertTrue(payload["description"].startswith(expected))
-                self.assertIn("RiseGram", payload["description"])
+                self.assertIn("FlyGram", payload["description"])
 
     async def test_numeric_group_requires_type_before_granting_mark(self):
         with patch.object(admin.config, "MTPROTO_ADMIN_API_URL", "https://example.invalid"), \

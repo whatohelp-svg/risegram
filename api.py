@@ -1,4 +1,4 @@
-"""HTTP API shared by the RiseGram bot and native client.
+"""HTTP API shared by the FlyGram bot and native client.
 
 The bot and client use the same SQLite database on the Railway /data volume.
 Never put API_SECRET or BOT_TOKEN in the APK. Login codes are delivered privately
@@ -146,7 +146,7 @@ async def core_request_code(bot, phone: str) -> tuple[int, dict]:
     # Deliberately identical response for unknown, banned and disabled accounts.
     if not user or user["banned"] or not await db.is_feature_on("auth_numbers"):
         return 200, {"ok": True}
-    # tg_id is the internal RiseGram key; Telegram is only the private delivery channel.
+    # tg_id is the internal FlyGram key; Telegram is only the private delivery channel.
     # Refresh owned collectible usernames using the assigned +888 number only.
     # Missing MTProto accounts are handled on the bot's next update after sign-in.
     await sync_collectible_usernames(int(user["tg_id"]))
@@ -984,7 +984,7 @@ async def self_profile(user):
 
 
 async def sync_mtproto_verification(user_id: int, force: bool = False) -> dict:
-    """Mirror the RiseGram bot's verified flag onto its native MTProto peer."""
+    """Mirror the FlyGram bot's verified flag onto its native MTProto peer."""
     base = str(getattr(config, "MTPROTO_ADMIN_API_URL", "") or "").rstrip("/")
     token = str(getattr(config, "MTPROTO_ADMIN_API_TOKEN", "") or "")
     if not base or not token or int(user_id) <= 0:
@@ -1037,7 +1037,7 @@ async def sync_mtproto_verification(user_id: int, force: bool = False) -> dict:
                 payload = {
                     "command_id": f"risegram-verified-{int(user_id)}-{time.time_ns()}",
                     "actor": "risegram-bot",
-                    "reason": "Synchronize RiseGram account verification with native MTProto",
+                    "reason": "Synchronize FlyGram account verification with native MTProto",
                     "dry_run": False,
                     "user_id": int(resolved["user_id"]),
                     "verified": verified,
@@ -1061,7 +1061,7 @@ async def sync_mtproto_verification(user_id: int, force: bool = False) -> dict:
                     from issuer_marks import command
                     # Revoking or changing an issuer must remove the *old* mark
                     # before granting a new one. Otherwise a stale Major mark
-                    # may remain when RiseGram is selected (or vice versa).
+                    # may remain when FlyGram is selected (or vice versa).
                     if old and str(old) != str(bot_id or ""):
                         await command(session, "/v1/botverification/marks/revoke",
                                       f"rg-user-mark-revoke-{native_peer}-{time.time_ns()}", {
@@ -1071,11 +1071,11 @@ async def sync_mtproto_verification(user_id: int, force: bool = False) -> dict:
                         await db.set_meta(mark_key, "")
                     if bot_id:
                         if user.get("verified_major") and user.get("verified_risegram"):
-                            description = "Аккаунт верифицирован организациями «RiseGram» и «Major»."
+                            description = "Аккаунт верифицирован организациями «FlyGram» и «Major»."
                         elif user.get("verified_major"):
                             description = "Аккаунт верифицирован организацией «Major»."
                         else:
-                            description = "Аккаунт верифицирован организацией «RiseGram»."
+                            description = "Аккаунт верифицирован организацией «FlyGram»."
                         await command(session, "/v1/botverification/marks/grant",
                                       f"rg-user-mark-grant-{native_peer}-{time.time_ns()}", {
                                           "verifier_bot_id": int(bot_id),
@@ -1087,7 +1087,7 @@ async def sync_mtproto_verification(user_id: int, force: bool = False) -> dict:
             _verification_sync_last[int(user_id)] = time.monotonic()
             return {"configured": True, "synced": True}
         except Exception:
-            log.exception("MTProto verification sync failed for RiseGram user %s", user_id)
+            log.exception("MTProto verification sync failed for FlyGram user %s", user_id)
             _verification_sync_last[int(user_id)] = time.monotonic() - 270
             return {"configured": True, "synced": False, "error": True}
 
@@ -1102,12 +1102,12 @@ async def h_public_link(request: web.Request):
     if len(start) > 64 or not start.isascii() or any(not (ch.isalnum() or ch in "-_") for ch in start):
         return web.Response(text="Invalid start parameter", status=400)
     deep_link = html.escape(f"tg://resolve?domain={username}" + (f"&start={start}" if start else ""), quote=True)
-    page = f"""<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>@{safe_name} — RiseGram</title><meta name="theme-color" content="#17232f"><style>body{{margin:0;background:#17232f;color:#fff;font:16px Arial,sans-serif;display:grid;min-height:100vh;place-items:center}}main{{max-width:420px;padding:32px;text-align:center}}a{{display:inline-block;margin-top:18px;padding:13px 22px;border-radius:14px;background:#229ed9;color:white;text-decoration:none;font-weight:700}}</style><main><h1>RiseGram</h1><p>Открыть <b>@{safe_name}</b> в приложении RiseGram</p><a href="{deep_link}">Открыть в RiseGram</a></main></html>"""
+    page = f"""<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>@{safe_name} — FlyGram</title><meta name="theme-color" content="#17232f"><style>body{{margin:0;background:#17232f;color:#fff;font:16px Arial,sans-serif;display:grid;min-height:100vh;place-items:center}}main{{max-width:420px;padding:32px;text-align:center}}a{{display:inline-block;margin-top:18px;padding:13px 22px;border-radius:14px;background:#229ed9;color:white;text-decoration:none;font-weight:700}}</style><main><h1>FlyGram</h1><p>Открыть <b>@{safe_name}</b> в приложении FlyGram</p><a href="{deep_link}">Открыть в FlyGram</a></main></html>"""
     return web.Response(text=page, content_type="text/html", charset="utf-8")
 
 
 
-# A signed Telegram Mini App identity is separate from the RiseGram account
+# A signed Telegram Mini App identity is separate from the FlyGram account
 # number and the bot-delivered one-time code. Never trust initDataUnsafe alone.
 def _miniapp_telegram_id(raw: str) -> int | None:
     if not isinstance(raw,str) or not raw or len(raw)>8192 or not config.BOT_TOKEN:
@@ -1178,12 +1178,12 @@ async def h_local_inventory(request: web.Request):
     return web.json_response({"ok":True,"items":items})
 
 async def h_native_only(request: web.Request):
-    return web.json_response({"ok":False,"error":"Откройте нативный раздел в приложении RiseGram."}, status=410)
+    return web.json_response({"ok":False,"error":"Откройте нативный раздел в приложении FlyGram."}, status=410)
 
 async def h_index(request: web.Request):
     index_path = Path(__file__).with_name("index.html")
     if not index_path.is_file():
-        return web.Response(text="RiseGram UI not found", status=404)
+        return web.Response(text="FlyGram UI not found", status=404)
     return web.FileResponse(index_path)
 
 
@@ -1357,7 +1357,7 @@ async def sync_collectible_usernames(user_id: int) -> dict:
         _username_sync_fingerprints[int(user_id)] = fingerprint
         _username_sync_last[int(user_id)] = time.monotonic()
         if synced:
-            log.info("MTProto collectible usernames synced for RiseGram account %s: %s", user.get("rise_id"), synced)
+            log.info("MTProto collectible usernames synced for FlyGram account %s: %s", user.get("rise_id"), synced)
         return {"synced": synced, "skipped": skipped, "configured": True}
 
 
@@ -1584,7 +1584,7 @@ async def h_desktop(request: web.Request):
 
 async def h_retired_web(request: web.Request):
     return web.json_response(
-        {"ok": False, "error": "RiseGram web client is discontinued; use the native Android app"},
+        {"ok": False, "error": "FlyGram web client is discontinued; use the native Android app"},
         status=410,
         headers={"Cache-Control": "no-store"},
     )

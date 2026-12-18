@@ -41,7 +41,7 @@ def sqltime(value: datetime) -> str:
 def parse_phone(text: str) -> str:
     raw = (text or "").strip()
     if not raw or any(c not in "+0123456789 ()-" for c in raw):
-        raise RecoveryError("Укажи полный номер RiseGram, включая код страны")
+        raise RecoveryError("Укажи полный номер FlyGram, включая код страны")
     digits = db.digits_of(raw)
     if not 7 <= len(digits) <= 15:
         raise RecoveryError("Номер должен содержать 7–15 цифр")
@@ -115,7 +115,7 @@ async def native_action(path: str, key: str, actor: int, fields: dict) -> dict:
         raise RecoveryError("MTProto Admin API недоступен")
     payload = {
         "command_id": key, "actor": "risegram-admin-archive-" + str(actor),
-        "reason": "Recoverable account removal managed by RiseGram", **fields,
+        "reason": "Recoverable account removal managed by FlyGram", **fields,
     }
     async with ClientSession(timeout=TIMEOUT, headers={
         "Authorization": "Bearer " + config.MTPROTO_ADMIN_API_TOKEN
