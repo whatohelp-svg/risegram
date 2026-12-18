@@ -7,7 +7,7 @@ let token = sessionStorage.getItem('risegram-service-session');
 
 const errors = {
   invalid_code: 'Проверьте код из бота.',
-  terms_acceptance_required: 'Примите условия в боте RiseGram и запросите код заново.',
+  terms_acceptance_required: 'Примите условия в боте FlyGram и запросите код заново.',
   market_disabled: 'Маркет временно закрыт.',
   unauthorized: 'Сессия истекла. Войдите снова.',
 };
@@ -89,10 +89,10 @@ function signOut() {
 
 function login() {
   content.replaceChildren();
-  const loginPanel = panel('Вход в RiseGram');
+  const loginPanel = panel('Вход в FlyGram');
   loginPanel.classList.add('login-panel');
   const form = element('form', '', loginPanel);
-  const info = element('p', 'Для входа нужен виртуальный номер RiseGram и одноразовый код. ', form);
+  const info = element('p', 'Для входа нужен виртуальный номер FlyGram и одноразовый код. ', form);
   element('a', 'Условия использования', info).href = '/terms';
   info.append(' · ');
   element('a', 'Обработка данных', info).href = '/privacy';
@@ -102,7 +102,7 @@ function login() {
   consent.type = 'checkbox';
   consent.required = true;
   consentLabel.append('Принимаю условия использования и ознакомился с политикой обработки данных.');
-  const phone = input(form, 'Номер RiseGram', { type: 'tel', autocomplete: 'tel' });
+  const phone = input(form, 'Номер FlyGram', { type: 'tel', autocomplete: 'tel' });
   const code = input(form, 'Код из бота', { inputMode: 'numeric', autocomplete: 'one-time-code' });
   code.parentElement.hidden = true;
   code.disabled = true;
@@ -115,7 +115,7 @@ function login() {
       code.parentElement.hidden = false;
       code.focus();
       form.querySelector('button').textContent = 'Войти';
-      status.textContent = 'Проверьте сообщения в боте RiseGram.';
+      status.textContent = 'Проверьте сообщения в боте FlyGram.';
       return;
     }
     const data = await request('auth/verify', { phone: requestedPhone, code: code.value });
@@ -135,7 +135,7 @@ function login() {
 function wallet(user) {
   const card = element('section');
   card.className = 'wallet-card rise-in';
-  element('span', 'RiseGram · Баланс', card);
+  element('span', 'FlyGram · Баланс', card);
   const gram = element('strong', '', card);
   const stars = element('span', '', card);
   function showBalance(balances) {
@@ -389,7 +389,7 @@ async function openService() {
 }
 
 if (onPages) {
-  const link = element('a', 'Открыть в RiseGram');
+  const link = element('a', 'Открыть в FlyGram');
   link.className = 'glass-button primary';
   link.href = production + '/' + service + '/';
 } else if (token) {

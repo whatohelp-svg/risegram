@@ -76,13 +76,13 @@ index 0000000..c3ebf53
 +  ));
 +  const accessHash = user?.accessHash;
 +  if (!user || accessHash === undefined || user.self || user.bot || user.deleted) {
-+    throw new Error('Выберите другого пользователя RiseGram.');
++    throw new Error('Выберите другого пользователя FlyGram.');
 +  }
 +  const input = new GramJs.InputUser({ userId: user.id, accessHash });
 +  const links = await walletRequest(new GramJs.wallet.GetUserAddresses({ id: [input], addresses: [] }));
 +  if (!(links instanceof GramJs.wallet.UserAddresses)) throw new Error('Кошелёк получателя недоступен.');
 +  const wallet = links.addresses.find((entry) => entry.userId === user.id);
-+  if (!wallet?.address) throw new Error('У получателя ещё нет кошелька RiseGram.');
++  if (!wallet?.address) throw new Error('У получателя ещё нет кошелька FlyGram.');
 +  return { input, wallet };
 +}
 +
@@ -326,7 +326,7 @@ index 0000000..62a0db8
 +
 +  return (
 +    <Modal
-+      title="Кошелёк RiseGram"
++      title="Кошелёк FlyGram"
 +      isOpen={isOpen}
 +      isSlim
 +      hasCloseButton
@@ -335,7 +335,7 @@ index 0000000..62a0db8
 +      <div className={styles.content}>
 +        {!wallet && <p>Загрузка кошелька…</p>}
 +        {wallet?.status === 'disabled' && <p>Переводы GRAM пока отключены на сервере.</p>}
-+        {wallet?.status === 'unavailable' && <p>Кошелёк недоступен. Откройте его в приложении RiseGram.</p>}
++        {wallet?.status === 'unavailable' && <p>Кошелёк недоступен. Откройте его в приложении FlyGram.</p>}
 +        {wallet?.status === 'ready' && (
 +          <>
 +            <div className={styles.balance}>

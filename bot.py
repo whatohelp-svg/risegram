@@ -1,4 +1,4 @@
-"""bot.py — основной бот RiseGram: авторизация, магазин (Telegram Stars), номера, NFT, игры.
+"""bot.py — основной бот FlyGram: авторизация, магазин (Telegram Stars), номера, NFT, игры.
 
 Запуск:  python bot.py
 Админка: владелец /owner, администраторы и тестеры /admin.
@@ -143,13 +143,13 @@ class GuardMiddleware(BaseMiddleware):
                 from aiohttp.web import HTTPForbidden
                 import admin
                 if panel_command == "/owner" and not config.is_owner_telegram(tg_user.id):
-                    return await event.answer("Эта команда доступна владельцам RiseGram.")
+                    return await event.answer("Эта команда доступна владельцам FlyGram.")
                 if config.is_owner_telegram(tg_user.id) and not is_cb:
                     await db.get_or_create_user(tg_user.id, tg_user.full_name or "User", tg_user.username)
                 try:
                     user = await account(tg_user.id)
                 except HTTPForbidden:
-                    return await _reply_block(event, "Вход в панель доступен администраторам RiseGram.")
+                    return await _reply_block(event, "Вход в панель доступен администраторам FlyGram.")
                 if panel_command == "/webadmin":
                     return await admin.web_admin_login(event)
                 if searching:
@@ -184,7 +184,7 @@ class GuardMiddleware(BaseMiddleware):
                     return await read_sections[action](event)
                 if action == "adm:noop":
                     return
-                return await show(event, "Для этого действия требуется подключение к базе RiseGram.", kb(admin.home_row()))
+                return await show(event, "Для этого действия требуется подключение к базе FlyGram.", kb(admin.home_row()))
             if action == "menu:support" and state:
                 await event.answer()
                 return await cb_support(event, state)
@@ -217,7 +217,7 @@ class GuardMiddleware(BaseMiddleware):
                 return await event.answer("Раздел временно недоступен. Поддержка доступна по /support.", show_alert=True)
             import terms_policy
             return await show(event,
-                "RiseGram работает в ограниченном режиме. Вход и операции с балансом временно недоступны. "
+                "FlyGram работает в ограниченном режиме. Вход и операции с балансом временно недоступны. "
                 "Чтобы написать в поддержку, отправьте /support.",
                 kb([btn("Написать в поддержку", "menu:support")],
                                 [btn("Открыть сайт", url=terms_policy.BASE)],
@@ -242,7 +242,7 @@ class GuardMiddleware(BaseMiddleware):
             await sync_collectible_usernames(int(user["tg_id"]))
             await sync_mtproto_verification(int(user["tg_id"]))
         except Exception:
-            logging.getLogger("risegram.bot").debug("RiseGram account sync deferred", exc_info=True)
+            logging.getLogger("risegram.bot").debug("FlyGram account sync deferred", exc_info=True)
         if isinstance(event, Message) and event.successful_payment:
             # Деньги уже списаны Telegram: товар выдаём всегда, даже при бане или техработах,
             # иначе человек заплатил бы и ничего не получил (и возврата тоже не было бы).
@@ -251,7 +251,7 @@ class GuardMiddleware(BaseMiddleware):
                 await sync_collectible_usernames(int(user["tg_id"]))
                 await sync_mtproto_verification(int(user["tg_id"]), force=True)
             except Exception:
-                logging.getLogger("risegram.bot").debug("post-payment RiseGram sync deferred", exc_info=True)
+                logging.getLogger("risegram.bot").debug("post-payment FlyGram sync deferred", exc_info=True)
             return result
         is_admin = config.is_owner_telegram(tg_user.id) or await db.is_admin(int(user["tg_id"]))
         data["is_admin"] = is_admin
@@ -298,11 +298,11 @@ async def need_feature(event, name: str) -> bool:
 async def badges(user: dict) -> str:
     parts = []
     if user.get("verified_risegram"):
-        parts.append("☑️ Верификация RiseGram")
+        parts.append("☑️ Верификация FlyGram")
     if user.get("verified_major"):
         parts.append("💠 Верификация Major")
     if await db.fetchone("SELECT 1 AS x FROM purchased_profile_marks WHERE tg_id=? AND issuer='risegramclub'", (user["tg_id"],)):
-        parts.append("🟢 RiseGram Club · платная метка")
+        parts.append("🟢 FlyGram Club · платная метка")
     role = await db.account_role(int(user["tg_id"]))
     if role:
         parts.append("🛡 " + role)
@@ -357,7 +357,7 @@ def main_kb():
 
 @router.message(Command("credits"))
 async def cmd_credits(message: Message):
-    await message.answer("RiseGram · данные коллекционных моделей: @GiftChanges / api.changes.tg")
+    await message.answer("FlyGram · данные коллекционных моделей: @GiftChanges / api.changes.tg")
 
 
 @router.message(CommandStart())
@@ -384,7 +384,7 @@ async def accounts_menu(event, user: dict):
     for account in await db.accounts_for_telegram(event.from_user.id):
         await db.reconcile_number_accounts(account['tg_id'])
     rows = await db.accounts_for_telegram(event.from_user.id)
-    text = "👥 <b>Мои аккаунты</b>\n\nКаждый номер — отдельный аккаунт RiseGram.\n"
+    text = "👥 <b>Мои аккаунты</b>\n\nКаждый номер — отдельный аккаунт FlyGram.\n"
     buttons = []
     for account in rows:
         label = f"{account['phone']} (@{account['username'] or '—'})"
@@ -423,13 +423,13 @@ async def cb_webapp(call: CallbackQuery):
 @router.message(Command("support"))
 async def cmd_support(message: Message, state: FSMContext):
     await state.set_state(Flow.support_message)
-    await message.answer("🆘 <b>Поддержка RiseGram</b>\n\nНапишите вопрос одним сообщением (до 3000 символов)\n/cancel — отмена")
+    await message.answer("🆘 <b>Поддержка FlyGram</b>\n\nНапишите вопрос одним сообщением (до 3000 символов)\n/cancel — отмена")
 
 
 @router.callback_query(F.data == "menu:support")
 async def cb_support(call: CallbackQuery, state: FSMContext):
     await state.set_state(Flow.support_message)
-    await show(call, "🆘 <b>Поддержка RiseGram</b>\n\nНапишите вопрос одним сообщением (до 3000 символов)\n/cancel — отмена", kb([btn("🏠 Меню", "menu:main")]))
+    await show(call, "🆘 <b>Поддержка FlyGram</b>\n\nНапишите вопрос одним сообщением (до 3000 символов)\n/cancel — отмена", kb([btn("🏠 Меню", "menu:main")]))
 
 
 @router.message(StateFilter(Flow.support_message), F.text)
@@ -446,7 +446,7 @@ async def msg_support(message: Message, state: FSMContext, user: dict):
     delivered = await safe_send(message.bot, config.OWNER_ID, note)
     if not delivered:
         log.warning("Support ticket %s saved but owner notification could not be delivered", ticket_id)
-    await message.answer(f"✅ Обращение #{ticket_id} зарегистрировано\nОтвет придёт сюда от бота RiseGram", reply_markup=main_kb())
+    await message.answer(f"✅ Обращение #{ticket_id} зарегистрировано\nОтвет придёт сюда от бота FlyGram", reply_markup=main_kb())
 
 # ─── код входа и номер ──────────────────────────────────────────────────────
 
@@ -491,7 +491,7 @@ async def cmd_terms(message: Message):
 @router.message(Command("rules"))
 async def cmd_rules(message: Message):
     import terms_policy
-    return await message.answer("Правила проекта RiseGram", reply_markup=kb([btn("Открыть правила", url=terms_policy.RULES_URL)]))
+    return await message.answer("Правила проекта FlyGram", reply_markup=kb([btn("Открыть правила", url=terms_policy.RULES_URL)]))
 
 
 @router.callback_query(F.data.startswith("purchase_terms:"))
@@ -564,7 +564,7 @@ HELP_TEXT = (
     "3. Код придёт сюда.\n\n"
     "💎 В разделе «Донат» — RiseStars, верификация, метки SCAM, номера +888 и NFT-юзернеймы. "
     "Оплата звёздами Telegram.\n"
-    "Всё купленное действует внутри экосистемы RiseGram, а не в официальном Telegram.\n\n"
+    "Всё купленное действует внутри экосистемы FlyGram, а не в официальном Telegram.\n\n"
     "/start — меню\n/shop — донат\n/code — код входа\n"
     f"/doxnumber — номер +1 с бонусом {config.CURRENCY_NAME}\n/migrate — привязать старый номер\n"
     "/top — топ игроков\n/bonus — ежедневный бонус\n/games — Crash Rocket и Хай-Лоу\n/market — маркет\n/send — перевод"
@@ -582,7 +582,7 @@ async def sync_gift_value_mode(user,mode):
     from support_console import native_for_local
     nid=await native_for_local(int(user["tg_id"]))
     if not nid:
-        raise economy.WalletError("Сначала войдите в клиент RiseGram по своему номеру")
+        raise economy.WalletError("Сначала войдите в клиент FlyGram по своему номеру")
     async with economy.transaction() as conn:
         await conn.execute("""INSERT INTO risegram_gift_value_preferences(user_id,mode)
             VALUES(%s,%s) ON CONFLICT(user_id) DO UPDATE SET mode=excluded.mode,updated_at=now()""",(nid,mode))
@@ -714,11 +714,11 @@ async def donat_hub(event):
         f"⭐ {config.CURRENCY_NAME} — пополнение баланса\n"
         "💠 Major — платный статус аккаунта\n"
         "📣 Каналы и группы — NFT-юзернеймы и платные метки\n"
-        "☑️ Официальная галочка RiseGram — только после проверки\n"
+        "☑️ Официальная галочка FlyGram — только после проверки\n"
         "⚠️ SCAM/FAKE — бесплатное обращение в модерацию\n"
         "📞 Номера +888 — анонимный номер\n"
         "🏷 NFT-юзернеймы аккаунта — коллекционное @имя\n\n"
-        "<i>Покупки действуют внутри RiseGram, не в официальном Telegram.</i>"
+        "<i>Покупки действуют внутри FlyGram, не в официальном Telegram.</i>"
     )
     await show(
         event,
@@ -886,10 +886,10 @@ async def cb_native_chat_shop(call: CallbackQuery):
     if not await need_feature(call, "store"):
         return
     await show(call,
-        "📣 <b>Донат для групп и каналов RiseGram</b>\n\n"
+        "📣 <b>Донат для групп и каналов FlyGram</b>\n\n"
         f"🏷 NFT-юзернейм — {config.CHANNEL_NFT_PRICE} ⭐\n"
         f"💠 Major — {config.CHANNEL_MAJOR_PRICE} ⭐\n"
-        f"🟢 RiseGram — {config.CHANNEL_RISEGRAM_PRICE} ⭐\n\n"
+        f"🟢 FlyGram — {config.CHANNEL_RISEGRAM_PRICE} ⭐\n\n"
         "Платные метки обозначаются как коммерческие — они не равны официальной галочке\n"
         "Только создатель чата может оформить покупку",
         kb(
@@ -908,7 +908,7 @@ async def cb_native_chat_kind(call: CallbackQuery):
         kb(
             [btn(f"🏷 NFT-юзернейм · {config.CHANNEL_NFT_PRICE} ⭐", f"chatshop:pick:{kind}:name")],
             [btn(f"💠 Major · {config.CHANNEL_MAJOR_PRICE} ⭐", f"chatshop:pick:{kind}:major")],
-            [btn(f"🟢 RiseGram (платная метка) · {config.CHANNEL_RISEGRAM_PRICE} ⭐",
+            [btn(f"🟢 FlyGram (платная метка) · {config.CHANNEL_RISEGRAM_PRICE} ⭐",
                  f"chatshop:pick:{kind}:risegram")],
             back_row("donat:chats"),
         ))
@@ -924,8 +924,8 @@ async def cb_native_chat_pick(call: CallbackQuery, state: FSMContext):
     await state.set_state(Flow.native_chat_target)
     await state.set_data({"native_kind": parts[2], "native_product": parts[3]})
     await show(call, "Отправь существующий @юзернейм или числовой ID "
-               "своей группы/канала в RiseGram\n\n"
-               "Проверка идёт по базе RiseGram — создатель чата обязан совпасть с покупателем",
+               "своей группы/канала в FlyGram\n\n"
+               "Проверка идёт по базе FlyGram — создатель чата обязан совпасть с покупателем",
                cancel_kb("donat:chats"))
 
 
@@ -933,7 +933,7 @@ async def chat_shop_invoice(bot: Bot, uid: int, kind: str, channel_id: int,
                             product: str, name: str = ""):
     if product == "name":
         payload, price, title = (f"cg:{kind}:{channel_id}:{name}",
-                                 config.CHANNEL_NFT_PRICE, "NFT для чата RiseGram")
+                                 config.CHANNEL_NFT_PRICE, "NFT для чата FlyGram")
     else:
         price = config.CHANNEL_MAJOR_PRICE if product == "major" else config.CHANNEL_RISEGRAM_PRICE
         payload, title = f"vb:{kind}:{channel_id}:{product}", f"Метка {product} для чата"
@@ -941,9 +941,9 @@ async def chat_shop_invoice(bot: Bot, uid: int, kind: str, channel_id: int,
     if chat_id is None:
         raise native_shop.NativePurchaseError("Нет связи с Telegram-ботом оплаты")
     await send_stars_invoice(bot, uid, title=title, stars=price,
-        payload=payload, label="RiseGram · чат", description=(
+        payload=payload, label="FlyGram · чат", description=(
             f"{'NFT @'+name if product=='name' else 'Коммерческая метка '+product} "
-            f"для {kind} #{channel_id} в RiseGram"
+            f"для {kind} #{channel_id} в FlyGram"
         ))
 
 
@@ -1000,22 +1000,22 @@ async def cb_verify_club(call: CallbackQuery, user: dict):
     if not await need_feature(call, "verification"):
         return
     if await db.fetchone("SELECT 1 FROM purchased_profile_marks WHERE tg_id=? AND issuer='risegramclub'", (user["tg_id"],)):
-        return await call.answer("RiseGram Club уже приобретён", show_alert=True)
+        return await call.answer("FlyGram Club уже приобретён", show_alert=True)
     if not await db.get_meta("native_issuer:risegramclub"):
         return await call.answer("Метка пока готовится на сервере", show_alert=True)
     target = await db.telegram_chat_id(user["tg_id"])
     if target is None:
         return await call.answer("Сначала свяжи Telegram с ботом", show_alert=True)
-    await send_stars_invoice(call.bot, user["tg_id"], title="RiseGram Club · аккаунт",
-        description="Платная косметическая метка RiseGram Club. Не официальная верификация",
+    await send_stars_invoice(call.bot, user["tg_id"], title="FlyGram Club · аккаунт",
+        description="Платная косметическая метка FlyGram Club. Не официальная верификация",
         payload=f"vc:a:{user['tg_id']}",
-        stars=config.ACCOUNT_RISEGRAM_CLUB_PRICE, label="RiseGram Club")
+        stars=config.ACCOUNT_RISEGRAM_CLUB_PRICE, label="FlyGram Club")
     await call.answer("Счёт отправлен")
 
 
 @router.callback_query(F.data == "verify:official")
 async def official_verification_application(call: CallbackQuery):
-    await show(call, "☑️ <b>Официальная галочка RiseGram</b>\n\n"
+    await show(call, "☑️ <b>Официальная галочка FlyGram</b>\n\n"
         "Не продаётся — модерация проверяет подлинность аккаунта или канала\n"
         "Отправь запрос через «Поддержка» и укажи ссылку на профиль и основания",
         kb([btn("🆘 Написать в поддержку", "menu:support")], back_row("donat:verify")))
@@ -1030,7 +1030,7 @@ async def cb_verify_hub(call: CallbackQuery):
         "✅ <b>Верификация</b>\n\nВыберите вид верификации:",
         kb([btn(f"💎 Мажор · {config.VERIFY_PRICE} ⭐", "verify:major", style="primary")],
            [btn(f"✦ Hold · {config.HOLD_PRICE} RiseStars", "verify:hold", icon="6901269596978431599")],
-           [btn(f"🟢 RiseGram Club · {config.ACCOUNT_RISEGRAM_CLUB_PRICE} ⭐", "verify:club")],
+           [btn(f"🟢 FlyGram Club · {config.ACCOUNT_RISEGRAM_CLUB_PRICE} ⭐", "verify:club")],
            [btn("☑️ Официальная галочка · заявка", "verify:official")], back_row("donat:hub")),
     )
 
@@ -1047,7 +1047,7 @@ async def show_hold_offer(event, user, kind, pid, label):
 async def cb_hold_hub(call: CallbackQuery):
     if not await need_feature(call,"verification"):
         return
-    await show(call,f"✦ <b>Hold · {config.HOLD_PRICE} RiseStars</b>\n\nБелая розетка со звездой. Покупка за внутренние звёзды RiseGram.\nСуществующие метки не заменяются.",
+    await show(call,f"✦ <b>Hold · {config.HOLD_PRICE} RiseStars</b>\n\nБелая розетка со звездой. Покупка за внутренние звёзды FlyGram.\nСуществующие метки не заменяются.",
         kb([btn("Мой аккаунт","hold:pick:account")],
            [btn("Моя группа","hold:pick:group"),btn("Мой канал","hold:pick:channel")],back_row("donat:verify")))
 
@@ -1068,7 +1068,7 @@ async def cb_hold_pick(call: CallbackQuery,state: FSMContext,user: dict):
             return await call.answer(str(exc),show_alert=True)
     await state.set_state(Flow.hold_target)
     await state.set_data({"kind":kind})
-    await show(call,"Введите @юзернейм своей группы или канала RiseGram",cancel_kb("verify:hold"))
+    await show(call,"Введите @юзернейм своей группы или канала FlyGram",cancel_kb("verify:hold"))
 
 
 @router.message(StateFilter(Flow.hold_target),F.text)
@@ -1115,7 +1115,7 @@ async def cb_verify_major(call: CallbackQuery):
     p = config.VERIFY_PRICE
     await show(
         call,
-        "💎 <b>Мажор</b>\n\nГалочка статуса рядом с именем: в профиле, топе и приложении RiseGram. "
+        "💎 <b>Мажор</b>\n\nГалочка статуса рядом с именем: в профиле, топе и приложении FlyGram. "
         "Действует внутри экосистемы, в официальном Telegram галочки не будет.\n\nВыберите, что верифицировать:",
         kb(
             [btn(f"👤 Аккаунт · {p} ⭐", "verify:account", style="success")],
@@ -1136,7 +1136,7 @@ async def cb_verify_account(call: CallbackQuery, user: dict):
         call.bot,
         user["tg_id"],
         title="Мажор · аккаунт",
-        description="Статус «Мажор» для вашего аккаунта в RiseGram.",
+        description="Статус «Мажор» для вашего аккаунта в FlyGram.",
         payload=f"vm:a:{user['tg_id']}",
         stars=config.VERIFY_PRICE,
         label="Мажор · аккаунт",
@@ -1173,7 +1173,7 @@ async def msg_verify_channel(message: Message, state: FSMContext, user: dict):
         message.bot,
         user["tg_id"],
         title="Мажор · канал или группа",
-        description=f"Статус «Мажор» для @{name} в RiseGram.",
+        description=f"Статус «Мажор» для @{name} в FlyGram.",
         payload=f"vm:c:{name}",
         stars=config.VERIFY_PRICE,
         label=f"Мажор · @{name}"[:32],
@@ -1439,7 +1439,7 @@ async def msg_nft_name(message: Message, state: FSMContext, user: dict):
     price = nft_price(name)
     await message.answer(
         f"🏷 <b>@{esc(name)}</b> свободен!\nЦена: <b>{price} ⭐</b>\n\n"
-        "После оплаты он станет вашим активным юзернеймом в RiseGram.",
+        "После оплаты он станет вашим активным юзернеймом в FlyGram.",
         reply_markup=kb(
             [btn(f"✅ Купить · {price} ⭐", f"nft:buy:{name}", style="success")],
             [btn("✏️ Другой юзернейм", "donat:nft")],
@@ -1463,7 +1463,7 @@ async def cb_nft_buy(call: CallbackQuery, user: dict):
         call.bot,
         user["tg_id"],
         title=f"NFT @{name}"[:32],
-        description=f"Коллекционный юзернейм @{name} в RiseGram.",
+        description=f"Коллекционный юзернейм @{name} в FlyGram.",
         payload=f"nu:{name}",
         stars=nft_price(name),
         label=f"@{name}"[:32],
@@ -1522,7 +1522,7 @@ async def validate_order(uid: int, payload: str, total: int) -> str | None:
             if a[0] != "a" or int(a[1]) != uid:
                 return "Некорректный владелец метки"
             if await db.fetchone("SELECT 1 AS x FROM purchased_profile_marks WHERE tg_id=? AND issuer='risegramclub'", (uid,)):
-                return "Метка RiseGram Club уже приобретена"
+                return "Метка FlyGram Club уже приобретена"
             if not await db.get_meta("native_issuer:risegramclub"):
                 return "Метка ещё не настроена на сервере"
         elif kind == "vm":
@@ -1553,7 +1553,7 @@ async def validate_order(uid: int, payload: str, total: int) -> str | None:
         return "Счёт повреждён."
     except (OSError, psycopg.Error) as exc:
         log.warning("Native shop precheckout unavailable: %s", type(exc).__name__)
-        return "Сервер RiseGram недоступен — повторите покупку позже"
+        return "Сервер FlyGram недоступен — повторите покупку позже"
     return None
 
 
@@ -1614,19 +1614,19 @@ async def deliver_order(bot: Bot, uid: int, payload: str, stars: int, charge: st
         if a[0] != "a" or int(a[1]) != uid:
             return False, "verify", "Некорректная метка", ""
         await native_shop.issue_profile_club(uid, charge)
-        return True, "profile_club", "RiseGram Club · аккаунт", (
-            "✅ Выдана платная косметическая метка RiseGram Club (не официальная верификация)"
+        return True, "profile_club", "FlyGram Club · аккаунт", (
+            "✅ Выдана платная косметическая метка FlyGram Club (не официальная верификация)"
         )
     if kind == "cg":
         peer_kind, peer_id, name = a[0], int(a[1]), a[2]
         await native_shop.issue_chat_username(uid, peer_kind, peer_id, name, charge)
         return True, "native_chat_username", f"NFT @{name} · {peer_kind} {peer_id}", (
-            f"✅ NFT @{esc(name)} выдан чату <code>{peer_id}</code> в RiseGram"
+            f"✅ NFT @{esc(name)} выдан чату <code>{peer_id}</code> в FlyGram"
         )
     if kind == "vb":
         peer_kind, peer_id, issuer = a[0], int(a[1]), a[2]
         await native_shop.native_chat_issuer(uid, peer_kind, peer_id, issuer, charge)
-        label = "Major" if issuer == "major" else "RiseGram"
+        label = "Major" if issuer == "major" else "FlyGram"
         return True, "native_chat_label", f"Платная метка {label} · {peer_id}", (
             f"✅ Коммерческая метка {label} назначена чату <code>{peer_id}</code> "
             "(не официальная верификация)"
@@ -1636,7 +1636,7 @@ async def deliver_order(bot: Bot, uid: int, payload: str, stars: int, charge: st
             return False, "verify", "Устаревшая оплата метки для чата", ""
         await db.set_verification(uid, "major", True)
         await sync_mtproto_verification(uid, force=True)
-        return True, "verify", "Major · аккаунт", "✅ Платная метка <b>Major</b> назначена вашему аккаунту RiseGram."
+        return True, "verify", "Major · аккаунт", "✅ Платная метка <b>Major</b> назначена вашему аккаунту FlyGram."
     if kind == "sc":
         rid = int(a[1])
         if not await db.mark_scam_paid(rid, charge):
@@ -1834,7 +1834,7 @@ async def cb_my_phone(call: CallbackQuery, user: dict):
     if not account:
         return await call.answer("Номер уже связан с аккаунтом или недоступен", show_alert=True)
     await show(call, "✅ Создан отдельный аккаунт <code>" + esc(account["phone"]) +
-        "</code>\nСтарый аккаунт, его галочки, подарки и баланс не изменены. Войдите с новым номером в RiseGram.",
+        "</code>\nСтарый аккаунт, его галочки, подарки и баланс не изменены. Войдите с новым номером в FlyGram.",
         kb([btn("Мои аккаунты", "accounts:list"), btn("Меню", "menu:main")]))
 
 
@@ -1872,7 +1872,7 @@ async def cmd_migrate(message: Message, state: FSMContext):
         return
     await state.set_state(Flow.migrate_number)
     await message.answer(
-        "🔁 <b>Привязать старый номер</b>\n\nОтправьте номер из прошлой версии RiseGram. "
+        "🔁 <b>Привязать старый номер</b>\n\nОтправьте номер из прошлой версии FlyGram. "
         "Привязка работает только для номеров, которые владелец заранее добавил в список переноса.",
         reply_markup=cancel_kb("menu:main"),
     )
@@ -2074,7 +2074,7 @@ async def games_hub(event, user: dict):
     url = local_miniapp_url().removesuffix("/miniapp") or "https://risegram.up.railway.app"
     await show(
         event,
-        "🎮 <b>Игровой зал</b>\n\nCrash Rocket и Хай-Лоу доступны на сайте RiseGram.",
+        "🎮 <b>Игровой зал</b>\n\nCrash Rocket и Хай-Лоу доступны на сайте FlyGram.",
         kb([btn("🎮 Открыть игры", url=url + "/games/", style="primary")],
            [btn("🎁 Ежедневный бонус", "more:bonus")], back_row("menu:more")),
     )

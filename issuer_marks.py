@@ -1,4 +1,4 @@
-"""Publish the issuer marks used by native RiseGram profiles."""
+"""Publish the issuer marks used by native FlyGram profiles."""
 import asyncio
 import json
 import logging
@@ -14,7 +14,7 @@ _ready = asyncio.Event()
 
 
 async def command(session, path, key, fields, file=None):
-    body = dict(command_id=key, actor="risegram-verification", reason="Configure RiseGram issuer marks", **fields)
+    body = dict(command_id=key, actor="risegram-verification", reason="Configure FlyGram issuer marks", **fields)
     if file:
         form = FormData()
         form.add_field("metadata", json.dumps(body))
@@ -48,7 +48,7 @@ async def install():
                 bot_id = int(saved_bot)
             else:
                 bot = await command(session, "/v1/bots/create", prefix + "-bot", {
-                    "owner_user_id": int(peer["user_id"]), "name": f"{label} · Верификация RiseGram",
+                    "owner_user_id": int(peer["user_id"]), "name": f"{label} · Верификация FlyGram",
                     "username": f"rg_{slug}_verification_bot",
                 })
                 bot_id = int(bot["bot_user_id"])
@@ -69,7 +69,7 @@ async def install():
             await command(session, "/v1/botverification/verifiers/grant", prefix + "-grant", {
                 "bot_id": bot_id, "icon_document_id": doc, "company_name": label,
                 "can_modify_custom_description": True,
-                "default_description": ("Платная косметическая метка RiseGram Club, не официальная верификация." if slug == "risegramclub" else f"Аккаунт верифицирован организацией «{label}»."),
+                "default_description": ("Платная косметическая метка FlyGram Club, не официальная верификация." if slug == "risegramclub" else f"Аккаунт верифицирован организацией «{label}»."),
             })
             # Native profile badges use animated custom emoji documents.
             asset = Path(__file__).parent / "data" / f"{'risegram' if slug == 'risegramclub' else slug}-issuer.tgs"
@@ -88,7 +88,7 @@ async def install():
                               prefix + "-animated-grant-" + str(current["Version"]), {
                     "version": int(current["Version"]), "bot_id": bot_id, "icon_document_id": animated_id,
                     "company_name": label, "can_modify_custom_description": True,
-                    "default_description": ("Платная косметическая метка RiseGram Club, не официальная верификация." if slug == "risegramclub" else f"Аккаунт верифицирован организацией «{label}»."),
+                    "default_description": ("Платная косметическая метка FlyGram Club, не официальная верификация." if slug == "risegramclub" else f"Аккаунт верифицирован организацией «{label}»."),
                 })
             await db.set_meta("native_issuer:" + slug, str(bot_id))
             log.info("Native issuer ready: %s", label)

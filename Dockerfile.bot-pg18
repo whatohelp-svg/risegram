@@ -13,13 +13,13 @@ WORKDIR /build/upstream
 RUN git config --global url.https://github.com/.insteadOf ssh://git@github.com/ \
     && npm ci --no-audit --no-fund \
     && npm run gramjs:tl
-RUN APP_NAME=RiseGram APP_TITLE=RiseGram \
+RUN APP_NAME=FlyGram APP_TITLE=FlyGram \
     BASE_URL=https://risegram.up.railway.app/web/ \
     TELESRV_WEB_DC_HOST=risegram.up.railway.app TELESRV_WEB_DC_PORT=443 \
     TELEGRAM_API_ID=100000 TELEGRAM_API_HASH=00000000000000000000000000000000 \
     npm run build:production
 
-# RiseGram bot runtime with PostgreSQL 18 client for consistent offline backups.
+# FlyGram bot runtime with PostgreSQL 18 client for consistent offline backups.
 # This is a Python bot container — it MUST NOT run a PostgreSQL server.
 FROM postgres:18-trixie
 ENV DEBIAN_FRONTEND=noninteractive \

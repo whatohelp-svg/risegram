@@ -1,4 +1,4 @@
-"""Apply the same RiseGram branding to the portal and the bundled web app."""
+"""Apply the same FlyGram branding to the portal and the bundled web app."""
 import json
 from pathlib import Path
 import shutil
@@ -20,7 +20,10 @@ def brand(dist: Path, portal: Path):
     source_css = Path(__file__).with_name("auth-glass.css")
     shutil.copyfile(source_css, dist / source_css.name)
     index = dist / "index.html"
-    page = index.read_text()
+    page = index.read_text().replace("Telegram Web", "FlyGram Web").replace(
+        "Telegram is a cloud-based mobile and desktop messaging app with a focus on security and speed.",
+        "Мессенджер FlyGram в браузере. Чаты, подарки и внутренний кошелёк GRAM.",
+    )
     head_end = page.find("</head>")
     if head_end == -1:
         raise ValueError("Missing head in bundled web index")
@@ -29,9 +32,9 @@ def brand(dist: Path, portal: Path):
     path = dist / "site.webmanifest"
     manifest = json.loads(path.read_text())
     manifest.update(
-        name="RiseGram",
-        short_name="RiseGram",
-        description="Веб-клиент мессенджера RiseGram.",
+        name="FlyGram",
+        short_name="FlyGram",
+        description="Веб-клиент мессенджера FlyGram.",
     )
     path.write_text(json.dumps(manifest, ensure_ascii=False) + "\n")
 

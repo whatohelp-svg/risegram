@@ -1,4 +1,4 @@
-"""Private RiseGram support console. No access to passwords, OTPs or auth keys.
+"""Private FlyGram support console. No access to passwords, OTPs or auth keys.
 Native writes use the existing authenticated MTProto admin API. Staff are
 explicitly delegated by the owner, never inferred from usernames/tester roles.
 """
@@ -122,7 +122,7 @@ async def home(event):
     if owner(event):
         rows += [[button("👥 Сотрудники", "staff"), btn("👑 Админка", "adm:home")]]
     rows += [[btn("🏠 Главное меню", "menu:main")]]
-    await show(event, "🛟 <b>Поддержка RiseGram</b>\n\nТикеты, безопасность, диагностика аккаунтов и NFT\nДействия над аккаунтом требуют подтверждения", kb(*rows))
+    await show(event, "🛟 <b>Поддержка FlyGram</b>\n\nТикеты, безопасность, диагностика аккаунтов и NFT\nДействия над аккаунтом требуют подтверждения", kb(*rows))
 
 
 @support_router.message(Command("supportpanel"))
@@ -257,7 +257,7 @@ async def ask(event,state,key,ident=None):
     await state.set_state(Work.text)
     await state.set_data({"support_action":key,"ident":ident})
     prompts = {
-        "finduser":"Введите @юзернейм RiseGram (обычный или NFT)",
+        "finduser":"Введите @юзернейм FlyGram (обычный или NFT)",
         "findticket":"Введите @юзернейм пользователя или номер обращения",
         "reply":"Введите текст ответа пользователю (до 3000 символов)",
         "note":"Введите внутреннюю заметку (до 1000 символов)",

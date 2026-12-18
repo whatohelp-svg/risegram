@@ -1,4 +1,4 @@
-"""Owner-only Telegram collectible drop editor for the RiseGram bot."""
+"""Owner-only Telegram collectible drop editor for the FlyGram bot."""
 from __future__ import annotations
 
 import asyncio
@@ -26,7 +26,7 @@ async def screen(event, page=0):
     if hasattr(event, "gift_catalog"):
         return event.gift_catalog(rows, count, page, pages)
     start=page*PAGE
-    text=(f"🎁 <b>Telegram NFT — каталог RiseGram</b>\n"
+    text=(f"🎁 <b>Telegram NFT — каталог FlyGram</b>\n"
           f"Коллекций: <b>{count}</b> · страница {page+1}/{pages}\n\n"
           "Выбери подарок. 4 столбца × 3 строки.\n\n")
     text+="\n".join(f"<code>{start+i+1:03}</code> {esc(r['title'])}" for i,r in enumerate(rows))
@@ -50,7 +50,7 @@ async def my_drops(event, page=0):
     pages = max(1, math.ceil(count / DROP_PAGE))
     page = min(max(0, int(page)), pages - 1)
     items = await asyncio.to_thread(gifts.list_admin_drops, DROP_PAGE, page * DROP_PAGE)
-    text = (f"📦 <b>Дропы RiseGram</b>\n"
+    text = (f"📦 <b>Дропы FlyGram</b>\n"
             f"Всего создано: <b>{count}</b> · страница {page+1}/{pages}\n\n")
     if not items:
         text += "Пока дропов нет."
@@ -127,7 +127,7 @@ async def confirmation(event,state):
       f"⭐ Цена: <b>{data['price']}</b> RiseStars\n"
       f"✨ Улучшение: <b>{'разрешено' if data.get('upgrade') else 'запрещено'}</b>\n"
       f"🕐 Старт: <b>{human}</b>\n\n"
-      "⚠️ Это внутренние подарки RiseGram, не NFT сети TON",
+      "⚠️ Это внутренние подарки FlyGram, не NFT сети TON",
       kb([btn("✅ Создать дроп","adm:localgift:publish",style="success")],
          [btn("✖️ Отмена","adm:localgifts:0",style="danger")]))
 
@@ -174,7 +174,7 @@ async def on_callback(call,state,parts):
         await db.log_admin_action(config.OWNER_ID,f"Создан дроп #{drop_id}: {data['gift_id']}")
         await state.clear()
         return await show(call,f"✅ <b>Дроп #{drop_id} создан</b>\n"
-            "Публикация в каталоге приложения RiseGram поставлена в очередь",
+            "Публикация в каталоге приложения FlyGram поставлена в очередь",
             kb([btn("📦 Дропы","adm:localgift:list")],[btn("🎁 Каталог","adm:localgifts:0")]))
     if sub=="list":
         await state.clear()

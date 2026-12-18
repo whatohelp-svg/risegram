@@ -1,4 +1,4 @@
-"""admin.py — GOD MODE RiseGram.
+"""admin.py — GOD MODE FlyGram.
 
 Доступ: владелец через /owner, администраторы и тестеры через /admin.
 Кнопки админки нигде в обычном меню нет. Проверка идёт по числовому ID, юзернеймам доверять нельзя.
@@ -153,7 +153,7 @@ async def recovery_target(raw: str) -> str:
             raise recovery.RecoveryError("Аккаунт с таким @юзернеймом не найден")
         peer = await recovery.native_by_id(nid)
         if not peer or peer["deleted_at"] or not peer["phone"]:
-            raise recovery.RecoveryError("Аккаунт не найден или не имеет номера RiseGram")
+            raise recovery.RecoveryError("Аккаунт не найден или не имеет номера FlyGram")
         digits = db.digits_of(peer["phone"])
         exact = await recovery.native_info(digits)
         if not exact or int(exact["id"]) != nid:
@@ -227,7 +227,7 @@ async def revoke_user_verification(message: Message):
         return
     user = await parse_target(parts[1])
     if not user:
-        await message.answer("Аккаунт не найден. Укажите RiseGram ID или юзернейм из админки.")
+        await message.answer("Аккаунт не найден. Укажите FlyGram ID или юзернейм из админки.")
         return
     uid = int(user["tg_id"])
     kinds = ("risegram", "major") if parts[2].lower() == "both" else (parts[2].lower(),)
@@ -252,7 +252,7 @@ async def admin_remove_native_nft_username(message: Message, state: FSMContext, 
     command = parts[0].split("@")[0].lower() if parts else ""
     permanent = command == "/deletenft"
     if permanent and not config.is_owner_telegram(message.from_user.id):
-        await message.answer("Полностью удалять NFT может только владелец RiseGram.")
+        await message.answer("Полностью удалять NFT может только владелец FlyGram.")
         return
     if len(parts) != 4 or parts[1].lower() not in nftnames.TYPES:
         await message.answer(
@@ -370,7 +370,7 @@ async def grant_channel_username(message: Message, *, menu_args=None):
     payload = {
         "command_id": f"channel-{'revoke' if revoking else 'grant'}-{message.chat.id}-{message.message_id}",
         "actor": f"risegram-admin-{message.from_user.id}",
-        "reason": "Administrator " + ("revocation" if revoking else "grant") + " for a RiseGram group or channel",
+        "reason": "Administrator " + ("revocation" if revoking else "grant") + " for a FlyGram group or channel",
     }
     try:
         async with ClientSession(timeout=ClientTimeout(total=12), headers=headers) as session:
@@ -436,7 +436,7 @@ async def grant_channel_username(message: Message, *, menu_args=None):
                     verifier_bot_id=int(matches[0]["BotID"]),
                 )
                 if not revoking:
-                    company = "организацией «RiseGram»" if value == "risegram" else "организацией «Major»"
+                    company = "организацией «FlyGram»" if value == "risegram" else "организацией «Major»"
                     payload["description"] = (
                         f"{entity} верифицирована {company}." if channel_kind == "group"
                         else f"{entity} верифицирован {company}."
@@ -490,7 +490,7 @@ async def owner_database_space(message: Message):
                 ([f"{item['schema_name']}.{item['table_name']}", f"{item['total_bytes'] / (1024 * 1024):.1f}"], [])
                 for item in rows
             ], [], note="Размер таблиц и индексов без WAL и файлов тома.")
-        lines = [f"📊 <b>PostgreSQL RiseGram</b>",
+        lines = [f"📊 <b>PostgreSQL FlyGram</b>",
                  f"Размер базы: <b>{size_mb:.1f} МБ</b> (без WAL и файлов тома)",
                  "Крупнейшие таблицы:"]
         for item in rows:
@@ -577,7 +577,7 @@ async def screen_gifts(call: CallbackQuery, page: int = 0):
     else:
         text += "\nНажмите на подарок, чтобы выпустить ограниченный тираж."
     active = await db.list_gift_drops(active_only=False)
-    text += "\n\n<b>Текущие дропы RiseGram</b>\n"
+    text += "\n\n<b>Текущие дропы FlyGram</b>\n"
     for drop in active[:12]:
         status = "активен" if drop["active"] and drop["stock_remaining"] > 0 else "закрыт"
         text += (
@@ -661,7 +661,7 @@ async def screen_user(event, uid: int, note: str = "", *, offline=False):
     if note:
         text = f"{note}\n\n" + text
     ban_label = "✅ Разбанить" if u["banned"] else "🔨 Забанить"
-    rise_label = "❎ Снять RiseGram" if u.get("verified_risegram") else "☑️ Выдать RiseGram"
+    rise_label = "❎ Снять FlyGram" if u.get("verified_risegram") else "☑️ Выдать FlyGram"
     major_label = "❎ Снять Major" if u.get("verified_major") else "💠 Выдать Major"
     owner = config.is_owner_telegram(event.from_user.id)
     owner_actions = [[btn("⭐ RiseStars ±", f"adm:g:{uid}:stars"), btn("💎 Gram ±", f"adm:g:{uid}:gram")]] if owner else []
@@ -806,7 +806,7 @@ async def revoke_goods(p: dict) -> str:
                                   "peer_id": int(peer["user_id"]),
                               })
             await db.execute("DELETE FROM purchased_profile_marks WHERE tg_id=? AND issuer='risegramclub'", (uid,))
-            return "метка RiseGram Club снята"
+            return "метка FlyGram Club снята"
         if kind == "cg":
             peer_kind, peer_id, name = a[0], int(a[1]), a[2]
             snapshot = await nftnames.prepare(peer_kind, str(peer_id), name, "revoke")
@@ -1015,7 +1015,7 @@ async def screen_admins(call: CallbackQuery):
              [btn("Отозвать доступ", f"adm:arm:{item['tg_id']}", style="danger")]
              if item["tg_id"] != config.OWNER_ID else []) for item in admins[:30]
         ], [[btn("Назначить администратора", "adm:aadd", style="success")]], kind="cards")
-    text = "🛡 <b>Администраторы RiseGram</b>\n\nКоманда /admin открывает общие инструменты. Валюта и удаление аккаунтов доступны владельцу.\n\n"
+    text = "🛡 <b>Администраторы FlyGram</b>\n\nКоманда /admin открывает общие инструменты. Валюта и удаление аккаунтов доступны владельцу.\n\n"
     rows = []
     if not admins:
         text += "Дополнительных администраторов пока нет.\n"
@@ -1170,7 +1170,7 @@ async def compensation_confirm(call, state, token):
                     (ids,))
             movements = [(uid, cur, amount) for uid in ids
                          for cur, amount in (("stars", stars), ("gram", gram))]
-            applied = await economy.post(conn, "owner-compensation:" + token, movements, "Компенсация RiseGram")
+            applied = await economy.post(conn, "owner-compensation:" + token, movements, "Компенсация FlyGram")
     except (economy.WalletError, psycopg.Error, TimeoutError, OSError):
         log.exception("Compensation transaction failed")
         return await call.answer("Начисление не подтверждено. Проверьте список и повторите с тем же подтверждением.", show_alert=True)
@@ -1199,7 +1199,7 @@ async def deletion_preview(event, state, raw, *, permanent=False):
                 "Удаление уже запрошено из клиента. Его можно отменить в разделе восстановления",
                 kb([btn("↩️ Восстановить", "adm:recoverpick:" + info["phone"])], home_row()))
         if not info["native"]:
-            return await event.answer("Нет native аккаунта RiseGram. Удаление остановлено.")
+            return await event.answer("Нет native аккаунта FlyGram. Удаление остановлено.")
     except (recovery.RecoveryError, psycopg.Error, ClientError, TimeoutError, OSError) as exc:
         log.warning("Deletion preview failed: %s", type(exc).__name__)
         return await event.answer("❌ " + esc(str(exc)[:200]))
@@ -1324,7 +1324,7 @@ async def confirm_account_restoration(call, state, key):
                 f"actor={call.from_user.id} admin={result['admin_cancelled']} "
                 f"client={result['client_cancelled']}")
     return await show(call,
-        f"✅ <b>Аккаунт +{data['phone']} восстановлен на сервере RiseGram</b>\n"
+        f"✅ <b>Аккаунт +{data['phone']} восстановлен на сервере FlyGram</b>\n"
         f"Native ID: <code>{result['native_id']}</code>\n"
         "Профиль, сообщения, NFT и балансы сохранены",
         kb(home_row()))
@@ -1391,7 +1391,7 @@ async def on_input(message: Message, state: FSMContext, user: dict):
             kind=data.get("kind")
             mode=data.get("mode")
             if mode not in ("grant","revoke") or not text.startswith("@") or len(text.split())!=1:
-                return await again("Введите один @юзернейм RiseGram")
+                return await again("Введите один @юзернейм FlyGram")
             import role_marks
             try:
                 peer,pid,entity=await role_marks.lookup(text)
@@ -1427,7 +1427,7 @@ async def on_input(message: Message, state: FSMContext, user: dict):
                     else:
                         fields={"verifier_bot_id":int(verifier["bot_id"]),"peer_type":"user","peer_id":pid}
                         if mode=="grant":
-                            fields["description"]=("Бот" if entity["is_bot"] else "Аккаунт")+" верифицирован организацией «"+("RiseGram" if kind=="risegram" else "Major")+"»."
+                            fields["description"]=("Бот" if entity["is_bot"] else "Аккаунт")+" верифицирован организацией «"+("FlyGram" if kind=="risegram" else "Major")+"»."
                         await command(session,"/v1/botverification/marks/"+mode,key,fields)
                 await audit(f"Native verification {mode} {kind} {pid}")
                 return await done("✅ Верификация обновлена · "+esc(text))
@@ -1542,7 +1542,7 @@ async def on_input(message: Message, state: FSMContext, user: dict):
             await audit(f"Администратор добавлен: {db.shown_username(t)} ({t['tg_id']})")
             target_chat = await db.telegram_chat_id(t["tg_id"])
             if target_chat:
-                await safe_send(bot, target_chat, "🛡 Вам выданы права администратора RiseGram. Откройте личный чат с ботом и используйте /admin.")
+                await safe_send(bot, target_chat, "🛡 Вам выданы права администратора FlyGram. Откройте личный чат с ботом и используйте /admin.")
             return await done(
                 f"✅ {esc(db.shown_username(t))} добавлен в администраторы. Команда: /admin",
                 kb([btn("🛡 К администраторам", "adm:admins")], home_row()),
@@ -1882,14 +1882,14 @@ async def adm_cb(call: CallbackQuery, state: FSMContext, user: dict):
             return await call.answer("Только владелец", show_alert=True)
         await state.clear()
         if route == "ajadd":
-            return await ask(call, state, "autojoin_add", "Укажите @имя публичной группы или канала RiseGram:", "adm:autojoin")
+            return await ask(call, state, "autojoin_add", "Укажите @имя публичной группы или канала FlyGram:", "adm:autojoin")
         if route in ("ajon", "ajoff") and len(parts) == 3:
             return await change_signup_channel(call, parts[2], route == "ajon")
         return await screen_autojoin(call)
     if route in ("delphone", "purgephone"):
         permanent = route == "purgephone"
         return await ask(call, state, "purge_phone" if permanent else "delete_phone",
-                         "Введите @юзернейм RiseGram или номер. " +
+                         "Введите @юзернейм FlyGram или номер. " +
                          ("Удаление навсегда потребует подтверждения." if permanent else
                           "Удаление будет отложено на 30 дней."))
     if route == "delconfirm":
@@ -1900,7 +1900,7 @@ async def adm_cb(call: CallbackQuery, state: FSMContext, user: dict):
         if not config.is_owner_telegram(call.from_user.id):
             return await call.answer("Только владелец", show_alert=True)
         return await ask(call, state, "restore_phone",
-                         "♻️ Введите @юзернейм удаляемого аккаунта RiseGram или номер\n"
+                         "♻️ Введите @юзернейм удаляемого аккаунта FlyGram или номер\n"
                          "Будет восстановлен исходный серверный профиль, если удаление ещё не завершено")
     if route == "recoverpick":
         if not config.is_owner_telegram(call.from_user.id):
@@ -1909,7 +1909,7 @@ async def adm_cb(call: CallbackQuery, state: FSMContext, user: dict):
     if route == "restoreconfirm":
         return await confirm_account_restoration(call, state, parts[2] if len(parts) == 3 else "")
     if route == "gifts":
-        return await call.answer("Операции с балансом доступны в приложении RiseGram.", show_alert=True)
+        return await call.answer("Операции с балансом доступны в приложении FlyGram.", show_alert=True)
 
     if route == "castgo":
         data = await state.get_data()
@@ -1942,7 +1942,7 @@ async def adm_cb(call: CallbackQuery, state: FSMContext, user: dict):
         mode=parts[2] if len(parts)==3 else ""
         if mode not in ("grant","revoke"):
             return await call.answer("Неверное действие")
-        rows=[[btn("RiseGram",f"adm:verinput:{mode}:risegram"),btn("Major",f"adm:verinput:{mode}:major")],
+        rows=[[btn("FlyGram",f"adm:verinput:{mode}:risegram"),btn("Major",f"adm:verinput:{mode}:major")],
               [btn("Синяя галочка",f"adm:verinput:{mode}:official")]]
         if config.is_owner_telegram(call.from_user.id):
             rows += [[btn("Hold",f"adm:verinput:{mode}:hold"),btn("Разработчик",f"adm:verinput:{mode}:developer")],
@@ -2024,7 +2024,7 @@ async def adm_cb(call: CallbackQuery, state: FSMContext, user: dict):
     if route == "risks":
         return await show(call,
             "⚠️ <b>Модерация SCAM / FAKE</b>\n\n"
-            "Только модераторы — метки синхронизируются с клиентом RiseGram\n"
+            "Только модераторы — метки синхронизируются с клиентом FlyGram\n"
             "Выберите тип действия, затем укажите @объект и причину\n"
             "SCAM и FAKE не продаются",
             kb(
@@ -2059,7 +2059,7 @@ async def adm_cb(call: CallbackQuery, state: FSMContext, user: dict):
 
     if route == "verifychats":
         return await show(call,
-            "📣 <b>Верификация каналов и групп RiseGram</b>\n\n"
+            "📣 <b>Верификация каналов и групп FlyGram</b>\n\n"
             "<b>Выдать:</b>\n"
             "<code>/grantverify @чат official</code>\n"
             "<code>/grantverify @чат risegram</code>\n"
@@ -2076,13 +2076,13 @@ async def adm_cb(call: CallbackQuery, state: FSMContext, user: dict):
     if route == "verifyrevokeuser":
         return await show(call,
             "❎ <b>Снятие верификации аккаунта</b>\\n\\n"
-            "Открой карточку пользователя и нажми «Снять RiseGram» или «Снять Major».\\n"
+            "Открой карточку пользователя и нажми «Снять FlyGram» или «Снять Major».\\n"
             "Можно снять оба статуса одной командой:\\n"
             "<code>/revokeuserverify @пользователь both</code>\\n\\n"
             "Аккаунт, чаты и сессия не удаляются.",
             kb([btn("🔎 Найти аккаунт", "adm:usearch", style="primary")],home_row()))
     if route in ("verifyrise", "verifymajor"):
-        kind = "RiseGram" if route == "verifyrise" else "Major"
+        kind = "FlyGram" if route == "verifyrise" else "Major"
         return await show(call,
             f"☑️ <b>Верификация {kind}</b>\n\nВыбери пользователя или найди его по @username, затем нажми «Выдать {kind}» или «Снять {kind}» в карточке.",
             kb([btn("👥 Выбрать пользователя", "adm:users:0", style="primary")],
@@ -2120,7 +2120,7 @@ async def adm_cb(call: CallbackQuery, state: FSMContext, user: dict):
             enabled = parts[3] == "1"
             await db.set_verification(uid, kind, enabled)
             sync = await sync_mtproto_verification(uid, force=True)
-            label = "RiseGram" if kind == "risegram" else "Major"
+            label = "FlyGram" if kind == "risegram" else "Major"
             await audit(f"Верификация {label} {'выдана' if enabled else 'снята'}: {uid}")
             note = f"{label}: {'выдана' if enabled else 'снята'}."
             if not sync.get("synced"):
@@ -2176,7 +2176,7 @@ async def adm_cb(call: CallbackQuery, state: FSMContext, user: dict):
         return await screen_market(call, num(parts, 3), "🗑 Лот снят." if L else "Лот уже закрыт.")
     if route == "nftcontrol":
         return await show(call,
-            "🗑 <b>NFT-юзернеймы RiseGram — управление</b>\n\n"
+            "🗑 <b>NFT-юзернеймы FlyGram — управление</b>\n\n"
             "Для аккаунта: <code>/removenft user @пользователь @NFT</code>\n"
             "Для супергруппы: <code>/removenft group @группа @NFT</code>\n"
             "Для канала: <code>/removenft channel @канал @NFT</code>\n\n"
@@ -2344,7 +2344,7 @@ async def cmd_support_reply(message: Message):
     if ticket["status"] != "open":
         return await message.answer("На это обращение уже ответили")
     delivered = await safe_send(message.bot, int(ticket["tg_id"]),
-        f"🆘 <b>Ответ поддержки RiseGram · #{ticket['id']}</b>\n\n{esc(parts[2])}")
+        f"🆘 <b>Ответ поддержки FlyGram · #{ticket['id']}</b>\n\n{esc(parts[2])}")
     if not delivered:
         return await message.answer("Не удалось доставить ответ — тикет остаётся открытым")
     await db.close_support_ticket(ticket["id"])
@@ -2380,7 +2380,7 @@ async def cmd_support_tickets(message: Message):
     rows = await db.fetchall("SELECT id,tg_id,message,created_at FROM support_tickets WHERE status='open' ORDER BY id DESC LIMIT 15")
     if not rows:
         return await message.answer("🆘 Открытых обращений нет")
-    chunks = ["🆘 <b>Открытые обращения RiseGram</b>"]
+    chunks = ["🆘 <b>Открытые обращения FlyGram</b>"]
     for ticket in rows:
         preview = ticket["message"][:180]
         chunks.append(f"\n<b>#{ticket['id']}</b> · ID <code>{ticket['tg_id']}</code>\n{esc(preview)}\n<code>/reply {ticket['id']} ответ</code>")
@@ -2404,11 +2404,11 @@ async def screen_autojoin(event):
         items.append((["@" + alias, kind, state], [action]))
     table = getattr(event, "workspace_table", None)
     if table:
-        return table("При регистрации в RiseGram", ["Пространство", "Тип", "Автовступление"], items,
-                     [[add]], note="Список применяется при создании аккаунта в клиенте RiseGram.", kind="cards")
+        return table("При регистрации в FlyGram", ["Пространство", "Тип", "Автовступление"], items,
+                     [[add]], note="Список применяется при создании аккаунта в клиенте FlyGram.", kind="cards")
     buttons = [[btn(f"{cells[0]} · {cells[2]}", controls[0].callback_data, style=getattr(controls[0], "style", None))]
                for cells, controls in items]
-    return await show(event, "👥 <b>Автовступление в RiseGram</b>\n\n"
+    return await show(event, "👥 <b>Автовступление в FlyGram</b>\n\n"
                       "Список применяется при регистрации. Нажмите на пространство, чтобы изменить статус.",
                       kb(*buttons, [add], home_row()))
 

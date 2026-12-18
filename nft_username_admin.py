@@ -1,4 +1,4 @@
-"""Native NFT-username management for RiseGram bot administrators.
+"""Native NFT-username management for FlyGram bot administrators.
 
 Revoke detaches an owned collectible back into the vault. Permanent delete is a
 separate owner-only action. Never touch editable usernames, phones, sessions,
@@ -67,7 +67,7 @@ async def resolve_target(kind: str, target: str) -> dict:
             """, (name,))).fetchall()
             expected_type = "user" if kind == "user" else "channel"
             if len(matches) != 1 or matches[0]["peer_type"] != expected_type:
-                raise NFTUsernameAdminError("Владелец с таким @именем и типом не найден в RiseGram.")
+                raise NFTUsernameAdminError("Владелец с таким @именем и типом не найден в FlyGram.")
             peer_id = int(matches[0]["peer_id"])
             peer_type = matches[0]["peer_type"]
         if peer_id <= 0 or peer_id >= 2**63:

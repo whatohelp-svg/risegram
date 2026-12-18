@@ -1,4 +1,4 @@
-"""RiseGram native chat purchases and staff-only risk labels.
+"""FlyGram native chat purchases and staff-only risk labels.
 
 Native MTProto (not Telegram) is authoritative for peer ownership and public
 usernames. Never charge until the channel creator, namespace availability and
@@ -47,7 +47,7 @@ async def native_command(path: str, data: dict, charge: str) -> dict:
     payload = {
         "command_id": "rg-shop-" + charge,
         "actor": "risegram-donation",
-        "reason": "Paid RiseGram native chat product issued to verified creator",
+        "reason": "Paid FlyGram native chat product issued to verified creator",
         **data,
     }
     async with ClientSession(timeout=TIMEOUT, headers={
@@ -64,14 +64,14 @@ async def native_command(path: str, data: dict, charge: str) -> dict:
 async def _native_peer_id(conn, user: dict) -> int:
     digits = db.digits_of(user.get("phone_digits") or user.get("phone"))
     if len(digits) < 7:
-        raise NativePurchaseError("У аккаунта нет связанного RiseGram номера")
+        raise NativePurchaseError("У аккаунта нет связанного FlyGram номера")
     row = await (await conn.execute("""
         SELECT id FROM users
         WHERE regexp_replace(phone, '[^0-9]', '', 'g') = %s
           AND deleted_at IS NULL
     """, (digits,))).fetchall()
     if len(row) != 1:
-        raise NativePurchaseError("Не удалось однозначно подтвердить RiseGram аккаунт")
+        raise NativePurchaseError("Не удалось однозначно подтвердить FlyGram аккаунт")
     return int(row[0]["id"])
 
 
@@ -109,7 +109,7 @@ async def validate_chat_owner(uid: int, kind: str, chat_ref: str) -> dict:
                   AND p.active=true AND NOT c.deleted
             """, (name,))).fetchall()
         if len(rows) != 1:
-            raise NativePurchaseError("Чат не найден в RiseGram")
+            raise NativePurchaseError("Чат не найден в FlyGram")
         peer = rows[0]
         if not ((kind == "group" and peer["megagroup"]) or
                 (kind == "channel" and peer["broadcast"])):
@@ -138,7 +138,7 @@ async def check_chat_username(name: str) -> str:
               AS taken
         """, (name, name, name, name))).fetchone()
         if row and row["taken"]:
-            raise NativePurchaseError("Юзернейм уже занят в RiseGram")
+            raise NativePurchaseError("Юзернейм уже занят в FlyGram")
     if await db.username_taken(name):
         raise NativePurchaseError("Юзернейм занят или зарезервирован в боте")
     return name
@@ -167,11 +167,11 @@ async def native_chat_issuer(uid: int, kind: str, channel_id: int,
         raise NativePurchaseError("Метка пока не настроена в MTProto")
     # A purchased label states explicitly that it is commercial. Never set
     # channels.verified, which is the official editorial verification flag.
-    label = "Major" if issuer == "major" else "RiseGram"
+    label = "Major" if issuer == "major" else "FlyGram"
     return await native_command("/v1/botverification/marks/grant", {
         "peer_type": "channel", "peer_id": int(channel_id),
         "verifier_bot_id": int(bot_id),
-        "description": f"Платная метка {label} в RiseGram, не официальная верификация",
+        "description": f"Платная метка {label} в FlyGram, не официальная верификация",
     }, "badge-" + charge)
 
 
@@ -181,7 +181,7 @@ async def issue_profile_club(uid: int, charge: str) -> dict:
         raise NativePurchaseError("Аккаунт недоступен")
     issuer = await db.get_meta("native_issuer:risegramclub")
     if not issuer or not str(issuer).isdigit():
-        raise NativePurchaseError("RiseGram Club ещё не настроен на сервере")
+        raise NativePurchaseError("FlyGram Club ещё не настроен на сервере")
     async with await psycopg.AsyncConnection.connect(
         os.environ["RISEGRAM_LEDGER_DSN"], connect_timeout=8, row_factory=dict_row
     ) as conn:
@@ -189,7 +189,7 @@ async def issue_profile_club(uid: int, charge: str) -> dict:
         peer_id = await _native_peer_id(conn, user)
     result = await native_command("/v1/botverification/marks/grant", {
         "peer_type": "user", "peer_id": peer_id, "verifier_bot_id": int(issuer),
-        "description": "Платная косметическая метка RiseGram Club. Не подтверждает личность",
+        "description": "Платная косметическая метка FlyGram Club. Не подтверждает личность",
     }, "club-" + charge)
     await db.execute("""
         INSERT INTO purchased_profile_marks(tg_id,issuer,charge_id,created_at)
@@ -219,7 +219,7 @@ async def change_risk_label(target: str, kind: str, label: str,
             (peer["peer_id"],)
         )).fetchone()
         if not row:
-            raise NativePurchaseError("Объект не найден в базе RiseGram")
+            raise NativePurchaseError("Объект не найден в базе FlyGram")
     scam, fake = bool(row["scam"]), bool(row["fake"])
     if enabled:
         scam, fake = label == "SCAM", label == "FAKE"

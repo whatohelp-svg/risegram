@@ -14,7 +14,7 @@ async def actor(user):
         raise economy.WalletError("Аккаунт недоступен")
     uid=await native_for_local(int(user["tg_id"]))
     if not uid:
-        raise economy.WalletError("Сначала свяжи аккаунт с клиентом RiseGram")
+        raise economy.WalletError("Сначала свяжи аккаунт с клиентом FlyGram")
     return int(uid)
 
 async def resolve(uid,kind,ref):

@@ -52,7 +52,7 @@ edit("src/lib/gramjs/crypto/RSA.ts", rsa)
 def dc(s):
     start = s.index("function getDC(")
     end = s.index("\n}", start)
-    return s[:start] + "function getDC(dcId: number, downloadDC = false) {\n  void downloadDC;\n  if (dcId !== 2) throw new Error('RiseGram supports only DC2');\n  return { id: 2, ipAddress: '" + host + "', port: 443 };\n" + s[end:]
+    return s[:start] + "function getDC(dcId: number, downloadDC = false) {\n  void downloadDC;\n  if (dcId !== 2) throw new Error('FlyGram supports only DC2');\n  return { id: 2, ipAddress: '" + host + "', port: 443 };\n" + s[end:]
 edit("src/lib/gramjs/Utils.ts", dc)
 def ws(s):
     start = s.index("    if (port === 443) {", s.index("getWebSocketLink("))
@@ -60,4 +60,4 @@ def ws(s):
     return s[:start] + "    void ip; void port; void isTestServer; void isPremium;\n    return 'wss://" + host + "/apiws';" + s[end:]
 edit("src/lib/gramjs/extensions/PromisedWebSockets.ts", ws)
 edit("vite.config.ts", lambda s: once(s, "connect-src 'self' wss://*.web.telegram.org blob: http: https: ${appEnv === 'development' ? 'ws: wss: ipc:' : ''};", "connect-src 'self' wss://" + host + " https://" + host + " blob:;"))
-print("RiseGram pinned DC2, RSA fingerprint and WSS route configured")
+print("FlyGram pinned DC2, RSA fingerprint and WSS route configured")
