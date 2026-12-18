@@ -608,3 +608,14 @@ patch_go_file("internal/rpc/messages_reactions_catalog.go", "func (r *Router) on
 patch_go_file("internal/rpc/messages_reactions_catalog.go", "func (r *Router) onMessagesGetRecentReactions(ctx context.Context, req *tg.MessagesGetRecentReactionsRequest) (tg.MessagesReactionsClass, error) {", "func (r *Router) onMessagesGetRecentReactions(ctx context.Context, req *tg.MessagesGetRecentReactionsRequest) (tg.MessagesReactionsClass, error) {\n\tif risegramHideReactions() { return messagesReactionsEmpty(req.Hash), nil }", "temporary hide reactions")
 patch_go_file("internal/rpc/messages_reactions_lists.go", "func (r *Router) onMessagesGetMessageReactionsList(ctx context.Context, req *tg.MessagesGetMessageReactionsListRequest) (*tg.MessagesMessageReactionsList, error) {", "func (r *Router) onMessagesGetMessageReactionsList(ctx context.Context, req *tg.MessagesGetMessageReactionsListRequest) (*tg.MessagesMessageReactionsList, error) {\n\tif risegramHideReactions() { return &tg.MessagesMessageReactionsList{}, nil }", "temporary hide reactions")
 patch_go_file("internal/rpc/messages_reactions_lists.go", "func (r *Router) onMessagesGetUnreadReactions(ctx context.Context, req *tg.MessagesGetUnreadReactionsRequest) (tg.MessagesMessagesClass, error) {", "func (r *Router) onMessagesGetUnreadReactions(ctx context.Context, req *tg.MessagesGetUnreadReactionsRequest) (tg.MessagesMessagesClass, error) {\n\tif risegramHideReactions() { return &tg.MessagesMessages{}, nil }", "temporary hide reactions")
+
+# Publish the website for profiles and groups without moving the MTProto listener
+# or changing the host used for the server's native gift and invite endpoints.
+help_source = Path("internal/rpc/help.go")
+help_text = help_source.read_text()
+config_line = "\tconfig := tdesktop.BuildConfig(r.cfg.DC, r.cfg.IP, r.cfg.Port, r.clock.Now(), r.cfg.PublicBaseURL, r.cfg.UpdatePublicURL)\n"
+if help_text.count(config_line) != 1:
+    raise SystemExit("RiseGram public profile link patch did not match help.getConfig")
+help_source.write_text(help_text.replace(
+    config_line, config_line + '\tconfig.MeURLPrefix = "https://risegram.up.railway.app/"\n', 1,
+))
