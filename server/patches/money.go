@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+ "strings"
 	"telesrv/internal/domain"
 )
 
@@ -56,6 +57,7 @@ func (r *Router) rgInventory(ctx context.Context, uid int64, req *tg.WalletGetNf
 type rgLayout struct {
 	Items      []tg.InputWalletCardSticker
 	Background string
+ HideBalance bool
 }
 
 func rgPath(uid int64) string {
@@ -116,7 +118,9 @@ func (r *Router) rgProfileCard(ctx context.Context, viewer, uid int64) (tg.Walle
 	if !ok || r.rgDecorate(ctx, uid, &card, l) != nil {
 		return tg.WalletCard{}, false
 	}
-	return card, viewer == uid || len(card.Stickers) > 0
+	// The card is a profile projection. The private wallet state stays unchanged.
+    if l.HideBalance { card.Balance = -1 }
+    return card, viewer == uid || len(card.Stickers) > 0
 }
 func (r *Router) rgSaveCard(ctx context.Context, req *tg.WalletSetCardStickersRequest) (any, error) {
 	uid, _, err := r.walletCaller(ctx, "card", 20)
@@ -127,7 +131,12 @@ func (r *Router) rgSaveCard(ctx context.Context, req *tg.WalletSetCardStickersRe
 	if !ok || os.Getenv("TELESRV_WALLET_STATE_DIR") == "" {
 		return nil, internalErr()
 	}
-	l := rgLayout{req.Stickers, req.BgNftAddress}
+	// Reserve a prefix outside the gift slug alphabet. Old clients cannot
+    // inadvertently turn off privacy by rearranging stickers.
+    bg := req.BgNftAddress
+    hidden := !strings.HasPrefix(bg,"public:")
+    if hidden { bg = strings.TrimPrefix(bg,"private:") } else { bg = strings.TrimPrefix(bg,"public:") }
+    l := rgLayout{Items:req.Stickers, Background:bg, HideBalance:hidden}
 	if err := r.rgDecorate(ctx, uid, &card, l); err != nil {
 		return nil, err
 	}
@@ -151,5 +160,6 @@ func (r *Router) rgSaveCard(ctx context.Context, req *tg.WalletSetCardStickersRe
 	if f.Close() != nil || err != nil || os.Rename(f.Name(), path) != nil {
 		return nil, internalErr()
 	}
-	return &card, nil
+	if hidden { card.Balance = -1 }
+ return &card, nil
 }
