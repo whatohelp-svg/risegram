@@ -201,3 +201,37 @@ class DurableTests(Tests):
     test_other_owner_other_bot_no_consent_origin_stale = None
     test_expired_wrong_generation_wrong_phone = None
     test_outbound_failure_is_not_retried_and_query_cannot_be_rebound = None
+
+from aiogram import Bot
+from aiogram.client.session.aiohttp import AiohttpSession
+from aiogram.client.telegram import TelegramAPIServer
+from fresh_owner_outbound import OwnerOTPOutbound
+
+class AiogramLoopbackTests(unittest.IsolatedAsyncioTestCase):
+    async def test_official_client_uses_send_message_only(self):
+        received = []
+        async def send_message(request):
+            form = await request.post()
+            received.append(dict(form))
+            return web.json_response({"ok": True, "result": {"message_id":len(received),
+                   "date":1700000000,"chat":{"id":OWNER,"type":"private"},"text":form["text"]}})
+        app = web.Application()
+        app.router.add_post("/bot"+TOKEN+"/sendMessage", send_message)
+        server = TestServer(app)
+        await server.start_server()
+        self.addAsyncCleanup(server.close)
+        api = TelegramAPIServer.from_base(str(server.make_url("/")).rstrip("/"), is_local=True)
+        async with Bot(TOKEN, session=AiohttpSession(api=api)) as client:
+            with self.assertRaises(ValueError):
+                OwnerOTPOutbound(client, owner_id=OWNER, bot_id=200)
+            sender = OwnerOTPOutbound(client, owner_id=OWNER, bot_id=100)
+            with self.assertRaises(ValueError):
+                await sender.code(999, "000987")
+            url = ORIGIN+PATH+"#c=synthetic"
+            await sender.invite(OWNER,url)
+            await sender.code(OWNER,"000987")
+        self.assertEqual([item["chat_id"] for item in received], [str(OWNER)]*2)
+        self.assertEqual([item["protect_content"] for item in received], ["true","true"])
+        self.assertEqual(json.loads(received[0]["reply_markup"])["inline_keyboard"][0][0]["web_app"]["url"],url)
+        self.assertNotIn("000987",received[0]["text"])
+        self.assertIn("000987",received[1]["text"])
