@@ -43,8 +43,10 @@ Pinned **public archive** SHA-256:
 The program checks real archive/file closure, a bounded single gzip stream,
 JSON/Lottie shape and timing, and self-contained import constraints mirrored
 from pinned `internal/app/stargifts/animation.go` (not a renderer).
-At this pin, one base, 116 models, and 200 patterns pass structurally; one model
-is rejected. The 80 backdrops are catalog color metadata, not animation files.
+At this pin, one base, 116 models, and 200 patterns pass structurally.
+`models88.tgs` (public model **Lightning Star**) has Lottie expressions and is
+rejected by the ordinary operator import policy; it has no external image assets.
+The 80 backdrops are catalog color metadata, not animation files.
 The script exits nonzero on any rejected member. Do not strip unsupported
 content, swap artwork, ignore model indices, or switch to another import pathway
 to make a failing original pass.
