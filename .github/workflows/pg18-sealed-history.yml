@@ -1,0 +1,61 @@
+name: FlyGram PG18 sealed whole-operation fixture
+on:
+  push:
+    branches: [dot/flygram-pg18-sealed-history]
+    paths: [rehearsals/pg18_sealed_history/**, .github/workflows/pg18-sealed-history.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    if: github.ref == 'refs/heads/dot/flygram-pg18-sealed-history'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_DB: flygram_history_rehearsal_test
+          POSTGRES_USER: rehearsal
+          POSTGRES_PASSWORD: fixture-only
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+        ports: ['5432:5432']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: iamxvbaba/gramsrv
+          ref: 18511c2227b3cf4f4006ea3fc63ac10910f55530
+          path: upstream
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: upstream/go.mod
+          cache-dependency-path: upstream/go.sum
+      - name: Pin and overlay synthetic Go tests only
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C upstream rev-parse HEAD)" = "18511c2227b3cf4f4006ea3fc63ac10910f55530"
+          for f in rehearsals/pg18_sealed_history/*_test.go; do
+            cp "$f" "upstream/internal/store/postgres/$(basename "$f")"
+          done
+      - name: Exercise sealed state and native safety rules with exact PG18 migrations
+        working-directory: upstream
+        env:
+          TELESRV_TEST_POSTGRES_DSN: postgres://rehearsal:fixture-only@127.0.0.1:5432/flygram_history_rehearsal_test?sslmode=disable
+        run: go test -v ./internal/store/postgres -run '^(TestFlyGramSyntheticHistoryReset|TestFlyGramSealedHistoryReplayPG18)$' -count=1 -timeout=8m
+      - name: Check aggregate impact SQL against the same pinned migrated schema
+        env:
+          PG_TEST_CONTAINER: ${{ job.services.postgres.id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker exec -i "$PG_TEST_CONTAINER" psql -X -qAt -v ON_ERROR_STOP=1 -U rehearsal -d flygram_history_rehearsal_test < rehearsals/pg18_sealed_history/impact.sql > "$RUNNER_TEMP/pg18-rehearsal-impact.json"
+          python -c 'import json,sys; j=json.load(open(sys.argv[1])); assert j["scope"]=="exact_kept_alias_shape" and j["write_authorized"] is False, j; print("Pinned migration schema accepts aggregate report and confirms fixture alias shape")' "$RUNNER_TEMP/pg18-rehearsal-impact.json"
