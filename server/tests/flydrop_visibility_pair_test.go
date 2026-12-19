@@ -264,7 +264,10 @@ func TestFlyGramTypedDropVisibilityPair(t *testing.T) {
     negative(WithUserID(ctx, f.owner.ID), bot, flyAdminSupportSummary, "{}")
     negative(owner, &tg.InputUserSelf{}, flyAdminSupportSummary, "{}")
     negative(owner, bot, flyAdminSupportSummary, "{\"ticket_id\":1}")
+    beforeUnknown := exchanges
     negative(owner, bot, "flygram.admin.support.v1.details", "{}")
+    negative(owner, bot, "flygram.admin.moderation.v2.resolve", "{}")
+    if exchanges != beforeUnknown { t.Fatal("unknown reserved methods reached sealed bridge") }
     negative(owner, bot, flyAdminModerationSummary, "{}")
     help, ok := dispatch(owner, bot, flyAdminSupportSummary, "{}")
     if !ok || string(help["result"]) != "{\"version\":1,\"view\":\"support_summary\",\"open\":2,\"priority_open\":1,\"answered\":1,\"closed\":1}" {

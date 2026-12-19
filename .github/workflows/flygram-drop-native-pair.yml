@@ -49,7 +49,7 @@ jobs:
           src = p.read_text()
           hook = 'func (r *Router) onBotsInvokeWebViewCustomMethod(ctx context.Context, req *tg.BotsInvokeWebViewCustomMethodRequest) (*tg.DataJSON, error) {\n'
           assert src.count(hook) == 1
-          p.write_text(src.replace(hook, hook + '\tif req != nil && (strings.HasPrefix(req.CustomMethod, flyDropVisibilityPrefix) || req.CustomMethod == flyAdminSupportSummary || req.CustomMethod == flyAdminModerationSummary) {\n\t\treturn r.onFlyDropVisibilityFixture(ctx, req)\n\t}\n', 1))
+          p.write_text(src.replace(hook, hook + '\tif req != nil && (strings.HasPrefix(req.CustomMethod, flyDropVisibilityPrefix) || strings.HasPrefix(req.CustomMethod, "flygram.admin.support.") || strings.HasPrefix(req.CustomMethod, "flygram.admin.moderation.")) {\n\t\treturn r.onFlyDropVisibilityFixture(ctx, req)\n\t}\n', 1))
           p = Path("gramsrv-pinned/internal/rpc/help.go")
           src = p.read_text()
           hook = '\t\t_ = path\n'

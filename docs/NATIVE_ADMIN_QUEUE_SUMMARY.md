@@ -51,6 +51,8 @@ aggregates to determine availability. Missing schema and disabled view
 grants both fail closed. Successful typed response contains only
 `{"ok":true,"result":{...strict summary above...}}`. Negative cases are
 generic native errors or `{"ok":false}`; callers must never infer zeros.
-There is no generic prefix relay for support or moderation methods.
+The two reserved namespaces fail closed for unknown methods without
+reaching the stock bot queue or the sealed process; only those two exact
+summary methods cross the boundary.
 No private row details or writes, account setup, production configuration,
 native deployment, or Android device testing are performed.
