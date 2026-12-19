@@ -73,3 +73,18 @@ still requires a verified fresh ordinary registration/consent path; using a
 legacy credential or SQLite store for either ordinary or owner consent is not
 acceptable. No current realm verifier, staging environment or real sender is
 registered by this test helper.
+
+## Integrated isolated boot
+
+The integration fixture uses the original aiohttp readiness middleware and
+Telegram initData validator verbatim, with exact Terms source revision bound in
+the fresh-file journal; an isolated executable uses pinned Go Sender and
+Webhook implementations (live endpoint hard-disabled).
+
+It tests boot default-off (zero files and routes), wrong realm, blocked before
+readiness, unchanged ordinary native delivery, exact fresh owner Go webhook to
+aiohttp, explicit current Terms acceptance, one actual serialized Bot API
+private code to a local mock, and persisted fresh-only receipt. It exercises
+the native **delivery boundary** rather than Android auth.sendCode/signUp:
+no auth key, account, transport session, production startup or Telegram update
+access is involved. Direct Bot API client serialization is loopback only.
