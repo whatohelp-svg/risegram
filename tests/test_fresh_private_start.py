@@ -74,6 +74,8 @@ class LauncherTests(unittest.IsolatedAsyncioTestCase):
         self.launcher=FreshPrivateStart(enabled=True)
         env=dict(BaseMiddleware=BaseMiddleware, Message=Message, CallbackQuery=CallbackQuery,
                  PreCheckoutQuery=PreCheckoutQuery, Bot=Bot, FSMContext=object, asyncio=asyncio,time=time,
+                 Flow=SimpleNamespace(support_message=SimpleNamespace(state="support-fixture"),
+                                      panel_search=SimpleNamespace(state="panel-fixture")),
                  _fresh_private_start=self.launcher, db=self.db, config=SimpleNamespace(is_owner_telegram=lambda _:False,OWNER_ID=OWNER),
                  recovery=SimpleNamespace(pending_for_local=AsyncMock(return_value=False)),sqlite3=sqlite3,
                  native_wallet=AsyncMock(return_value={}),sync_collectible_usernames=AsyncMock(),
