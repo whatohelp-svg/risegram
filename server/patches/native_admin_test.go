@@ -109,3 +109,74 @@ func TestFlyAdminGateFromConnectionPrincipal(t *testing.T) {
 	flyAdmin.owners = [2]int64{}
 	assertEmpty(ctx, path)
 }
+
+func TestFlyAdminOverviewFixedRouteAndCounts(t *testing.T) {
+	view, before, ok := flyAdminRequest("flygram.admin.v1/overview")
+	if !ok || view != "overview" || before != 0 {
+		t.Fatal("missing overview route")
+	}
+	for _, path := range []string{"flygram.admin.v1/overview/1", "flygram.admin.v1/overview/", "flygram.admin.v1/overview?owner=101"} {
+		if _, _, ok := flyAdminRequest(path); ok {
+			t.Fatalf("unexpected overview suffix accepted: %q", path)
+		}
+	}
+	for _, tc := range []struct {
+		value flyAdminOverview
+		valid bool
+	}{
+		{flyAdminOverview{}, true},
+		{flyAdminOverview{UsersTotal: flyAdminOverviewMax, PublishedDrops: flyAdminOverviewMax, ActiveDrops: flyAdminOverviewMax}, true},
+		{flyAdminOverview{UsersTotal: flyAdminOverviewMax + 1}, false},
+		{flyAdminOverview{PublishedDrops: flyAdminOverviewMax + 1}, false},
+		{flyAdminOverview{UsersTotal: -1}, false},
+		{flyAdminOverview{PublishedDrops: -1}, false},
+		{flyAdminOverview{ActiveDrops: -1}, false},
+		{flyAdminOverview{PublishedDrops: 2, ActiveDrops: 3}, false},
+	} {
+		if got := tc.value.valid(); got != tc.valid {
+			t.Fatalf("valid(%+v) = %v want %v", tc.value, got, tc.valid)
+		}
+	}
+}
+
+func TestFlyAdminOverviewFailClosedBeforeQuery(t *testing.T) {
+	previous := flyAdmin
+	t.Cleanup(func() { flyAdmin = previous })
+	flyAdmin.owners = [2]int64{101, 102}
+	flyAdmin.pool = new(pgxpool.Pool) // Would panic if a denied request reached PostgreSQL.
+	users := &flyAdminTestUsers{user: domain.User{ID: 101}}
+	freeze := &flyAdminTestFreeze{}
+	router := &Router{deps: Deps{Users: users, AccountFreeze: freeze, Limiter: flyAdminTestLimiter{}}}
+	path := "flygram.admin.v1/overview"
+	denied := func(ctx context.Context, path string) {
+		t.Helper()
+		got, err := router.onFlyGramNativeAdmin(ctx, path)
+		if _, empty := got.(*tg.HelpDeepLinkInfoEmpty); !empty || err != nil {
+			t.Fatalf("wanted empty denial, got %T, %v", got, err)
+		}
+	}
+	denied(context.Background(), path)
+	denied(WithUserID(context.Background(), 103), path)
+	denied(WithUserID(context.Background(), 101), path+"/102")
+	if users.calls != 0 {
+		t.Fatal("unauthorized or malformed request reached account store")
+	}
+	ctx := WithUserID(context.Background(), 101)
+	users.user.ID = 102
+	denied(ctx, path)
+	users.user.ID = 101
+	users.user.Bot = true
+	denied(ctx, path)
+	users.user.Bot = false
+	users.user.Deleted = true
+	denied(ctx, path)
+	users.user.Deleted = false
+	freeze.frozen = true
+	denied(ctx, path)
+	freeze.frozen = false
+	router.deps.Limiter = nil
+	denied(ctx, path)
+	router.deps.Limiter = flyAdminTestLimiter{}
+	flyAdmin.owners = [2]int64{}
+	denied(ctx, path)
+}
