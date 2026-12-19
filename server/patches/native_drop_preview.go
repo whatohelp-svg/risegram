@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 const flyAdminPreviewPrefix = flyAdminPrefix + "drop-preview/"
@@ -103,7 +102,9 @@ func flyAdminPreviewResult(d flyAdminPreviewDraft, title string, catalogRev, col
 		Revision: revision, PreviewGift: giftID}, nil
 }
 
-func readFlyAdminDropPreview(ctx context.Context, pool *pgxpool.Pool, draft flyAdminPreviewDraft) (flyAdminDropPreview, error) {
+func readFlyAdminDropPreview(ctx context.Context, pool interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}, draft flyAdminPreviewDraft) (flyAdminDropPreview, error) {
 	var title string
 	var catalogRev, collectibleRev int64
 	var upgradeSupported bool

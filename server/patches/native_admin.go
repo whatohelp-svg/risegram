@@ -112,7 +112,7 @@ WHERE ($1::bigint = 0 OR c.gift_id < $1)
   AND EXISTS (
       SELECT 1 FROM star_gift_catalog_revisions origin
       WHERE origin.gift_id = c.gift_id
-        AND origin.command_id ~ '^rg-app-drop-[0-9]+-create$'
+        AND origin.command_id ~ '^(rg-app-drop-[0-9]+-create|fly145-[0-9]+)$'
   )
 ORDER BY c.gift_id DESC
 LIMIT $2`

@@ -20,3 +20,12 @@ patch(
     "\trpc.InitRiseGramGiftValuePreferences(pool)\n",
     "\trpc.InitRiseGramGiftValuePreferences(pool)\n\trpc.InitFlyGramNativeAdmin(pool)\n",
 )
+
+handler = 'func (r *Router) onBotsSendCustomRequest(ctx context.Context, req *tg.BotsSendCustomRequestRequest) (*tg.DataJSON, error) {'
+patch('internal/rpc/bots_longtail.go', handler, handler + '''
+    if req != nil && req.CustomMethod == "flygram.v145" {
+        return r.flyAction(ctx, req.Params.Data)
+    }''')
+patch('cmd/telesrv/main.go', 'rpc.InitFlyGramNativeAdmin(pool)',
+      'rpc.InitFlyGramNativeAdmin(pool)\n\trpc.InitFly145(ctx, pool, cfg.WalletInternalTransfers)')
+patch('internal/rpc/help_app_update.go', 'Text:     resolved.Text,', 'Text:     flyUpdateText(resolved.Text),')
