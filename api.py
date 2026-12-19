@@ -133,6 +133,8 @@ async def _current_user(request: web.Request) -> dict | None:
 h_media_upload, h_media_download = create_media_handlers(_current_user)
 
 async def core_request_code(bot, phone: str) -> tuple[int, dict]:
+    if config.CLEAN_RELAUNCH_BOOT:
+        return 503, {"ok": False, "error": "maintenance"}
     digits = db.digits_of(phone)
     if len(digits) < 7:
         return 400, {"ok": False, "error": "bad_phone"}
@@ -174,6 +176,8 @@ async def core_request_code(bot, phone: str) -> tuple[int, dict]:
 
 
 async def core_verify(phone: str, code: str, *, native=False) -> tuple[int, dict]:
+    if config.CLEAN_RELAUNCH_BOOT:
+        return 503, {"ok": False, "error": "maintenance"}
     import terms_policy
     existing=await db.fetchone("SELECT tg_id FROM users WHERE phone_digits=? AND banned=0",(db.digits_of(phone),))
     if existing and not await terms_policy.accepted(int(existing["tg_id"])):
@@ -1393,6 +1397,13 @@ async def h_mtproto_otp_delivery(request: web.Request):
     if (not delivery_id or len(delivery_id) > 128 or channel != "sms" or purpose not in ("login_sms", "change_phone")
             or not recipient or len(recipient) > 40 or not code or len(code) > 16 or not code.isdigit()):
         return web.json_response({"accepted": False, "error_code": "unsupported_delivery", "retryable": False}, status=400)
+    if config.CLEAN_RELAUNCH_BOOT:
+        if purpose != "login_sms" or request.app.get("clean_owner_proof") is None:
+            return web.json_response({"accepted": False, "error_code": "maintenance", "retryable": True}, status=503)
+        owner = await db.fetchone("SELECT tg_id,phone_digits FROM users WHERE tg_id=? AND banned=0", (config.OWNER_ID,))
+        if (not owner or owner.get("phone_digits") != db.digits_of(recipient)
+                or await db.telegram_chat_id(config.OWNER_ID) != config.OWNER_TELEGRAM_ID):
+            return web.json_response({"accepted": False, "error_code": "recipient_unavailable", "retryable": False}, status=404)
     existing = await db.fetchone("SELECT status FROM rg_otp_deliveries WHERE delivery_id=?", (delivery_id,))
     if existing:
         if existing["status"] == "sent":
@@ -1406,7 +1417,8 @@ async def h_mtproto_otp_delivery(request: web.Request):
     )
     digits = db.digits_of(recipient)
     try:
-        await phone_change.reconcile_for(digits)
+        if not config.CLEAN_RELAUNCH_BOOT:
+            await phone_change.reconcile_for(digits)
     except (psycopg.Error, OSError, account_recovery.RecoveryError):
         await db.execute("UPDATE rg_otp_deliveries SET status='failed',updated_at=? WHERE delivery_id=?", (db.now(), delivery_id))
         return web.json_response({"accepted": False, "error_code": "delivery_unavailable", "retryable": True}, status=503)
@@ -1449,6 +1461,8 @@ async def h_mtproto_otp_delivery(request: web.Request):
     if not delivered:
         log.warning("MTProto OTP delivery failed for delivery id %s", delivery_id)
         return web.json_response({"accepted": False, "error_code": "delivery_failed", "retryable": False}, status=503)
+    if config.CLEAN_RELAUNCH_BOOT:
+        request.app["clean_owner_proof"].set()
     return web.json_response({"accepted": True, "message_id": delivery_id})
 
 
@@ -1664,11 +1678,12 @@ def startup_gate(ready):
     return middleware
 
 
-async def start_api(bot, ready) -> web.AppRunner | None:
+async def start_api(bot, ready, *, clean_owner_proof=None) -> web.AppRunner | None:
     # Public auth endpoints are protected by per-phone cooldown and one-time codes.
     # API_SECRET is intentionally not required by a public APK.
     app = web.Application(client_max_size=26 * 1024 * 1024, middlewares=[startup_gate(ready)])
     app["bot"] = bot
+    app["clean_owner_proof"] = clean_owner_proof
     import web_mtproto_proxy
     web_mtproto_proxy.install(app)
     import web_admin

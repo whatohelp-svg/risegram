@@ -7,7 +7,8 @@ import types
 import unittest
 from unittest.mock import AsyncMock, patch
 
-from clean_relaunch import validate_clean_boot
+from clean_relaunch import (validate_clean_boot, verified_fresh_otp_bot,
+                            clean_terms_callback_allowed, poll_clean_owner_terms)
 
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -81,3 +82,49 @@ class CleanRelaunchTest(unittest.IsolatedAsyncioTestCase):
                        for node in nodes for a in ast.walk(node))
         self.assertFalse(has_poll(guarded.body))
         self.assertTrue(has_poll(guarded.orelse))
+
+
+    async def test_optional_fresh_bot_is_identity_checked_before_polling(self):
+        fake = types.SimpleNamespace(get_me=AsyncMock(return_value=types.SimpleNamespace(id=902, is_bot=True)))
+        env = {"FLYGRAM_CLEAN_PREVIOUS_BOT_ID": "901", "FLYGRAM_CLEAN_FRESH_OTP_BOT_ID": "902", "OWNER_TELEGRAM_ID": "42"}
+        with patch.dict(os.environ, env, clear=True):
+            self.assertEqual(await verified_fresh_otp_bot(fake, 42), 902)
+        for wrong in [{**env, "FLYGRAM_CLEAN_FRESH_OTP_BOT_ID": "901"},
+                      {**env, "OWNER_TELEGRAM_ID": "99"},
+                      {**env, "FLYGRAM_CLEAN_FRESH_OTP_BOT_ID": "903"}]:
+            with patch.dict(os.environ, wrong, clear=True):
+                with self.assertRaises(RuntimeError):
+                    await verified_fresh_otp_bot(fake, 42)
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertIsNone(await verified_fresh_otp_bot(fake, 42))
+
+    def test_owner_terms_callback_checks_private_chat_actual_actor_and_exact_revision(self):
+        N = types.SimpleNamespace
+        callback = "terms:accept:revision.fixture:1"
+        exact = N(data=callback, from_user=N(id=42), message=N(chat=N(id=42,type="private"),from_user=N(id=902)))
+        self.assertTrue(clean_terms_callback_allowed(exact, 42, 902, callback))
+        self.assertFalse(clean_terms_callback_allowed(exact, 43, 902, callback))
+        self.assertFalse(clean_terms_callback_allowed(exact, 42, 901, callback))
+        self.assertFalse(clean_terms_callback_allowed(exact, 42, 902, callback+"-old"))
+        exact.message.chat.type = "group"
+        self.assertFalse(clean_terms_callback_allowed(exact, 42, 902, callback))
+
+    async def test_owner_only_polling_waits_for_ledger_and_signed_owner_proof(self):
+        dp = types.SimpleNamespace(start_polling=AsyncMock(), callback_query=lambda: (lambda fn: fn))
+        ready, proof = asyncio.Event(), asyncio.Event()
+        bot = object()
+        with patch.dict(sys.modules, {
+            "aiogram": types.SimpleNamespace(Dispatcher=lambda: dp),
+            "terms_policy": types.SimpleNamespace(RECEIPT_REVISION="test-only")
+        }):
+            polling = asyncio.create_task(poll_clean_owner_terms(bot, ready, proof, 902, 42, 1))
+            await asyncio.sleep(0)
+            dp.start_polling.assert_not_awaited()
+            ready.set()
+            await asyncio.sleep(0)
+            dp.start_polling.assert_not_awaited()
+            proof.set()
+            await asyncio.wait_for(polling, timeout=1)
+        dp.start_polling.assert_awaited_once_with(
+            bot, allowed_updates=["callback_query"], handle_signals=False, close_bot_session=False
+        )

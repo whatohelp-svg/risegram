@@ -2411,7 +2411,7 @@ async def recover_wallet_jobs(bot):
 
 
 async def main():
-    from clean_relaunch import validate_clean_boot
+    from clean_relaunch import validate_clean_boot, verified_fresh_otp_bot, poll_clean_owner_terms
     validate_clean_boot(config.CLEAN_RELAUNCH_BOOT, config.DB_PATH)
     if not config.BOT_TOKEN:
         raise SystemExit("BOT_TOKEN не задан. Railway → Variables → BOT_TOKEN (токен из @BotFather).")
@@ -2462,13 +2462,18 @@ async def main():
         except Exception:
             log.exception("Collectors drop seed failed; no partial batch committed")
     ready = asyncio.Event()
-    runner = await start_api(bot, ready)
+    clean_bot_id = await verified_fresh_otp_bot(bot, config.OWNER_TELEGRAM_ID) if config.CLEAN_RELAUNCH_BOOT else None
+    clean_owner_proof = asyncio.Event() if clean_bot_id else None
+    runner = await start_api(bot, ready, clean_owner_proof=clean_owner_proof)
     native_services = asyncio.create_task(run_native_services(bot, ready))
     try:
         if config.CLEAN_RELAUNCH_BOOT:
-            # Keep HTTP/OTP transport, but do not consume an old bot token's
-            # queued payments or callbacks against the fresh SQLite file.
-            await asyncio.Future()
+            if clean_owner_proof is None:
+                # Unverified/existing token: do not consume historical updates.
+                await asyncio.Future()
+            else:
+                await poll_clean_owner_terms(bot, ready, clean_owner_proof, clean_bot_id,
+                                             config.OWNER_TELEGRAM_ID, config.OWNER_ID)
         else:
             await dp.start_polling(bot, ledger_ready=ready, allowed_updates=dp.resolve_used_update_types())
     finally:

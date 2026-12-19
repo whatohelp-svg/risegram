@@ -56,3 +56,36 @@ portal/HTTP and outbound OTP mechanism are distinct from polling.
 
 Rollback is a coordinated stop and reversal to the original references for
 each affected service, not a copied dump, a mixed ledger, or a cache flush.
+
+## Optional isolated owner-OTP route (not an instruction to create or replace a bot)
+
+When the operator has separately approved and verified a distinct Telegram bot
+identity, record its public numeric ID as FLYGRAM_CLEAN_FRESH_OTP_BOT_ID and
+the old bot's verified public numeric ID as FLYGRAM_CLEAN_PREVIOUS_BOT_ID. Use
+the matching new token in the fenced service only. Without both values the hold
+remains and no OTP/callback intake is exposed. At runtime getMe() must match
+the expected new identity, differ from the previous identity, and
+OWNER_TELEGRAM_ID must be explicitly configured and verified independently.
+
+The existing signed native OTP delivery route accepts login only for the fresh
+SQLite owner-account/explicit private Telegram link, from the verified native
+provider. It rejects change-phone and generic bot API code/session flows during
+the hold. Only after local native-ledger readiness and successful signed
+owner-specific OTP delivery does a separate Dispatcher start. It sees only
+callback updates and accepts exactly the fresh current Terms button for the
+verified owner in their private bot chat, with a still-pending signed OTP.
+It does not register payment, channel, support, normal startup, or greeting
+handlers. The owner must first open the bot chat; action is a real explicit
+tap on the current Terms, not a seeded acceptance or bypass.
+
+Retaining the old Telegram bot intentionally does not satisfy this optional
+path. Do not start a restricted dispatcher against the current bot merely
+because a current queue count is zero: getUpdates offsets can acknowledge
+historical events, and invoices issued before freeze may still produce
+successful_payment. A separate operational approval must drain old
+payments, callbacks and native jobs against the original generation, with
+new checkouts fenced, one verified consumer, and no forced offset jump,
+purge or dropped updates. A dedicated same-bot release would then need to
+prove the retained bot identity, verified complete old-generation drain,
+new write fences and clean native readiness before minimal polling. This
+branch deliberately does not provide a same-token override.
