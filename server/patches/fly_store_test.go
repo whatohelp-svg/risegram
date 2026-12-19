@@ -149,3 +149,31 @@ func TestFlyNativeTradeRollbackAndReplay(t *testing.T) {
 	}
 	check(buyer.ID, 400000000, 500000000)
 }
+
+func TestFlyExchangeRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	pool := testPool(t)
+	user := createTestUser(t, ctx, NewUserStore(pool), "+1885"+randomSuffix(t)+"01", "Exchange", "")
+	stars := NewStarsStore(pool)
+	if _, _, e := stars.EnsureGrant(ctx, user.ID, 500, int(time.Now().Unix())); e != nil {
+		t.Fatal(e)
+	}
+	fundWalletGram(t, ctx, pool, user.ID, 1000000000)
+	store := NewStarGiftLifecycleStore(pool, NewMessageStore(pool), 0)
+	check := func(delta int64, key string, wantStars, wantNano int64) {
+		a, b, e := store.ExchangeGram(ctx, user.ID, delta, key)
+		if e != nil {
+			t.Fatal(e)
+		}
+		balance, e := stars.GetBalance(ctx, user.ID)
+		if e != nil || balance.Balance != a || a != wantStars || b != wantNano || walletGramBalance(t, ctx, pool, user.ID) != b {
+			t.Fatalf("stars %d nano %d: %v", a, b, e)
+		}
+	}
+	check(100, "exchange-test-0001", 600, 0)
+	check(100, "exchange-test-0001", 600, 0)
+	if _, _, e := store.ExchangeGram(ctx, user.ID, 1, "exchange-test-0002"); e == nil {
+		t.Fatal("overdraft")
+	}
+	check(-100, "exchange-test-0003", 500, 1000000000)
+}

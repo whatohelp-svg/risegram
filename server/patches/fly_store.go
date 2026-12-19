@@ -1,6 +1,8 @@
 package postgres
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/rand"
 	"encoding/binary"
@@ -68,7 +70,7 @@ func FlyPublish(ctx context.Context, tx pgx.Tx, id, actor, source, price, total 
 		}
 		for _, group := range [][]domain.StarGiftCollectibleAttribute{rev.Models, rev.Patterns} {
 			for i := range group {
-				if group[i].Document == nil {
+				if group[i].Document == nil || group[i].Animation == nil {
 					return 0, errFlyInvalid
 				}
 				b, e := flyCopyArt(ctx, tx, group[i].Document)
@@ -76,9 +78,20 @@ func FlyPublish(ctx context.Context, tx pgx.Tx, id, actor, source, price, total 
 					return 0, e
 				}
 				group[i].Blob = &b
+				// Catalog reads return animation JSON and immutable blob metadata.
+				// Rebuild TGS for the native write validator, retaining the original blob.
+				var buf bytes.Buffer
+				z := gzip.NewWriter(&buf)
+				if _, e = z.Write(group[i].Animation.JSON); e != nil {
+					return 0, e
+				}
+				if e = z.Close(); e != nil {
+					return 0, e
+				}
+				group[i].Animation.TGS = buf.Bytes()
 			}
 		}
-		_, err = store.PublishCollectibleRevision(ctx, domain.StarGiftCollectibleWrite{GiftID: entry.Gift.ID, UpgradeStars: rev.UpgradeStars, SupplyTotal: int(total), SlugPrefix: fmt.Sprintf("Fly%d", entry.Gift.ID), Models: rev.Models, Patterns: rev.Patterns, Backdrops: rev.Backdrops, Actor: by, CommandID: cmd + "-pool"})
+		_, err = store.PublishCollectibleRevision(ctx, domain.StarGiftCollectibleWrite{GiftID: entry.Gift.ID, UpgradeStars: rev.UpgradeStars, SupplyTotal: int(total), SlugPrefix: fmt.Sprintf("fly%d", entry.Gift.ID), Models: rev.Models, Patterns: rev.Patterns, Backdrops: rev.Backdrops, Actor: by, CommandID: cmd + "-pool"})
 		if err != nil {
 			return 0, err
 		}
