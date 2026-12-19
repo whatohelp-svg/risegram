@@ -1,0 +1,33 @@
+name: FlyGram clean relaunch legacy signup guard check
+on:
+  push:
+    branches: [dot/flygram-clean-relaunch-autojoin-guard-ci]
+    paths: [.github/workflows/clean-relaunch-guard-ci.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source_only:
+    if: github.ref == 'refs/heads/dot/flygram-clean-relaunch-autojoin-guard-ci'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 5821557629b16c6e0d94f50f073f762dd87fb636
+          persist-credentials: false
+      - name: Check exact guard and run synthetic tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "5821557629b16c6e0d94f50f073f762dd87fb636"
+          grep -q '^ARG GRAMSRV_SHA=18511c2227b3cf4f4006ea3fc63ac10910f55530$' server/Dockerfile.mtproto
+          python3 -B -m unittest discover -s rehearsals/clean_relaunch_autojoin -v
+      - uses: docker/setup-buildx-action@v3
+      - name: Compile fully patched native server without runtime, push or deployment
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: server/Dockerfile.mtproto
+          target: build-server
+          push: false
