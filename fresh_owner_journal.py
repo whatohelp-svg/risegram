@@ -7,6 +7,7 @@ import re
 import sqlite3
 import time
 from contextlib import closing
+from datetime import datetime
 from pathlib import Path
 
 from aiohttp import web
@@ -110,7 +111,15 @@ def install_native_ingress_test(app, owner_flow, *, fresh_signing_key: bytes, cl
                 raise ValueError
             if not re.fullmatch(r"\+?[0-9]{7,20}", recipient):
                 raise ValueError
-            expiry = int(stamp)+120
+            if request.headers.get("Idempotency-Key") != delivery_id:
+                raise ValueError
+            if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z",
+                                str(payload.get("expires_at"))):
+                raise ValueError
+            native_expiry = datetime.fromisoformat(payload["expires_at"]).timestamp()
+            if type(payload.get("expires_in")) is not int or payload["expires_in"] < 1 or native_expiry <= now:
+                raise ValueError
+            expiry = min(int(stamp)+120, native_expiry)
             ok = await owner_flow.issue(Delivery(owner_flow.generation, recipient.removeprefix("+"),
                                                 delivery_id, code, expiry))
         except (KeyError, ValueError, TypeError, UnicodeError):

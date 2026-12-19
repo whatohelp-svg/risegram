@@ -128,6 +128,7 @@ class Tests(unittest.IsolatedAsyncioTestCase):
 
 import sqlite3
 import tempfile
+from datetime import datetime, timezone
 from fresh_owner_journal import FreshOwnerJournal, INGRESS, install_native_ingress_test
 
 KEY = b"synthetic fixture fresh key, no credentials"
@@ -158,17 +159,21 @@ class DurableTests(Tests):
         await self.http.start_server()
         self.addAsyncCleanup(self.http.close)
 
-    async def native(self, *, key=KEY, name="i-1", purpose="login_sms", phone=PHONE, delta=0):
+    async def native(self, *, key=KEY, name="i-1", purpose="login_sms", phone=PHONE, delta=0, mismatch=False, expired=False):
+        expires_at = datetime.fromtimestamp(self.current[0]+(-1 if expired else 90), timezone.utc)
         raw = json.dumps({"version":"1", "purpose":purpose, "channel":"sms",
-                          "recipient":"+"+phone, "delivery_id":name, "code":"000987"}).encode()
+                          "recipient":"+"+phone, "delivery_id":name, "code":"000987",
+                          "expires_at":expires_at.strftime("%Y-%m-%dT%H:%M:%SZ"), "expires_in":90}).encode()
         stamp = str(int(self.current[0])+delta)
         sig = "sha256="+hmac.new(key, stamp.encode()+b"."+raw, hashlib.sha256).hexdigest()
         return await self.http.post(INGRESS, data=raw, headers={
-            "X-Telesrv-Timestamp":stamp, "X-Telesrv-Signature":sig})
+            "X-Telesrv-Timestamp":stamp, "X-Telesrv-Signature":sig,
+            "Idempotency-Key":"mismatch" if mismatch else name})
 
     async def test_real_path_rejects_old_signer_old_phone_and_nondelivery(self):
         for opts, status in [(dict(key=OLD_KEY),401),(dict(delta=-61),401),
-                             (dict(phone="88870000124"),409),(dict(purpose="change_phone"),400)]:
+                             (dict(phone="88870000124"),409),(dict(purpose="change_phone"),400),
+                             (dict(mismatch=True),400),(dict(expired=True),400)]:
             self.assertEqual((await self.native(**opts)).status, status)
         self.assertEqual(self.bot.calls, [])
         self.assertEqual(self.old_file.read_bytes(), b"immutable synthetic old ledger")
