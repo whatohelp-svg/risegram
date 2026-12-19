@@ -13,6 +13,7 @@ repo = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(repo))
 import config
 import gift_drops as drops
+from native_admin_support_metadata import AUDIT_SCHEMA
 from native_drop_visibility import NativeDropVisibility, NativePrincipal, OwnerBinding, VisibilityConflict, VisibilityDenied
 
 
@@ -47,10 +48,10 @@ with tempfile.TemporaryDirectory(prefix="flygram-paired-drop-") as work:
                   native_user_id INTEGER PRIMARY KEY, telegram_chat_id INTEGER NOT NULL UNIQUE,
                   local_account_id INTEGER NOT NULL UNIQUE, enabled INTEGER NOT NULL CHECK(enabled IN (0,1)));
                 CREATE TABLE telegram_active_accounts(telegram_chat_id INTEGER PRIMARY KEY,tg_id INTEGER);
-          CREATE TABLE support_tickets(id INTEGER PRIMARY KEY,status TEXT,tg_id INTEGER,message TEXT);
+          CREATE TABLE support_tickets(id INTEGER PRIMARY KEY,status TEXT,tg_id INTEGER,message TEXT,created_at TEXT NOT NULL DEFAULT '2026-12-19 07:00:00');
           CREATE TABLE support_console_meta(ticket_id INTEGER PRIMARY KEY,priority INTEGER,assigned_to INTEGER);
           CREATE TABLE scam_requests(id INTEGER PRIMARY KEY,status TEXT,label TEXT,target TEXT,reason TEXT);
-          INSERT INTO support_tickets VALUES
+          INSERT INTO support_tickets(id,status,tg_id,message) VALUES
             (1,'open',999,'PRIVATE TEXT'),(2,'open',998,'PRIVATE TEXT'),
             (3,'answered',997,'PRIVATE TEXT'),(4,'closed',996,'PRIVATE TEXT');
           INSERT INTO support_console_meta VALUES(1,1,995),(3,1,994);
@@ -68,6 +69,7 @@ with tempfile.TemporaryDirectory(prefix="flygram-paired-drop-") as work:
           INSERT INTO rg_gift_drops(id,gift_id,price_stars,supply,sold,starts_at,enabled)
             VALUES(6,'fixture',16,12,1,'2026-12-01 00:00:00',1),(12,'fixture',18,20,0,'2026-12-01 00:00:00',0);
         """)
+        db.executescript(AUDIT_SCHEMA)
         db.executemany("INSERT INTO flygram_native_admin_owner_attestations VALUES(?,?,?,1)",
                        [(native_ids[0],201,1),(native_ids[1],202,2)])
     grants = {"support_summary"}
@@ -98,7 +100,22 @@ with tempfile.TemporaryDirectory(prefix="flygram-paired-drop-") as work:
                 reply({"ok": True})
             elif op == "fixture.swap-queue-grant" and set(req) == {"operation"}:
                 grants.clear()
-                grants.add("moderation_summary")
+                grants.update(("moderation_summary", "support_metadata"))
+                reply({"ok": True})
+            elif op == "fixture.support-page" and set(req) == {"operation"}:
+                with sqlite3.connect(path) as db:
+                    db.executemany("""INSERT INTO support_tickets(id,status,tg_id,message)
+                        VALUES(?,'open',999,'PRIVATE BULK')""", [(ident,) for ident in range(10, 35)])
+                    db.execute("UPDATE support_console_meta SET assigned_to=994 WHERE ticket_id=1")
+                reply({"ok": True})
+            elif op == "fixture.inspect-support-audit" and set(req) == {"operation"}:
+                with sqlite3.connect(path) as db:
+                    rows = db.execute("SELECT ticket_id FROM flygram_native_support_metadata_audit ORDER BY id").fetchall()
+                reply({"ok": True,"reads":[row[0] for row in rows]})
+            elif op == "fixture.disable-support-audit" and set(req) == {"operation"}:
+                with sqlite3.connect(path) as db:
+                    db.execute("""CREATE TRIGGER refuse_read_audit BEFORE INSERT ON flygram_native_support_metadata_audit
+                                   BEGIN SELECT RAISE(ABORT, 'synthetic audit failure'); END;""")
                 reply({"ok": True})
             elif op == "fixture.break-moderation-schema" and set(req) == {"operation"}:
                 with sqlite3.connect(path) as db:
@@ -109,6 +126,15 @@ with tempfile.TemporaryDirectory(prefix="flygram-paired-drop-") as work:
                     db.execute("UPDATE flygram_native_admin_owner_attestations SET enabled=0 WHERE native_user_id=?",
                                (native_ids[0],))
                 reply({"ok": True})
+            elif op == "support_open_tickets" and set(req) in ({"operation", "native_id", "session"},
+                                                                    {"operation", "native_id", "session", "before_id"}):
+                out = bridge.support_open_tickets(NativePrincipal(req["native_id"], req["session"]),
+                                                  before_id=req.get("before_id"))
+                reply({"ok": True, "result": out})
+            elif op == "support_ticket_metadata" and set(req) == {"operation", "native_id", "session", "ticket_id"}:
+                out = bridge.support_ticket_metadata(NativePrincipal(req["native_id"], req["session"]),
+                                                     ticket_id=req["ticket_id"])
+                reply({"ok": True, "result": out})
             elif op in ("support_summary", "moderation_summary") and set(req) == {"operation", "native_id", "session"}:
                 payload = bridge.queue_summary(NativePrincipal(req["native_id"], req["session"]), scope=op)
                 reply({"ok": True, "result": payload})

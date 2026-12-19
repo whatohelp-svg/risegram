@@ -1,7 +1,7 @@
 name: Gift drop native carrier paired smoke
 on:
   push:
-    branches: [dot/flygram-admin-queue-staging]
+    branches: [dot/flygram-admin-support-metadata]
   workflow_dispatch:
 permissions:
   contents: read
@@ -31,6 +31,7 @@ jobs:
           python -m pip install -r requirements.txt
           python -m unittest discover -s tests -p 'test_native_drop_visibility.py' -v
           python -m unittest discover -s tests -p 'test_native_admin_queue_summary.py' -v
+          python -m unittest discover -s tests -p 'test_native_admin_support_metadata.py' -v
           python -m unittest discover -s server/tests -p 'test_drop_publisher_readback.py' -v
       - name: Exercise exact registered native RPC against the disposable SQLite owner bridge
         shell: bash
@@ -61,7 +62,7 @@ jobs:
       - name: Upload synthetic evidence only
         uses: actions/upload-artifact@v4
         with:
-          name: FlyGram-Admin-Queue-Native-Pair-Evidence
+          name: FlyGram-Admin-Support-Metadata-Evidence
           path: ${{ runner.temp }}/flygram-drop-native-pair.json
           if-no-files-found: error
           retention-days: 7

@@ -18,6 +18,7 @@ from types import MappingProxyType
 import config
 import gift_drops as gifts
 import native_admin_queue_summary as queues
+import native_admin_support_metadata as ticket_metadata
 
 _ID_MAX = 2**63 - 1
 _SESSION = re.compile(r"[A-Za-z0-9_-]{16,96}\Z")
@@ -144,6 +145,40 @@ class NativeDropVisibility:
         finally:
             conn.close()
 
+    def support_open_tickets(self, actor, *, before_id=None):
+        if before_id is not None and not _positive(before_id):
+            raise VisibilityDenied(_DEPENDENCY_OFF)
+        conn = self._connect()
+        try:
+            conn.execute("BEGIN")
+            self._owner(conn, actor)
+            if self._queue_grant(actor, "support_metadata") is not True or not ticket_metadata.schema_ready(conn):
+                raise VisibilityDenied(_DEPENDENCY_OFF)
+            return ticket_metadata.open_page(conn, before_id)
+        finally:
+            conn.close()
+
+    def support_ticket_metadata(self, actor, *, ticket_id):
+        if not _positive(ticket_id):
+            raise VisibilityDenied(_DEPENDENCY_OFF)
+        conn = self._connect(write=True)
+        try:
+            # Serialize the authorization check, safe projection and audit.
+            # The only write is to a dedicated read-audit table in the QA DB.
+            conn.execute("BEGIN IMMEDIATE")
+            self._owner(conn, actor)
+            if self._queue_grant(actor, "support_metadata") is not True or not ticket_metadata.schema_ready(conn):
+                raise VisibilityDenied(_DEPENDENCY_OFF)
+            result = ticket_metadata.open_detail(conn, ticket_id)
+            if result is None:
+                raise VisibilityDenied(_DEPENDENCY_OFF)
+            conn.execute("""INSERT INTO flygram_native_support_metadata_audit (native_user_id,ticket_id,accessed_at)
+                VALUES(?,?,?)""", (actor.user_id, ticket_id, gifts.utc_now()))
+            conn.commit()
+            return result
+        finally:
+            conn.close()
+
     def check_ready(self, actor):
         conn = self._connect()
         try:
@@ -158,6 +193,8 @@ class NativeDropVisibility:
             except sqlite3.DatabaseError:
                 drop_ready = False
             return {"can_read_authoritative_drops": drop_ready, "can_change_drop_visibility": drop_ready,
+                    "can_read_support_ticket_metadata": self._queue_grant(actor, "support_metadata") is True
+                    and ticket_metadata.schema_ready(conn),
                     "can_read_support_summary": self._queue_grant(actor, "support_summary") is True
                     and queues.summary_schema_ready(conn, "support_summary"),
                     "can_read_moderation_summary": self._queue_grant(actor, "moderation_summary") is True

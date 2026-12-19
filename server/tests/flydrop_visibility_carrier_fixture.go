@@ -14,6 +14,8 @@ import (
     "telesrv/internal/domain"
 )
 
+const flyAdminSupportOpen = "flygram.admin.support.v1.open"
+const flyAdminSupportDetail = "flygram.admin.support.v1.detail"
 const flyAdminSupportSummary = "flygram.admin.support.v1.summary"
 const flyAdminModerationSummary = "flygram.admin.moderation.v1.summary"
 const flyDropVisibilityPrefix = "flygram.admin.drop-visibility.v1."
@@ -29,6 +31,7 @@ type flyDropFixtureCall struct {
     NativeID int64 `json:"native_id,omitempty"`
     Session string `json:"session,omitempty"`
     Cursor int64 `json:"before_id,omitempty"`
+    TicketID int64 `json:"ticket_id,omitempty"`
     DropID int64 `json:"drop_id,omitempty"`
     Enabled *bool `json:"enabled,omitempty"`
     Confirmation string `json:"confirmation_id,omitempty"`
@@ -85,7 +88,17 @@ func flyDropFixtureRequest(method, raw string) (flyDropFixtureCall, error) {
     case flyAdminSupportSummary, flyAdminModerationSummary:
         if len(fields) != 0 { return call, fmt.Errorf("summary requires an empty object") }
         if method == flyAdminSupportSummary { call.Operation = "support_summary" } else { call.Operation = "moderation_summary" }
-    case flyDropVisibilityList:
+    case flyAdminSupportDetail:
+        var rawID string
+        if len(fields) != 1 || json.Unmarshal(fields["ticket_id"], &rawID) != nil {
+            return call, fmt.Errorf("expected one exact ticket ID")
+        }
+        id, err := strconv.ParseInt(rawID, 10, 64)
+        if err != nil || id < 1 || strconv.FormatInt(id,10) != rawID {
+            return call, fmt.Errorf("invalid ticket ID")
+        }
+        call.Operation, call.TicketID = "support_ticket_metadata", id
+    case flyDropVisibilityList, flyAdminSupportOpen:
         if len(fields) == 1 {
             var cursor string
             if json.Unmarshal(fields["before_id"], &cursor) != nil {
@@ -100,6 +113,7 @@ func flyDropFixtureRequest(method, raw string) (flyDropFixtureCall, error) {
             return call, fmt.Errorf("unexpected list fields")
         }
         call.Operation = "list"
+        if method == flyAdminSupportOpen { call.Operation = "support_open_tickets" }
     case flyDropVisibilityDetails:
         var id string
         if len(fields) != 1 || json.Unmarshal(fields["drop_id"], &id) != nil {
@@ -208,6 +222,7 @@ func (r *Router) onFlyDropFixtureStatus(ctx context.Context) (any, error) {
         Result struct {
             DropRead bool `json:"can_read_authoritative_drops"`
             DropChange bool `json:"can_change_drop_visibility"`
+            SupportMetadata bool `json:"can_read_support_ticket_metadata"`
             Support bool `json:"can_read_support_summary"`
             Moderation bool `json:"can_read_moderation_summary"`
         } `json:"result"`
@@ -217,6 +232,7 @@ func (r *Router) onFlyDropFixtureStatus(ctx context.Context) (any, error) {
     }
     response, err := json.Marshal(map[string]any{"version":1, "view":"status", "scope":"qa",
         "can_read_authoritative_drops":ready.Result.DropRead, "can_change_drop_visibility":ready.Result.DropChange,
+        "can_read_support_ticket_metadata":ready.Result.SupportMetadata,
         "can_read_support_summary":ready.Result.Support, "can_read_moderation_summary":ready.Result.Moderation,
         "drop_admin_bot_id":strconv.FormatInt(bot.ID, 10)})
     if err != nil { return &tg.HelpDeepLinkInfoEmpty{}, nil }

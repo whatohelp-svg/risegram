@@ -269,6 +269,8 @@ func TestFlyGramTypedDropVisibilityPair(t *testing.T) {
     negative(owner, bot, "flygram.admin.moderation.v2.resolve", "{}")
     if exchanges != beforeUnknown { t.Fatal("unknown reserved methods reached sealed bridge") }
     negative(owner, bot, flyAdminModerationSummary, "{}")
+    negative(owner, bot, flyAdminSupportOpen, "{}")
+    negative(owner, bot, flyAdminSupportDetail, "{\"ticket_id\":\"1\"}")
     help, ok := dispatch(owner, bot, flyAdminSupportSummary, "{}")
     if !ok || string(help["result"]) != "{\"version\":1,\"view\":\"support_summary\",\"open\":2,\"priority_open\":1,\"answered\":1,\"closed\":1}" {
         t.Fatal("native support aggregate leaked fields or did not match exact authoritative counts")
@@ -286,6 +288,50 @@ func TestFlyGramTypedDropVisibilityPair(t *testing.T) {
     mod, ok := dispatch(owner, bot, flyAdminModerationSummary, "{}")
     if !ok || string(mod["result"]) != "{\"version\":1,\"view\":\"moderation_summary\",\"pending_total\":3,\"pending_scam\":1,\"pending_fake\":1}" {
         t.Fatal("native moderation aggregate leaked fields or did not match exact authoritative counts")
+    }
+    if info := status(owner); info == nil ||
+        !strings.Contains(info.Message, "\"can_read_support_ticket_metadata\":true") ||
+        !strings.Contains(info.Message, "\"can_read_support_summary\":false") {
+        t.Fatal("ticket metadata scope was not independent from support summary")
+    }
+    fixtureStep := func(op string) {
+        t.Helper()
+        if raw, err := pipe(flyDropFixtureCall{Operation: op}); err != nil || string(raw) != "{\"ok\":true}" {
+            t.Fatalf("fixture control %s failed: %v", op, err)
+        }
+    }
+    fixtureStep("fixture.support-page")
+    negative(outsider, bot, flyAdminSupportOpen, "{}")
+    negative(owner, &tg.InputUserSelf{}, flyAdminSupportDetail, "{\"ticket_id\":\"1\"}")
+    negative(owner, bot, flyAdminSupportOpen, "{\"before_id\":15}")
+    negative(owner, bot, flyAdminSupportDetail, "{\"ticket_id\":\"01\"}")
+    negative(owner, bot, flyAdminSupportDetail, "{\"ticket_id\":\"3\"}")  // already answered
+    negative(owner, bot, flyAdminSupportDetail, "{\"ticket_id\":\"9999\"}")
+    page, ok := dispatch(owner, bot, flyAdminSupportOpen, "{}")
+    var openPage struct {
+        Items []struct { TicketID string `json:"ticket_id"` } `json:"items"`
+        Cursor string `json:"next_cursor"`
+    }
+    if !ok || json.Unmarshal(page["result"], &openPage) != nil || len(openPage.Items) != 20 ||
+        openPage.Items[0].TicketID != "34" || openPage.Items[19].TicketID != "15" || openPage.Cursor != "15" ||
+        strings.Contains(string(page["result"]), "PRIVATE") {
+        t.Fatal("first ticket metadata page wrong or exposed private fields")
+    }
+    page, ok = dispatch(owner, bot, flyAdminSupportOpen, "{\"before_id\":\"15\"}")
+    if !ok || !strings.Contains(string(page["result"]), "\"ticket_id\":\"14\"") ||
+        strings.Contains(string(page["result"]), "\"ticket_id\":\"15\"") ||
+        !strings.Contains(string(page["result"]), "\"next_cursor\":null") {
+        t.Fatal("second ticket page incorrect")
+    }
+    ticket, ok := dispatch(owner, bot, flyAdminSupportDetail, "{\"ticket_id\":\"1\"}")
+    if !ok || string(ticket["result"]) != "{\"version\":1,\"view\":\"support_ticket_metadata\",\"ticket\":{\"ticket_id\":\"1\",\"status\":\"open\",\"priority\":true,\"assigned\":true,\"created_at\":\"2026-12-19T07:00:00Z\"}}" {
+        t.Fatal("exact support detail did not match metadata-only contract")
+    }
+    fixtureStep("fixture.disable-support-audit")
+    negative(owner, bot, flyAdminSupportDetail, "{\"ticket_id\":\"2\"}")
+    readAudit, err := pipe(flyDropFixtureCall{Operation:"fixture.inspect-support-audit"})
+    if err != nil || string(readAudit) != "{\"ok\":true,\"reads\":[1]}" {
+        t.Fatal("authorized details not audit bound, or list/denied path leaked an audit row")
     }
     if untouched := peek(); string(untouched["state"]) != string(after["state"]) || string(untouched["audit"]) != string(after["audit"]) ||
         string(untouched["balances"]) != string(after["balances"]) || string(untouched["holds"]) != string(after["holds"]) {
@@ -306,12 +352,14 @@ func TestFlyGramTypedDropVisibilityPair(t *testing.T) {
     if status(owner) != nil { t.Fatal("revoked binding still received capability") }
     negative(owner, bot, flyAdminModerationSummary, "{}")
     negative(owner, bot, flyAdminSupportSummary, "{}")
+    negative(owner, bot, flyAdminSupportOpen, "{}")
+    negative(owner, bot, flyAdminSupportDetail, "{\"ticket_id\":\"1\"}")
 
     proof := filepath.Join(scratch, "flygram-drop-native-pair.json")
     evidence := map[string]any{
         "fixture": "native-dispatch-and-sealed-pipe-to-disposable-sqlite",
         "natives": "pinned real RPC registration, synthetic native identities",
-        "independent_read_only_support_moderation": true, "audit_count": after["audit"], "state": after["state"],
+        "support_metadata_page_and_audited_detail": true, "independent_read_only_support_moderation": true, "audit_count": after["audit"], "state": after["state"],
         "concurrent_web_change_rejected": true, "protected_by_owner_and_session": true,
         "authoritative_draft_list_and_cursor": true, "preview_wrote_nothing": true, "no_native_publication_or_real_accounts": true,
         "same_session_number_different_authorization_rejected": true,
