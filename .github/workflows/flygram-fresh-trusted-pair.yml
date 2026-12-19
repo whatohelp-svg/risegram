@@ -44,8 +44,7 @@ jobs:
         export FLYGRAM_NATIVE_COMPLETION_QA_DDL="$PWD/server/patches/flygram_fresh_signup_receipts.sql"
         cd "$RUNNER_TEMP/gramsrv"
         go test ./internal/store/postgres -run '^TestFlyGramFreshVerifiedSignupCommit$' -count=1 -v -timeout=4m
-        go test ./cmd/telesrv -run '^TestTrustedFreshAckAndControlEnvelope
- -v
+        go test ./cmd/telesrv -run '^TestTrustedFreshAckAndControlEnvelope$' -v
         go build -o "$RUNNER_TEMP/flygram-native-completion-qa" ./cmd/telesrv
   python-private-bridge:
     runs-on: ubuntu-latest
