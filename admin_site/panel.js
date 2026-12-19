@@ -22,6 +22,7 @@ const modules = {
   buys: ['Покупки', 'Экономика', 'receipt', 'pearl', 'История платежей, статусы и управление возвратами.'],
   grant: ['Валюта', 'Экономика', 'wallet', 'light', 'Пополнения и списания GRAM и RiseStars.'],
   postmenu: ['Звёзды поста', 'Экономика', 'star', 'light', 'Управление административными звёздами на публикациях.'],
+  compensation: ['Массовая компенсация', 'Экономика', 'gift', 'pearl', 'Подготовка и подтверждение компенсации игрокам.'],
   scam: ['Жалобы', 'Модерация', 'shield-alert', 'steel', 'Проверьте обращения о SCAM и FAKE и примите решение по заявке.'],
   risks: ['Выдать SCAM / FAKE', 'Модерация', 'shield-alert', 'steel', 'Поставить предупреждение об обмане или поддельном профиле.'],
   riskclear: ['Снять SCAM / FAKE', 'Модерация', 'shield-check', 'pearl', 'Снять предупреждение с аккаунта, группы или канала.'],
@@ -110,6 +111,8 @@ function nav() {
   const groups = new Map();
   for (const item of state.nav) {
     const key = route(item);
+    // New server actions must not take down the whole sidebar until the client labels them.
+    if (!Object.prototype.hasOwnProperty.call(modules, key)) continue;
     const [title, group, symbol, , description] = modules[key];
     if (!(title + ' ' + item.label + ' ' + description).toLocaleLowerCase('ru').includes(query)) continue;
     if (!groups.has(group)) {
@@ -447,7 +450,7 @@ async function openPanel(mode, value, fromNavigation = false) {
     const old = section;
     if (isSummary) section = mode === 'analytics' ? 'stats' : 'overview';
     else if (mode === 'command') section = 'command';
-    else if (mode === 'action' && state.nav.some(item => item.action === value)) section = value.split(':')[1];
+    else if (mode === 'action' && state.nav.some(item => item.action === value && Object.prototype.hasOwnProperty.call(modules, route(item)))) section = value.split(':')[1];
     el('login').hidden = true;
     el('app').hidden = false;
     el('overview').hidden = !isSummary;
