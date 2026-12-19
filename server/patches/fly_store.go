@@ -32,7 +32,6 @@ func flyCopyArt(ctx context.Context, tx pgx.Tx, doc *domain.Document) (domain.Fi
 	doc.ID = int64(binary.BigEndian.Uint64(v[:8]) & math.MaxInt64)
 	doc.AccessHash = int64(binary.BigEndian.Uint64(v[8:16]) & math.MaxInt64)
 	doc.FileReference = v[16:]
-	doc.Thumbs = nil
 	var exists bool
 	if err = tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM documents WHERE id=$1)", doc.ID).Scan(&exists); err != nil || exists || doc.ID == 0 {
 		return b, errFlyInvalid
