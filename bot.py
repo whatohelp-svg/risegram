@@ -512,8 +512,8 @@ async def cb_purchase_terms(call:CallbackQuery,user:dict):
 async def cb_terms(call:CallbackQuery,user:dict):
     import terms_policy
     parts = call.data.split(":")
-    if len(parts) not in (3,4) or parts[2] != terms_policy.VERSION:
-        return await call.answer("Редакция изменилась. Открой /terms",show_alert=True)
+    if len(parts) not in (3,4) or parts[2] != terms_policy.RECEIPT_REVISION:
+        return await call.answer("Эта кнопка устарела. Запросите код снова, чтобы открыть актуальное соглашение для нужного аккаунта.",show_alert=True)
     uid = int(user["tg_id"])
     if len(parts) == 4:
         if not parts[3].isdigit():

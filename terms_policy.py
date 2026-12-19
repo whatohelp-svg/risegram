@@ -69,6 +69,10 @@ AGREEMENT, PRIVACY = TEXT.split("\n7. Какие данные обрабатыв
 PRIVACY = re.sub(r"^(\d+)\. ", lambda match: f"{int(match[1]) - 6}. ",
                  "7. Какие данные обрабатываются" + PRIVACY, flags=re.MULTILINE)
 DIGEST=hashlib.sha256(TEXT.encode()).hexdigest()
+# A displayed revision was reused during the FlyGram rename. Distinguish the
+# exact document in both new receipts and inline buttons, without deleting
+# old audit records or treating an earlier document as current.
+RECEIPT_REVISION=VERSION+"."+DIGEST[:16]
 PENDING={}
 LOCKS=[asyncio.Lock() for _ in range(128)]
 BASE="https://flygram.up.railway.app"
@@ -91,8 +95,8 @@ def markup(uid=None):
     return kb([btn("📄 Пользовательское соглашение",url=URL)],
               [btn("🔐 Политика конфиденциальности",url=PRIVACY_URL)],
               [btn("Правила проекта",url=RULES_URL)],
-              [btn("✅ Принимаю","terms:accept:"+VERSION+suffix,style="success")],
-              [btn("Не согласен","terms:decline:"+VERSION+suffix)])
+              [btn("✅ Принимаю","terms:accept:"+RECEIPT_REVISION+suffix,style="success")],
+              [btn("Не согласен","terms:decline:"+RECEIPT_REVISION+suffix)])
 
 def purchase_markup():
     return kb([btn("📄 Условия покупки",url=PURCHASE_URL)],
@@ -109,11 +113,16 @@ async def accept_purchase(uid):
         (uid,"purchase:"+PURCHASE_VERSION,PURCHASE_DIGEST,db.now()))
 
 async def accepted(uid):
-    return bool(await db.fetchone("SELECT 1 AS x FROM rg_terms_acceptance WHERE tg_id=? AND version=? AND document_hash=?",(uid,VERSION,DIGEST)))
+    return bool(await db.fetchone(
+        "SELECT 1 AS x FROM rg_terms_acceptance WHERE tg_id=? AND version IN (?,?) AND document_hash=?",
+        (uid,VERSION,RECEIPT_REVISION,DIGEST)))
 
 async def accept(uid):
     await db.execute("""INSERT INTO rg_terms_acceptance(tg_id,version,document_hash,accepted_at)
-        VALUES(?,?,?,?) ON CONFLICT(tg_id,version) DO NOTHING""",(uid,VERSION,DIGEST,db.now()))
+        SELECT ?,?,?,? WHERE NOT EXISTS (
+            SELECT 1 FROM rg_terms_acceptance WHERE tg_id=? AND version IN (?,?) AND document_hash=?
+        ) ON CONFLICT(tg_id,version) DO NOTHING""",
+        (uid,RECEIPT_REVISION,DIGEST,db.now(),uid,VERSION,RECEIPT_REVISION,DIGEST))
 
 def lock_for(uid):
     return LOCKS[uid % len(LOCKS)]
