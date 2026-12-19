@@ -32,7 +32,7 @@ type flyDropFixtureCall struct {
 type flyDropFixtureTransport struct {
     owners [2]int64
     botID int64
-    sessionReference func(actor int64, authorization [8]byte, session int64) string
+    sessionReference func(actor int64, origin [8]byte, authorization [8]byte, session int64) string
     call func(flyDropFixtureCall) (json.RawMessage, error)
 }
 
@@ -112,7 +112,9 @@ func (r *Router) onFlyDropVisibilityFixture(ctx context.Context, req *tg.BotsInv
     actor, authorized, err := r.currentUserID(ctx)
     sessionID, sessionBound := SessionIDFrom(ctx)
     authorizationID, authorizationBound := AuthKeyIDFrom(ctx)
-    if err != nil || !authorized || !sessionBound || sessionID == 0 || !authorizationBound || authorizationID == ([8]byte{}) ||
+    rawOrigin, originBound := RawAuthKeyIDFrom(ctx)
+    if err != nil || !authorized || !sessionBound || sessionID == 0 || !authorizationBound ||
+        authorizationID == ([8]byte{}) || !originBound || rawOrigin == ([8]byte{}) ||
         (actor != settings.owners[0] && actor != settings.owners[1]) {
         return nil, methodInvalidErr()
     }
@@ -132,11 +134,12 @@ func (r *Router) onFlyDropVisibilityFixture(ctx context.Context, req *tg.BotsInv
     if err != nil || bot.ID != settings.botID {
         return nil, methodInvalidErr()
     }
-    // Use an opaque lookup bound to both the authenticated authorization and
-    // the session. Client-chosen numeric session IDs alone are insufficient.
+    // Use an opaque lookup bound to the authenticated origin, canonical
+    // authorization and session. Canonical authorization can be recovered
+    // for an already-bound session; never take that as origin evidence.
     // No auth identity bytes, token or raw attributes enter the pipe.
     call.NativeID = actor
-    call.Session = settings.sessionReference(actor, authorizationID, sessionID)
+    call.Session = settings.sessionReference(actor, rawOrigin, authorizationID, sessionID)
     if call.Session == "" {
         return nil, methodInvalidErr()
     }

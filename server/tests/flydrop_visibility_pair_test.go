@@ -56,8 +56,8 @@ func TestFlyGramTypedDropVisibilityPair(t *testing.T) {
     f.router.deps.AccountFreeze = frozen
     authA, authB := [8]byte{17}, [8]byte{19} // synthetic only
     flyDropVisibilityFixture = &flyDropFixtureTransport{owners: [2]int64{f.owner.ID, other}, botID: f.bot.ID, call: pipe,
-        sessionReference: func(actor int64, authorization [8]byte, id int64) string {
-            if actor != f.owner.ID {
+        sessionReference: func(actor int64, origin [8]byte, authorization [8]byte, id int64) string {
+            if actor != f.owner.ID || origin != authorization {
                 return ""
             }
             switch {
@@ -139,6 +139,9 @@ func TestFlyGramTypedDropVisibilityPair(t *testing.T) {
         t.Fatal("preview mutated the authoritative SQLite fixture")
     }
     negative(alternateSession, bot, flyDropVisibilityConfirm, pauseToken)
+    if _, ok := dispatch(sameNumberOtherAuth, bot, flyDropVisibilityPrepare, good); !ok {
+        t.Fatal("the distinct synthetic authorization should have its own permitted preview")
+    }
     negative(sameNumberOtherAuth, bot, flyDropVisibilityConfirm, pauseToken)
     negative(owner, bot, flyDropVisibilityConfirm, "{\"confirmation_id\":\"not-issued\"}")
     negative(owner, bot, flyDropVisibilityConfirm, pauseToken[:len(pauseToken)-1]+",\"enabled\":true}")

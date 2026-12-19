@@ -36,9 +36,10 @@ visibility.
 
 - A reviewed native reserved-method handler genuinely deployed only to an
   isolated QA MTProto server, with the real current user/account-freeze and
-  session checks. Bind the opaque session reference to both the verified native
-  authorization and the session; the client-chosen numeric session ID alone
-  is not a sufficient binding. Bind the bot to a verified dedicated native bot ID in that
+  session checks. Bind the opaque session reference to the verified native
+  raw origin, canonical authorization and session. Cached canonical
+  authorization without a verified raw origin is insufficient, as is the
+  client-chosen numeric session ID alone. Bind the bot to a verified dedicated native bot ID in that
   environment; do not expose these methods for other bot instances.
 - Verify both exact native owner IDs to the correct **existing primary SQLite
   owner links** and local account IDs from operator evidence. No verified
