@@ -17,6 +17,7 @@ from types import MappingProxyType
 
 import config
 import gift_drops as gifts
+import native_admin_queue_summary as queues
 
 _ID_MAX = 2**63 - 1
 _SESSION = re.compile(r"[A-Za-z0-9_-]{16,96}\Z")
@@ -60,7 +61,8 @@ def _positive(raw):
 
 
 class NativeDropVisibility:
-    def __init__(self, *, path, exact_owner_bindings, session_is_live, clock=time.monotonic):
+    def __init__(self, *, path, exact_owner_bindings, session_is_live, clock=time.monotonic,
+                 queue_view_is_granted=None):
         # A verified, exact two-ID crosswalk, not a mapping from current
         # phone/username or from one database's integer IDs to another's.
         if (len(exact_owner_bindings) != 2 or
@@ -73,6 +75,7 @@ class NativeDropVisibility:
         self._bindings = MappingProxyType(dict(exact_owner_bindings))
         self._live = session_is_live
         self._clock = clock
+        self._queue_grant = queue_view_is_granted or (lambda _actor, _scope: False)
         self._intents = {}
         self._lock = threading.Lock()
 
@@ -126,14 +129,39 @@ class NativeDropVisibility:
         snapshot["enabled"] = bool(snapshot["enabled"])
         return snapshot
 
+    def queue_summary(self, actor, *, scope):
+        read = {"support_summary": queues.support_summary,
+                "moderation_summary": queues.moderation_summary}.get(scope)
+        if read is None:
+            raise VisibilityDenied(_DEPENDENCY_OFF)
+        conn = self._connect()
+        try:
+            conn.execute("BEGIN")
+            self._owner(conn, actor)
+            if self._queue_grant(actor, scope) is not True or not queues.summary_schema_ready(conn, scope):
+                raise VisibilityDenied(_DEPENDENCY_OFF)
+            return read(conn)
+        finally:
+            conn.close()
+
     def check_ready(self, actor):
         conn = self._connect()
         try:
             conn.execute("BEGIN")
             self._owner(conn, actor)
-            # Status is read-only; missing schema means no bridge capability.
-            conn.execute("SELECT visibility_version FROM rg_gift_drops LIMIT 0")
-            conn.execute("SELECT intent_id FROM rg_gift_visibility_audit LIMIT 0")
+            # Resolve scopes independently; a missing queue schema must never
+            # imply an empty queue or affect the other view's capability.
+            try:
+                conn.execute("SELECT visibility_version FROM rg_gift_drops LIMIT 0")
+                conn.execute("SELECT intent_id FROM rg_gift_visibility_audit LIMIT 0")
+                drop_ready = True
+            except sqlite3.DatabaseError:
+                drop_ready = False
+            return {"can_read_authoritative_drops": drop_ready, "can_change_drop_visibility": drop_ready,
+                    "can_read_support_summary": self._queue_grant(actor, "support_summary") is True
+                    and queues.summary_schema_ready(conn, "support_summary"),
+                    "can_read_moderation_summary": self._queue_grant(actor, "moderation_summary") is True
+                    and queues.summary_schema_ready(conn, "moderation_summary")}
         finally:
             conn.close()
 

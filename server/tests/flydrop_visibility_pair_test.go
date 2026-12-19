@@ -255,11 +255,60 @@ func TestFlyGramTypedDropVisibilityPair(t *testing.T) {
         t.Fatal("unexpected audit, revision, unrelated data or exact draft state")
     }
 
+    if info := status(owner); info == nil ||
+        !strings.Contains(info.Message, "\"can_read_support_summary\":true") ||
+        !strings.Contains(info.Message, "\"can_read_moderation_summary\":false") {
+        t.Fatal("summary capabilities were not independently granted")
+    }
+    negative(outsider, bot, flyAdminSupportSummary, "{}")
+    negative(WithUserID(ctx, f.owner.ID), bot, flyAdminSupportSummary, "{}")
+    negative(owner, &tg.InputUserSelf{}, flyAdminSupportSummary, "{}")
+    negative(owner, bot, flyAdminSupportSummary, "{\"ticket_id\":1}")
+    negative(owner, bot, "flygram.admin.support.v1.details", "{}")
+    negative(owner, bot, flyAdminModerationSummary, "{}")
+    help, ok := dispatch(owner, bot, flyAdminSupportSummary, "{}")
+    if !ok || string(help["result"]) != "{\"version\":1,\"view\":\"support_summary\",\"open\":2,\"priority_open\":1,\"answered\":1,\"closed\":1}" {
+        t.Fatal("native support aggregate leaked fields or did not match exact authoritative counts")
+    }
+    if raw, err := pipe(flyDropFixtureCall{Operation:"fixture.swap-queue-grant"}); err != nil || string(raw) != "{\"ok\":true}" {
+        t.Fatal("failed to swap isolated view grants")
+    }
+    if info := status(owner); info == nil ||
+        !strings.Contains(info.Message, "\"can_read_support_summary\":false") ||
+        !strings.Contains(info.Message, "\"can_read_moderation_summary\":true") {
+        t.Fatal("support and moderation grants were not independent")
+    }
+    negative(owner, bot, flyAdminSupportSummary, "{}")
+    negative(owner, bot, flyAdminModerationSummary, "{\"target\":\"ignored\"}")
+    mod, ok := dispatch(owner, bot, flyAdminModerationSummary, "{}")
+    if !ok || string(mod["result"]) != "{\"version\":1,\"view\":\"moderation_summary\",\"pending_total\":3,\"pending_scam\":1,\"pending_fake\":1}" {
+        t.Fatal("native moderation aggregate leaked fields or did not match exact authoritative counts")
+    }
+    if untouched := peek(); string(untouched["state"]) != string(after["state"]) || string(untouched["audit"]) != string(after["audit"]) ||
+        string(untouched["balances"]) != string(after["balances"]) || string(untouched["holds"]) != string(after["holds"]) {
+        t.Fatal("summary unexpectedly changed unrelated state")
+    }
+    if raw, err := pipe(flyDropFixtureCall{Operation:"fixture.break-moderation-schema"}); err != nil || string(raw) != "{\"ok\":true}" {
+        t.Fatal("could not remove disposable moderation schema")
+    }
+    if info := status(owner); info == nil ||
+        !strings.Contains(info.Message, "\"can_read_moderation_summary\":false") ||
+        !strings.Contains(info.Message, "\"can_read_authoritative_drops\":true") {
+        t.Fatal("unavailable moderation source produced a capability or altered the drop grant")
+    }
+    negative(owner, bot, flyAdminModerationSummary, "{}")
+    if raw, err := pipe(flyDropFixtureCall{Operation:"fixture.revoke-owner"}); err != nil || string(raw) != "{\"ok\":true}" {
+        t.Fatal("could not revoke synthetic owner")
+    }
+    if status(owner) != nil { t.Fatal("revoked binding still received capability") }
+    negative(owner, bot, flyAdminModerationSummary, "{}")
+    negative(owner, bot, flyAdminSupportSummary, "{}")
+
     proof := filepath.Join(scratch, "flygram-drop-native-pair.json")
     evidence := map[string]any{
         "fixture": "native-dispatch-and-sealed-pipe-to-disposable-sqlite",
         "natives": "pinned real RPC registration, synthetic native identities",
-        "audit_count": after["audit"], "state": after["state"],
+        "independent_read_only_support_moderation": true, "audit_count": after["audit"], "state": after["state"],
         "concurrent_web_change_rejected": true, "protected_by_owner_and_session": true,
         "authoritative_draft_list_and_cursor": true, "preview_wrote_nothing": true, "no_native_publication_or_real_accounts": true,
         "same_session_number_different_authorization_rejected": true,

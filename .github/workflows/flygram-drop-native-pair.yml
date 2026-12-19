@@ -1,7 +1,7 @@
 name: Gift drop native carrier paired smoke
 on:
   push:
-    branches: [dot/flygram-admin-drop-staging]
+    branches: [dot/flygram-admin-queue-staging]
   workflow_dispatch:
 permissions:
   contents: read
@@ -30,6 +30,7 @@ jobs:
         run: |
           python -m pip install -r requirements.txt
           python -m unittest discover -s tests -p 'test_native_drop_visibility.py' -v
+          python -m unittest discover -s tests -p 'test_native_admin_queue_summary.py' -v
           python -m unittest discover -s server/tests -p 'test_drop_publisher_readback.py' -v
       - name: Exercise exact registered native RPC against the disposable SQLite owner bridge
         shell: bash
@@ -48,7 +49,7 @@ jobs:
           src = p.read_text()
           hook = 'func (r *Router) onBotsInvokeWebViewCustomMethod(ctx context.Context, req *tg.BotsInvokeWebViewCustomMethodRequest) (*tg.DataJSON, error) {\n'
           assert src.count(hook) == 1
-          p.write_text(src.replace(hook, hook + '\tif req != nil && strings.HasPrefix(req.CustomMethod, flyDropVisibilityPrefix) {\n\t\treturn r.onFlyDropVisibilityFixture(ctx, req)\n\t}\n', 1))
+          p.write_text(src.replace(hook, hook + '\tif req != nil && (strings.HasPrefix(req.CustomMethod, flyDropVisibilityPrefix) || req.CustomMethod == flyAdminSupportSummary || req.CustomMethod == flyAdminModerationSummary) {\n\t\treturn r.onFlyDropVisibilityFixture(ctx, req)\n\t}\n', 1))
           p = Path("gramsrv-pinned/internal/rpc/help.go")
           src = p.read_text()
           hook = '\t\t_ = path\n'
@@ -60,7 +61,7 @@ jobs:
       - name: Upload synthetic evidence only
         uses: actions/upload-artifact@v4
         with:
-          name: FlyGram-Admin-Drop-Native-Pair-Evidence
+          name: FlyGram-Admin-Queue-Native-Pair-Evidence
           path: ${{ runner.temp }}/flygram-drop-native-pair.json
           if-no-files-found: error
           retention-days: 7

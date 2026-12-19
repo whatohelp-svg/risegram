@@ -14,6 +14,8 @@ import (
     "telesrv/internal/domain"
 )
 
+const flyAdminSupportSummary = "flygram.admin.support.v1.summary"
+const flyAdminModerationSummary = "flygram.admin.moderation.v1.summary"
 const flyDropVisibilityPrefix = "flygram.admin.drop-visibility.v1."
 const flyDropVisibilityList = flyDropVisibilityPrefix + "list"
 const flyDropVisibilityDetails = flyDropVisibilityPrefix + "details"
@@ -80,6 +82,9 @@ func flyDropFixtureRequest(method, raw string) (flyDropFixtureCall, error) {
         return call, err
     }
     switch method {
+    case flyAdminSupportSummary, flyAdminModerationSummary:
+        if len(fields) != 0 { return call, fmt.Errorf("summary requires an empty object") }
+        if method == flyAdminSupportSummary { call.Operation = "support_summary" } else { call.Operation = "moderation_summary" }
     case flyDropVisibilityList:
         if len(fields) == 1 {
             var cursor string
@@ -198,12 +203,21 @@ func (r *Router) onFlyDropFixtureStatus(ctx context.Context) (any, error) {
     }
     principal.Operation = "capability"
     raw, err := settings.call(principal)
-    var ready struct { OK bool `json:"ok"` }
+    var ready struct {
+        OK bool `json:"ok"`
+        Result struct {
+            DropRead bool `json:"can_read_authoritative_drops"`
+            DropChange bool `json:"can_change_drop_visibility"`
+            Support bool `json:"can_read_support_summary"`
+            Moderation bool `json:"can_read_moderation_summary"`
+        } `json:"result"`
+    }
     if err != nil || json.Unmarshal(raw, &ready) != nil || !ready.OK {
         return &tg.HelpDeepLinkInfoEmpty{}, nil
     }
     response, err := json.Marshal(map[string]any{"version":1, "view":"status", "scope":"qa",
-        "can_read_authoritative_drops":true, "can_change_drop_visibility":true,
+        "can_read_authoritative_drops":ready.Result.DropRead, "can_change_drop_visibility":ready.Result.DropChange,
+        "can_read_support_summary":ready.Result.Support, "can_read_moderation_summary":ready.Result.Moderation,
         "drop_admin_bot_id":strconv.FormatInt(bot.ID, 10)})
     if err != nil { return &tg.HelpDeepLinkInfoEmpty{}, nil }
     return &tg.HelpDeepLinkInfo{Message:string(response)}, nil

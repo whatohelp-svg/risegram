@@ -47,6 +47,18 @@ with tempfile.TemporaryDirectory(prefix="flygram-paired-drop-") as work:
                   native_user_id INTEGER PRIMARY KEY, telegram_chat_id INTEGER NOT NULL UNIQUE,
                   local_account_id INTEGER NOT NULL UNIQUE, enabled INTEGER NOT NULL CHECK(enabled IN (0,1)));
                 CREATE TABLE telegram_active_accounts(telegram_chat_id INTEGER PRIMARY KEY,tg_id INTEGER);
+          CREATE TABLE support_tickets(id INTEGER PRIMARY KEY,status TEXT,tg_id INTEGER,message TEXT);
+          CREATE TABLE support_console_meta(ticket_id INTEGER PRIMARY KEY,priority INTEGER,assigned_to INTEGER);
+          CREATE TABLE scam_requests(id INTEGER PRIMARY KEY,status TEXT,label TEXT,target TEXT,reason TEXT);
+          INSERT INTO support_tickets VALUES
+            (1,'open',999,'PRIVATE TEXT'),(2,'open',998,'PRIVATE TEXT'),
+            (3,'answered',997,'PRIVATE TEXT'),(4,'closed',996,'PRIVATE TEXT');
+          INSERT INTO support_console_meta VALUES(1,1,995),(3,1,994);
+          INSERT INTO scam_requests VALUES
+            (1,'pending','SCAM','PRIVATE TARGET','PRIVATE REASON'),
+            (2,'pending','FAKE','PRIVATE TARGET','PRIVATE REASON'),
+            (3,'pending','OTHER','PRIVATE TARGET','PRIVATE REASON'),
+            (4,'unpaid','FAKE','PRIVATE TARGET','PRIVATE REASON');
           CREATE TABLE fixture_holds(id INTEGER PRIMARY KEY,state TEXT);
           INSERT INTO users VALUES(1,0,1000),(2,0,1200);
           INSERT INTO telegram_links VALUES(201,1),(202,2);
@@ -58,9 +70,11 @@ with tempfile.TemporaryDirectory(prefix="flygram-paired-drop-") as work:
         """)
         db.executemany("INSERT INTO flygram_native_admin_owner_attestations VALUES(?,?,?,1)",
                        [(native_ids[0],201,1),(native_ids[1],202,2)])
+    grants = {"support_summary"}
     bridge = NativeDropVisibility(path=path, exact_owner_bindings={
         native_ids[0]: OwnerBinding(201, 1), native_ids[1]: OwnerBinding(202, 2),
-    }, session_is_live=fixture_session)
+    }, session_is_live=fixture_session,
+        queue_view_is_granted=lambda actor, scope: actor.user_id == native_ids[0] and scope in grants)
 
     # These debug operations are pipe-only fixture controls. The reserved
     # native parser does not expose them and every QA worker path is disabled.
@@ -82,9 +96,25 @@ with tempfile.TemporaryDirectory(prefix="flygram-paired-drop-") as work:
                 if not drops.toggle_drop(12) or not drops.toggle_drop(12):
                     raise RuntimeError("fixture web toggles failed")
                 reply({"ok": True})
-            elif op == "capability" and set(req) == {"operation", "native_id", "session"}:
-                bridge.check_ready(NativePrincipal(req["native_id"], req["session"]))
+            elif op == "fixture.swap-queue-grant" and set(req) == {"operation"}:
+                grants.clear()
+                grants.add("moderation_summary")
                 reply({"ok": True})
+            elif op == "fixture.break-moderation-schema" and set(req) == {"operation"}:
+                with sqlite3.connect(path) as db:
+                    db.execute("DROP TABLE scam_requests")
+                reply({"ok": True})
+            elif op == "fixture.revoke-owner" and set(req) == {"operation"}:
+                with sqlite3.connect(path) as db:
+                    db.execute("UPDATE flygram_native_admin_owner_attestations SET enabled=0 WHERE native_user_id=?",
+                               (native_ids[0],))
+                reply({"ok": True})
+            elif op in ("support_summary", "moderation_summary") and set(req) == {"operation", "native_id", "session"}:
+                payload = bridge.queue_summary(NativePrincipal(req["native_id"], req["session"]), scope=op)
+                reply({"ok": True, "result": payload})
+            elif op == "capability" and set(req) == {"operation", "native_id", "session"}:
+                payload = bridge.check_ready(NativePrincipal(req["native_id"], req["session"]))
+                reply({"ok": True, "result": payload})
             elif op == "list" and set(req) in ({"operation", "native_id", "session"},
                                                   {"operation", "native_id", "session", "before_id"}):
                 out = bridge.list_drafts(NativePrincipal(req["native_id"], req["session"]),
@@ -105,5 +135,5 @@ with tempfile.TemporaryDirectory(prefix="flygram-paired-drop-") as work:
                 reply({"ok": True, "result": out})
             else:
                 reply({"ok": False})
-        except (VisibilityConflict, VisibilityDenied, LookupError, ValueError, TypeError):
+        except (VisibilityConflict, VisibilityDenied, LookupError, ValueError, TypeError, sqlite3.DatabaseError):
             reply({"ok": False})
