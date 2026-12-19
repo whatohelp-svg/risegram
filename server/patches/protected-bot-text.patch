@@ -1,0 +1,169 @@
+diff --git a/internal/botapi/server.go b/internal/botapi/server.go
+--- a/internal/botapi/server.go
++++ b/internal/botapi/server.go
+@@ -81,7 +81,12 @@
+ // editMessageCaption and editMessageReplyMarkup (gramsrv#137). Like the other
+ // optional surfaces it is reached by type assertion; gateway_contract_test
+ // pins the production Router to it.
+-type MessageActionGatewayService interface {
++// ProtectedTextGatewayService preserves ordinary text while honoring protect_content.
++type ProtectedTextGatewayService interface {
++	BotAPISendProtectedText(ctx context.Context, botID, chatID int64, text string, entities []domain.MessageEntity, replyMarkup *domain.MessageReplyMarkup, disableWebPagePreview, silent bool, replyToMessageID int) (domain.Message, error)
++}
++
++type MessageActionGatewayService interface {
+ 	BotAPISendChatAction(ctx context.Context, botID, chatID int64, action domain.BotAPIChatAction, topMessageID int) (bool, error)
+ 	BotAPIEditMessageCaption(ctx context.Context, botID, chatID int64, messageID int, caption string, entities []domain.MessageEntity, setReplyMarkup bool, replyMarkup *domain.MessageReplyMarkup) (domain.Message, error)
+ 	BotAPIEditMessageReplyMarkup(ctx context.Context, botID, chatID int64, messageID int, replyMarkup *domain.MessageReplyMarkup) (domain.Message, error)
+@@ -907,8 +912,18 @@
+ 		return
+ 	}
+ 	replyTo := apiInt(values["reply_to_message_id"], 0)
+-	msg, err := h.gateway.BotAPISendMessage(r.Context(), botID, chatID, text, entities, markup, apiBool(values["disable_web_page_preview"]), apiBool(values["disable_notification"]), replyTo)
+-	if err != nil {
++	var msg domain.Message
++	if apiBool(values["protect_content"]) {
++		protected, ok := h.gateway.(ProtectedTextGatewayService)
++		if !ok {
++			writeAPIError(w, http.StatusNotImplemented, "PROTECTED_TEXT_NOT_SUPPORTED")
++			return
++		}
++		msg, err = protected.BotAPISendProtectedText(r.Context(), botID, chatID, text, entities, markup, apiBool(values["disable_web_page_preview"]), apiBool(values["disable_notification"]), replyTo)
++	} else {
++		msg, err = h.gateway.BotAPISendMessage(r.Context(), botID, chatID, text, entities, markup, apiBool(values["disable_web_page_preview"]), apiBool(values["disable_notification"]), replyTo)
++	}
++	if err != nil {
+ 		writeAPIError(w, http.StatusBadRequest, apiErrorDescription(err))
+ 		return
+ 	}
+diff --git a/internal/rpc/botapi_gateway.go b/internal/rpc/botapi_gateway.go
+--- a/internal/rpc/botapi_gateway.go
++++ b/internal/rpc/botapi_gateway.go
+@@ -269,62 +269,71 @@
+ // BotAPISendMessage sends a text message as a bot through the normal private
+ // or channel message state machine. Positive chat_id is a user private chat;
+ // -1000000000000-channel_id is a supergroup/channel chat.
+-func (r *Router) BotAPISendMessage(ctx context.Context, botID, chatID int64, text string, entities []domain.MessageEntity, replyMarkup *domain.MessageReplyMarkup, disableWebPagePreview, silent bool, replyToMessageID int) (domain.Message, error) {
+-	if r == nil || botID == 0 {
+-		return domain.Message{}, errors.New("BOT_INVALID")
+-	}
+-	peer, ok := botAPIPeerFromChatID(chatID)
+-	if !ok {
+-		return domain.Message{}, errors.New("CHAT_ID_INVALID")
+-	}
+-	if err := domain.ValidateReplyMarkup(replyMarkup); err != nil {
+-		return domain.Message{}, replyMarkupErr(err)
+-	}
+-	if err := r.validateReplyMarkupForPeer(ctx, botID, peer, replyMarkup); err != nil {
+-		return domain.Message{}, err
+-	}
+-	if text == "" {
+-		return domain.Message{}, errors.New("MESSAGE_EMPTY")
+-	}
+-	if utf8.RuneCountInString(text) > domain.MaxMessageTextLength {
+-		return domain.Message{}, errors.New("MESSAGE_TOO_LONG")
+-	}
+-	// Server-side automatic entity augmentation must come before the private-chat/channel split, so both write paths land on the same result.
+-	entities = r.augmentBotAPIAutoEntities(text, entities)
+-	var reply *domain.MessageReply
+-	if replyToMessageID > 0 {
+-		reply = &domain.MessageReply{Peer: peer, MessageID: replyToMessageID}
+-	}
+-	if peer.Type == domain.PeerTypeChannel {
+-		return r.botAPISendChannelMessage(ctx, botID, peer.ID, text, entities, nil, nil, replyMarkup, silent, false, reply)
+-	}
+-	if r.deps.Messages == nil {
+-		return domain.Message{}, errors.New("BOT_INVALID")
+-	}
+-	if r.deps.Users != nil && peer.ID != botID {
+-		if _, found, err := r.deps.Users.ByID(ctx, botID, peer.ID); err != nil {
+-			return domain.Message{}, err
+-		} else if !found {
+-			return domain.Message{}, errors.New("CHAT_ID_INVALID")
+-		}
+-	}
+-	res, err := r.deps.Messages.SendPrivateText(ctx, botID, domain.SendPrivateTextRequest{
+-		SenderUserID:    botID,
+-		RecipientUserID: peer.ID,
+-		RandomID:        randomNonZeroInt64(),
+-		Message:         text,
+-		Entities:        append([]domain.MessageEntity(nil), entities...),
+-		Silent:          silent,
+-		ReplyTo:         reply,
+-		Date:            int(time.Now().Unix()),
+-		ReplyMarkup:     replyMarkup,
+-	})
+-	if err != nil {
+-		return domain.Message{}, err
+-	}
+-	return res.SenderMessage, nil
+-}
+-
++func (r *Router) BotAPISendMessage(ctx context.Context, botID, chatID int64, text string, entities []domain.MessageEntity, replyMarkup *domain.MessageReplyMarkup, disableWebPagePreview, silent bool, replyToMessageID int) (domain.Message, error) {
++	return r.botAPISendText(ctx, botID, chatID, text, entities, replyMarkup, silent, false, replyToMessageID)
++}
++
++func (r *Router) BotAPISendProtectedText(ctx context.Context, botID, chatID int64, text string, entities []domain.MessageEntity, replyMarkup *domain.MessageReplyMarkup, disableWebPagePreview, silent bool, replyToMessageID int) (domain.Message, error) {
++	return r.botAPISendText(ctx, botID, chatID, text, entities, replyMarkup, silent, true, replyToMessageID)
++}
++
++func (r *Router) botAPISendText(ctx context.Context, botID, chatID int64, text string, entities []domain.MessageEntity, replyMarkup *domain.MessageReplyMarkup, silent, noForwards bool, replyToMessageID int) (domain.Message, error) {
++	if r == nil || botID == 0 {
++		return domain.Message{}, errors.New("BOT_INVALID")
++	}
++	peer, ok := botAPIPeerFromChatID(chatID)
++	if !ok {
++		return domain.Message{}, errors.New("CHAT_ID_INVALID")
++	}
++	if err := domain.ValidateReplyMarkup(replyMarkup); err != nil {
++		return domain.Message{}, replyMarkupErr(err)
++	}
++	if err := r.validateReplyMarkupForPeer(ctx, botID, peer, replyMarkup); err != nil {
++		return domain.Message{}, err
++	}
++	if text == "" {
++		return domain.Message{}, errors.New("MESSAGE_EMPTY")
++	}
++	if utf8.RuneCountInString(text) > domain.MaxMessageTextLength {
++		return domain.Message{}, errors.New("MESSAGE_TOO_LONG")
++	}
++	// Server-side automatic entity augmentation must come before the private-chat/channel split, so both write paths land on the same result.
++	entities = r.augmentBotAPIAutoEntities(text, entities)
++	var reply *domain.MessageReply
++	if replyToMessageID > 0 {
++		reply = &domain.MessageReply{Peer: peer, MessageID: replyToMessageID}
++	}
++	if peer.Type == domain.PeerTypeChannel {
++		return r.botAPISendChannelMessage(ctx, botID, peer.ID, text, entities, nil, nil, replyMarkup, silent, noForwards, reply)
++	}
++	if r.deps.Messages == nil {
++		return domain.Message{}, errors.New("BOT_INVALID")
++	}
++	if r.deps.Users != nil && peer.ID != botID {
++		if _, found, err := r.deps.Users.ByID(ctx, botID, peer.ID); err != nil {
++			return domain.Message{}, err
++		} else if !found {
++			return domain.Message{}, errors.New("CHAT_ID_INVALID")
++		}
++	}
++	res, err := r.deps.Messages.SendPrivateText(ctx, botID, domain.SendPrivateTextRequest{
++		SenderUserID:    botID,
++		RecipientUserID: peer.ID,
++		RandomID:        randomNonZeroInt64(),
++		Message:         text,
++		Entities:        append([]domain.MessageEntity(nil), entities...),
++		Silent:          silent,
++		NoForwards:      noForwards,
++		ReplyTo:         reply,
++		Date:            int(time.Now().Unix()),
++		ReplyMarkup:     replyMarkup,
++	})
++	if err != nil {
++		return domain.Message{}, err
++	}
++	return res.SenderMessage, nil
++}
++
+ // BotAPISendRichMessage sends one durable rich message through the same
+ // private/channel state machines as messages.sendMessage. The HTTP input is
+ // parsed into canonical PageBlocks before any message row, pts or outbox entry

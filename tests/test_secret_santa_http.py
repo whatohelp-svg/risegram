@@ -20,9 +20,25 @@ BOT_ID = 900001
 TOKEN = f"{BOT_ID}:test-credential-not-real"
 BOT_NAME = "santa_fixture_bot"
 GROUP = -1000000000042
-OWNER, ALICE, BORIS, CAROL, OUTSIDER = 10, 101, 102, 103, 104
+OWNER, ALICE, BORIS, CAROL, OUTSIDER, UNLISTED = 10, 101, 102, 103, 104, 106
 DRAW = worker_module.stamp("2026-12-24T13:00Z")
 DEADLINE = worker_module.stamp("2026-12-25T18:00Z")
+
+
+class StageScopeTests(unittest.TestCase):
+    def test_stage_scope_requires_both_ids_and_rejects_wrong_sign(self):
+        with patch.dict(os.environ, {}, clear=True):
+            with self.assertRaises(ValueError):
+                worker_module.stage_scope()
+            os.environ["FLYGRAM_SANTA_STAGE_GROUPS"] = str(GROUP)
+            with self.assertRaises(ValueError):
+                worker_module.stage_scope()
+            os.environ["FLYGRAM_SANTA_STAGE_USERS"] = f"{OWNER},{ALICE}"
+            self.assertTrue(worker_module.stage_scope().allows(ALICE, GROUP))
+            self.assertFalse(worker_module.stage_scope().allows(BORIS, GROUP))
+            os.environ["FLYGRAM_SANTA_STAGE_USERS"] = str(GROUP)
+            with self.assertRaises(ValueError):
+                worker_module.stage_scope()
 
 
 class BotGateway:
@@ -120,8 +136,10 @@ class PollingHTTPTests(unittest.IsolatedAsyncioTestCase):
         self.contexts.enter_context(patch.object(worker_module, "config", return_value=(TOKEN, base, self.path)))
         self.contexts.enter_context(patch.object(store_module, "time", clock))
         self.contexts.enter_context(patch.object(worker_module, "time", clock))
+        scope = worker_module.StageScope(frozenset({GROUP}), frozenset({OWNER, ALICE, BORIS, CAROL, OUTSIDER}))
+        self.contexts.enter_context(patch.object(worker_module, "stage_scope", return_value=scope))
         self.contexts.enter_context(patch.object(worker_module, "SantaBot",
-                                                  side_effect=lambda store, api: constructor(store, api, roles, label)))
+                                                  side_effect=lambda store, api, scope: constructor(store, api, roles, label, scope)))
         self.task = self.start_worker()
         self.contexts.push_async_callback(self.stop_worker)
 
@@ -163,6 +181,9 @@ class PollingHTTPTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_group_to_private_delivery_and_reminder_over_http(self):
         create = "/santa_create 50 2026-12-24T13:00Z 2026-12-25T18:00Z"
+        await self.command(UNLISTED, UNLISTED, "/santa_ready")
+        await self.command(OWNER, GROUP - 1, create)
+        self.assertEqual(self.gateway.attempts, [], "out-of-scope accounts and groups receive no replies")
         await self.command(ALICE, GROUP, create)
         self.assertEqual(len(self.messages_to(GROUP, "только администратор")), 1)
         await self.command(OWNER, GROUP, create)

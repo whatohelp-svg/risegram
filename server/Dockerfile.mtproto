@@ -17,6 +17,8 @@ RUN git init /src \
     && git -C /src checkout --detach FETCH_HEAD
 COPY server/patches/patch_mtproto.py /tmp/patch_mtproto.py
 RUN python3 /tmp/patch_mtproto.py
+COPY server/patches/protected-bot-text.patch /tmp/protected-bot-text.patch
+RUN git apply /tmp/protected-bot-text.patch
 COPY server/patches/official_reaction_refresh.py /tmp/official_reaction_refresh.py
 RUN python3 /tmp/official_reaction_refresh.py
 COPY server/patches/short_collectible_names.py /tmp/short_collectible_names.py

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import dataclass
 from datetime import datetime, timezone
 import logging
 from html import escape
@@ -20,6 +21,31 @@ CHANNEL_PREFIX = 1_000_000_000_000
 GROUP_COMMANDS = {"santa_create", "santa_join", "santa_leave", "santa_status", "santa_draw", "santa_cancel"}
 PRIVATE_COMMANDS = {"santa_ready", "santa_stop", "santa_my"}
 ADMIN_COMMANDS = {"santa_create", "santa_draw", "santa_cancel"}
+
+
+@dataclass(frozen=True)
+class StageScope:
+    groups: frozenset
+    users: frozenset
+
+    def allows(self, actor, group=None):
+        return actor in self.users and (group is None or group in self.groups)
+
+
+def stage_scope():
+    """14.4 staging only: fail closed before polling without an exact allowlist."""
+    def ids(key, *, group):
+        raw = os.environ.get(key, "").strip()
+        values = raw.split(",")
+        if not raw or len(values) > 200 or any(not re.fullmatch(r"-?[1-9][0-9]{0,18}", s.strip()) for s in values):
+            raise ValueError("Secret Santa requires explicit staging groups and test users")
+        out = frozenset(int(s.strip()) for s in values)
+        if not all(-2**63 < n < -CHANNEL_PREFIX if group else 0 < n < 2**63 for n in out):
+            raise ValueError("Invalid staging group or user ID")
+        return out
+
+    return StageScope(ids("FLYGRAM_SANTA_STAGE_GROUPS", group=True),
+                      ids("FLYGRAM_SANTA_STAGE_USERS", group=False))
 
 
 class BotAPIError(Exception):
@@ -120,14 +146,16 @@ async def recipient_label(recipient):
 
 
 class SantaBot:
-    def __init__(self, store, api, roles=membership, label=recipient_label):
-        self.store, self.api, self.roles, self.label = store, api, roles, label
+    def __init__(self, store, api, roles=membership, label=recipient_label, scope=None):
+        self.store, self.api, self.roles, self.label, self.scope = store, api, roles, label, scope
 
     async def single(self, update, bot_name):
         parsed = parse_message(update, bot_name)
         if not parsed:
             return
         chat, actor, cmd, args, private = parsed
+        if self.scope is not None and not self.scope.allows(actor, None if private else chat):
+            return
         try:
             message = await self.handle(chat, actor, cmd, args, private)
         except SantaError as exc:
@@ -145,7 +173,7 @@ class SantaBot:
                 return "Личные уведомления выключены. Вы вышли из ещё не разыгранных мероприятий."
             if cmd == "santa_my" and len(args) == 1 and re.fullmatch(r"[1-9][0-9]{0,17}", args[0]):
                 data = await call(self.store.assignment, int(args[0]), actor)
-                if not data:
+                if not data or (self.scope is not None and not self.scope.allows(actor, data["group_id"])):
                     raise SantaError("Для вас нет назначения в этом мероприятии.")
                 label = await self.label(data["recipient_id"])
                 return f"Тайный Санта №{data['id']}: ваш получатель — {label}. Бюджет до {data['budget']} GRAM. Срок: {when(data['deadline'])}."
@@ -192,6 +220,9 @@ class SantaBot:
         if not notice:
             return False
         event, actor, kind = notice["event_id"], notice["user_id"], notice["kind"]
+        if self.scope is not None and not self.scope.allows(actor, notice["group_id"]):
+            await asyncio.to_thread(self.store.finish, event, actor, kind, "unknown")
+            return True
         text = (f"Тайный Санта №{event}: назначения готовы. Отправьте /santa_my {event} в этот личный чат."
                 if kind == "assignment" else
                 f"Тайный Санта №{event}: срок подарка {when(notice['deadline'])}. Ваш получатель: /santa_my {event}.")
@@ -239,6 +270,7 @@ def config():
 
 async def run():
     token, base, path = config()
+    scope = stage_scope()
     store = SantaStore(path)
     await asyncio.to_thread(store.setup)
     async with ClientSession(timeout=ClientTimeout(total=25), trust_env=False) as session:
@@ -247,7 +279,7 @@ async def run():
         name = me.get("username")
         if not me.get("is_bot") or not name or str(me.get("id")) != token.split(":")[0]:
             raise ValueError("Unexpected native bot identity")
-        bot = SantaBot(store, api)
+        bot = SantaBot(store, api, scope=scope)
         offset = 0
         while True:
             try:

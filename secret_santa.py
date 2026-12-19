@@ -187,7 +187,7 @@ class SantaStore:
     def claim(self, now=None):
         now = int(time.time()) if now is None else now
         with self._db() as conn:
-            row = conn.execute("""SELECT n.event_id,n.user_id,n.kind,e.budget,e.deadline
+            row = conn.execute("""SELECT n.event_id,n.user_id,n.kind,e.budget,e.deadline,e.group_id
                 FROM santa_notice n JOIN santa_event e ON e.id=n.event_id JOIN santa_opt_in o ON o.user_id=n.user_id
                 WHERE n.state='queued' AND n.due<=? AND e.deadline>?
                 ORDER BY n.due,n.event_id,n.user_id,n.kind LIMIT 1""", (now, now)).fetchone()
