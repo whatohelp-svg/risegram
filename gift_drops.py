@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS rg_gift_drops (
  sold INTEGER NOT NULL DEFAULT 0,
  starts_at TEXT NOT NULL, ends_at TEXT,
  enabled INTEGER NOT NULL DEFAULT 1,
+ visibility_version INTEGER NOT NULL DEFAULT 0,
  can_upgrade INTEGER NOT NULL DEFAULT 0,
  CHECK(sold >= 0 AND sold <= supply)
 );
@@ -49,6 +50,13 @@ CREATE TABLE IF NOT EXISTS rg_gift_orders (
  request_id TEXT PRIMARY KEY, owner_id INTEGER NOT NULL,
  drop_id INTEGER NOT NULL, instance_id INTEGER NOT NULL,
  price_stars INTEGER NOT NULL, created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS rg_gift_visibility_audit (
+ intent_id TEXT PRIMARY KEY, drop_id INTEGER NOT NULL,
+ native_user_id INTEGER NOT NULL, local_owner_chat_id INTEGER NOT NULL,
+ local_account_id INTEGER NOT NULL, session_reference TEXT NOT NULL,
+ enabled_before INTEGER NOT NULL, enabled_after INTEGER NOT NULL,
+ version_after INTEGER NOT NULL, created_at TEXT NOT NULL
 );
 """
 
@@ -69,6 +77,8 @@ def setup():
     with connection() as conn:
         conn.executescript(SCHEMA)
         cols = {x["name"] for x in conn.execute("PRAGMA table_info(rg_gift_drops)")}
+        if "visibility_version" not in cols:
+            conn.execute("ALTER TABLE rg_gift_drops ADD COLUMN visibility_version INTEGER NOT NULL DEFAULT 0")
         if "can_upgrade" not in cols:
             conn.execute("ALTER TABLE rg_gift_drops ADD COLUMN can_upgrade INTEGER NOT NULL DEFAULT 0")
         cols = {x["name"] for x in conn.execute("PRAGMA table_info(rg_gift_instances)")}
@@ -187,11 +197,35 @@ def enable_upgrade(drop_id):
         return not bool(row["can_upgrade"])
 
 
+PAUSED_DROP_IDS = frozenset({6, 8, 18, 19, 20, 23, 27, 30, 32})
+PAUSED_DROP_BATCH = "flygram-pause-approved-nine-offers-v1"
+
+
+def _drop_visibility_hold(conn, drop_id):
+    return (drop_id in PAUSED_DROP_IDS
+            and conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='meta'").fetchone()
+            and conn.execute("SELECT 1 FROM meta WHERE key=?", (PAUSED_DROP_BATCH,)).fetchone())
+
+
+def _set_drop_visibility_tx(conn, drop_id, enabled, version):
+    """The shared, authoritative write. Call inside one SQLite BEGIN IMMEDIATE."""
+    if type(enabled) is not bool or _drop_visibility_hold(conn, drop_id):
+        return False
+    return conn.execute("""UPDATE rg_gift_drops SET enabled=?,visibility_version=visibility_version+1
+        WHERE id=? AND visibility_version=? AND enabled<>? AND visibility_version<9223372036854775807""",
+        (int(enabled), drop_id, version, int(enabled))).rowcount == 1
+
+
 def toggle_drop(drop_id):
+    # Existing web/bot action remains the same; it now shares the versioned
+    # setter so a concurrent Web change invalidates a native confirmation.
     with connection() as conn:
-        cur=conn.execute("UPDATE rg_gift_drops SET enabled=1-enabled WHERE id=?",(drop_id,))
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute("SELECT enabled,visibility_version FROM rg_gift_drops WHERE id=?", (drop_id,)).fetchone()
+        if not row or not _set_drop_visibility_tx(conn, int(drop_id), not bool(row["enabled"]), row["visibility_version"]):
+            return False
         conn.commit()
-        return cur.rowcount > 0
+        return True
 
 def purchase(owner_id, drop_id, request_id, at=None):
     """Idempotent SQLite transaction; caller MUST derive owner_id from server-side auth."""
