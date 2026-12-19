@@ -55,7 +55,12 @@ func InitFly145(ctx context.Context, p *pgxpool.Pool, payments bool) {
 	if name != os.Getenv("FLYGRAM_ISOLATED_DB") || !(strings.HasSuffix(name, "_test") || strings.HasSuffix(name, "_staging")) {
 		return
 	}
-	flyTrades = os.Getenv("FLYGRAM_TRADE_TEST") == "1"
+	if os.Getenv("FLYGRAM_TRADE_TEST") == "1" {
+		var installed bool
+		if e := p.QueryRow(ctx, "SELECT to_regclass('flygram_trades') IS NOT NULL AND to_regclass('flygram_trade_revisions') IS NOT NULL").Scan(&installed); e == nil {
+			flyTrades = installed
+		}
+	}
 	flyPayments = payments
 	if os.Getenv("FLYGRAM_DROP_WRITES") != "1" {
 		return
@@ -168,6 +173,8 @@ func event(ctx context.Context, tx pgx.Tx, id, uid int64, state string) error {
 func dropAction(ctx context.Context, tx pgx.Tx, uid int64, c flyCommand) (flyReply, error) {
 	var id int64
 	switch c.Action {
+	case "catalog":
+		return flyCatalog(ctx, tx, c.Target)
 	case "drafts", "audit":
 		return dropHistory(ctx, tx, uid, c)
 	case "draft":
@@ -326,6 +333,46 @@ func dropHistory(ctx context.Context, tx pgx.Tx, uid int64, c flyCommand) (flyRe
 			cmd = "pause"
 		}
 		items = append(items, flyReply{"id": fmt.Sprint(id), "cursor": fmt.Sprint(pos), "version": version, "label": fmt.Sprintf("#%d · %s · %s", id, title, stateLabel(state)), "summary": details, "command": cmd})
+	}
+	out["items"] = items
+	return out, rows.Err()
+}
+
+// Catalog selection includes available native art even when it has no prior app drop.
+func flyCatalog(ctx context.Context, tx pgx.Tx, cursor string) (flyReply, error) {
+	var before int64
+	if cursor != "" {
+		n, ok := flyAdminNumber(cursor)
+		if !ok {
+			return nil, flyDenied
+		}
+		before = n
+	}
+	rows, e := tx.Query(ctx, `SELECT c.gift_id,LEFT(COALESCE(NULLIF(TRIM(r.title),''),'NFT #'||c.gift_id),80),r.stars,r.availability_total,c.availability_remains
+ FROM star_gift_catalog c JOIN star_gift_catalog_revisions r ON r.id=c.active_revision_id
+ JOIN documents d ON d.id=r.document_id
+ WHERE ($1::bigint=0 OR c.gift_id<$1) AND c.enabled AND NOT r.sold_out
+ ORDER BY c.gift_id DESC LIMIT $2`, before, flyAdminPageSize+1)
+	if e != nil {
+		return nil, e
+	}
+	defer rows.Close()
+	items := []flyAdminDrop{}
+	out := flyReply{"view": "drops", "version": 1}
+	for rows.Next() {
+		if len(items) == flyAdminPageSize {
+			out["next_before"] = items[len(items)-1].GiftID
+			break
+		}
+		var item flyAdminDrop
+		var id int64
+		if err := rows.Scan(&id, &item.Title, &item.Price, &item.Supply, &item.Remaining); err != nil {
+			return nil, err
+		}
+		item.GiftID = fmt.Sprint(id)
+		item.PreviewGift = item.GiftID
+		item.Enabled = true
+		items = append(items, item)
 	}
 	out["items"] = items
 	return out, rows.Err()

@@ -190,7 +190,11 @@ func (r *Router) onFlyGramNativeAdmin(ctx context.Context, path string) (any, er
 
 	var body []byte
 	if view == "status" {
-		body = []byte(`{"version":1,"view":"status","can_read_drops":true,"can_preview_drops":true}`)
+		body, err = json.Marshal(flyReply{"version": 1, "view": "status", "can_read_drops": true, "can_preview_drops": true,
+			"can_write_drops": flyWrites, "can_test_trades": flyTrades})
+		if err != nil {
+			return nil, internalErr()
+		}
 	} else if isPreview {
 		if !draft.scheduleAllowed(time.Now()) {
 			return nil, inputRequestInvalidErr()

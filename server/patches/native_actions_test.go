@@ -20,7 +20,7 @@ func TestFlyUpdateNames(t *testing.T) {
 }
 func TestFlyActionUnavailableByDefault(t *testing.T) {
 	var r Router
-	for _, op := range []string{"draft", "publish", "pause", "drafts", "audit", "trades", "trade", "approve", "reject"} {
+	for _, op := range []string{"catalog", "draft", "publish", "pause", "drafts", "audit", "trades", "trade", "approve", "reject"} {
 		if data, e := r.flyAction(context.Background(), `{"action":"`+op+`"}`); e == nil || data != nil {
 			t.Fatal(op)
 		}
@@ -34,7 +34,7 @@ func TestFlyActionDeniesOtherUsersWithFlagsEnabled(t *testing.T) {
 	flyWrites = true
 	flyTrades = true
 	r := &Router{deps: Deps{Limiter: flyAdminTestLimiter{}}}
-	for _, op := range []string{"draft", "publish", "pause", "drafts", "audit", "trades", "trade", "approve", "reject"} {
+	for _, op := range []string{"catalog", "draft", "publish", "pause", "drafts", "audit", "trades", "trade", "approve", "reject"} {
 		if data, e := r.flyAction(WithUserID(context.Background(), 103), `{"action":"`+op+`","uid":101}`); e == nil || data != nil {
 			t.Fatal(op)
 		}
@@ -100,6 +100,9 @@ func TestFlyAdminWorkflowPostgres(t *testing.T) {
 		return out
 	}
 	a, b := flyAdmin.owners[0], flyAdmin.owners[1]
+	if items := call(a, "catalog", "", 0, true)["items"].([]any); len(items) == 0 {
+		t.Fatal("empty picker")
+	}
 	spec := fmt.Sprintf("%d/7/45/0/0/%d-0", g.Gift.ID, g.Gift.RevisionID)
 	call(a, "draft", spec+"1", 0, false)
 	id := call(a, "draft", spec, 0, true)["id"].(string)
@@ -123,7 +126,18 @@ func TestFlyAdminWorkflowPostgres(t *testing.T) {
 	scheduled := call(b, "draft", future, 0, true)["id"].(string)
 	call(b, "publish", scheduled, 1, true)
 	call(b, "pause", scheduled, 2, true)
+	// Simulate clock advancement on this disposable fixture only.
+	due := call(a, "draft", future, 0, true)["id"].(string)
+	call(a, "publish", due, 1, true)
+	if _, e = pool.Exec(ctx, "UPDATE fly_drafts SET starts=1, spec=replace(spec, '/'||starts||'/', '/1/') WHERE id IN ($1,$2)", due, scheduled); e != nil {
+		t.Fatal(e)
+	}
 	runDue(ctx, pool)
+	runDue(ctx, pool)
+	var count int
+	if e = pool.QueryRow(ctx, "SELECT COUNT(*) FROM fly_drafts WHERE (id=$1 AND state='live' AND gift IS NOT NULL) OR (id=$2 AND state='paused' AND gift IS NULL)", due, scheduled).Scan(&count); e != nil || count != 2 {
+		t.Fatal("scheduled or paused publication failed", e)
+	}
 	if e = pool.QueryRow(ctx, "SELECT enabled FROM star_gift_catalog WHERE gift_id=$1", g.Gift.ID).Scan(&enabled); e != nil || !enabled {
 		t.Fatal("source changed")
 	}

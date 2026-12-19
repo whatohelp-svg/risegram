@@ -1,4 +1,4 @@
-"""Native moderation bridge for RiseIris. Only authenticated, original group
+"""Native moderation bridge for FlyIris. Only authenticated, original group
 commands from actual group moderators can change member restrictions."""
 import hmac
 import logging
@@ -170,7 +170,7 @@ async def auto_check(conn,cid,mid,actor,update):
 
 async def scan_recent_spam(conn):
     # Fallback when polling has a conflict or a worker restarts. Inspect only
-    # recent messages actually delivered to RiseIris in the official group.
+    # recent messages actually delivered to FlyIris in the official group.
     # Channel lock serializes this with manual moderation and live auto checks.
     c=await (await conn.execute("SELECT id FROM channels WHERE id=3 AND megagroup AND NOT deleted FOR UPDATE")).fetchone()
     if not c:
@@ -253,7 +253,7 @@ async def handle(request):
                 return result({"ok":True,"auto_mutes":await scan_recent_spam(conn)})
             chat,mid,actor=data.get("chat_id"),data.get("message_id"),data.get("user_id")
             if type(chat) is not int or chat>=-1000000000000 or type(mid) is not int or not 0<mid<=2147483647 or type(actor) is not int or actor<=0:
-                raise ValueError("Команда доступна в супергруппе RiseGram")
+                raise ValueError("Команда доступна в супергруппе FlyGram")
             cid=-chat-1000000000000
             c=await (await conn.execute("SELECT id FROM channels WHERE id=%s AND megagroup AND NOT deleted FOR UPDATE",(cid,))).fetchone()
             if not c:
@@ -275,7 +275,7 @@ async def handle(request):
             bot_member=await member(conn,cid,BOT)
             actor_member=await member(conn,cid,actor)
             if not manager(bot_member):
-                raise ValueError("Выдай Iris права администратора: блокировка участников")
+                raise ValueError("Разрешите FlyIris блокировать участников в настройках администраторов")
             if action!="warnings" and not manager(actor_member):
                 raise ValueError("Требуются права блокировки участников в этой группе")
             if not actor_member or actor_member["status"]!="active":
@@ -324,7 +324,7 @@ async def handle(request):
                 r=await (await conn.execute("SELECT * FROM riseiris_restrictions WHERE channel_id=%s AND user_id=%s FOR UPDATE",(cid,uid))).fetchone()
                 if action in ("unmute","unban"):
                     if not r or r["kind"]!=action[2:]:
-                        raise ValueError("Нет такого ограничения, выданного Iris")
+                        raise ValueError("FlyIris не устанавливал такое ограничение")
                     await restore(conn,cid,uid,r,target)
                 else:
                     if r:

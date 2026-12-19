@@ -78,7 +78,7 @@ type flyAdminDropPreview struct {
 
 // Restrict to art resolvable from the existing native public catalog.
 const flyAdminPreviewQuery = `
-SELECT LEFT(r.title, 160), r.id, COALESCE(cr.id, 0),
+SELECT LEFT(COALESCE(NULLIF(TRIM(r.title),''),'NFT #'||c.gift_id), 80), r.id, COALESCE(cr.id, 0),
        COALESCE(cr.upgrade_stars > 0 AND cr.supply_total > cr.issued, false)
 FROM star_gift_catalog c
 JOIN star_gift_catalog_revisions r ON r.id = c.active_revision_id
