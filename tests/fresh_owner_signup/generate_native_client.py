@@ -10,6 +10,12 @@ def replace(text, old, new):
         raise ValueError(f"pinned fixture anchor changed: {old[:60]}")
     return text.replace(old,new)
 preamble=text[:text.index("type noSecretObfuscatedResolver")]
+for unused in ("tdcrypto \"github.com/iamxvbaba/td/crypto\"",
+               "\"github.com/iamxvbaba/td/mtproxy\"",
+               "\"github.com/iamxvbaba/td/mtproxy/obfuscator\"",
+               "\"github.com/iamxvbaba/td/proto/codec\"",
+               "\"github.com/iamxvbaba/td/transport\""):
+    preamble=replace(preamble,"\t"+unused+"\n","")
 preamble=replace(preamble, "func TestExecutablePrivateMessageRoundTrip", "func TestFreshRealmExecutableSignup")
 preamble=replace(preamble,"45*time.Second","90*time.Second")
 preamble=replace(preamble,"case <-time.After(4 * time.Second):","case <-time.After(15 * time.Second):")
