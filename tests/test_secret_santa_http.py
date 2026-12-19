@@ -240,6 +240,7 @@ class PostgresPollingHTTPTests(PollingHTTPTests):
                 "SELECT current_database(), to_regclass('public.santa_e2e_fixture_marker') IS NOT NULL"
             )).fetchone()
             self.assertEqual(marker, ("santa_e2e", True))
+            self.assertEqual(conn.info.server_version // 10000, 18)
             await conn.execute("UPDATE channel_members SET status='active' WHERE channel_id=42 AND user_id=%s", (CAROL,))
         self.assertEqual(await worker_module.membership(GROUP, [OWNER, ALICE, BOT_ID, 105, OUTSIDER]),
                          {OWNER: "creator", ALICE: "member"})  # bot, tombstone, outsider excluded
