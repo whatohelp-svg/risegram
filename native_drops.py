@@ -11,6 +11,7 @@ import config
 import database as db
 import gift_drops as drops
 from collectible_pools import pool_material
+from pause_exact_gift_drops import BATCH as PAUSE_BATCH, TARGETS as PAUSE_TARGETS
 
 ASSETS = json.loads((Path(__file__).parent / "data/drop_assets.json").read_text())
 SOURCE = "https://raw.githubusercontent.com/ssamy2/TelegramGiftsAssests/1eb0666fff81b63f9002004084ff0ee3a9eed10f/"
@@ -81,6 +82,9 @@ async def refresh_private_editions(session, assets):
 
 
 async def publish(session, assets, row):
+    if row["id"] in PAUSE_TARGETS and await db.get_meta(PAUSE_BATCH) is not None:
+        # The explicit batch owns these nine offers before publication or artwork work.
+        return
     if row["gift_id"] not in ASSETS:
         # Missing source artwork cannot be replaced with an unrelated NFT gift.
         # Report it once per process; the drop remains configured but unpublished.

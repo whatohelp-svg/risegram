@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import config
+from pause_exact_gift_drops import guarded_local_toggle
 
 CATALOG_SOURCE = "https://gift-club.github.io/telegram-gifts-dataset/data/gift-collections.json"
 CATALOG_SEED = Path(__file__).with_name("data") / "telegram_gift_collections.json"
@@ -189,6 +190,9 @@ def enable_upgrade(drop_id):
 
 def toggle_drop(drop_id):
     with connection() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        if guarded_local_toggle(conn, drop_id):
+            return False
         cur=conn.execute("UPDATE rg_gift_drops SET enabled=1-enabled WHERE id=?",(drop_id,))
         conn.commit()
         return cur.rowcount > 0

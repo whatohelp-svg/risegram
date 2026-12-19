@@ -1,0 +1,23 @@
+name: Verify exact nine gift drop pause
+on:
+  push:
+    branches: [dot/flygram-pause-nine-drops]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  isolated-drop-pause:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - run: python -m unittest discover -s tests -p 'test_pause_exact_gift_drops.py' -v
+      - run: python -m unittest discover -s tests -p 'test_gift_drops.py' -v
