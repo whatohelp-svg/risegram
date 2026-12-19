@@ -1,6 +1,7 @@
 """Exercise the real polling worker over loopback HTTP; never use a real bot."""
 import asyncio
 from contextlib import AsyncExitStack
+import os
 from pathlib import Path
 import re
 import sqlite3
@@ -84,6 +85,7 @@ class BotGateway:
 
 
 class PollingHTTPTests(unittest.IsolatedAsyncioTestCase):
+    live_roles = False
     async def asyncSetUp(self):
         self.contexts = AsyncExitStack()
         await self.contexts.__aenter__()
@@ -94,13 +96,19 @@ class PollingHTTPTests(unittest.IsolatedAsyncioTestCase):
         self.gateway = BotGateway()
         self.roles = {OWNER: "creator", ALICE: "member", BORIS: "member", CAROL: "member"}
         self.role_calls = []
+        if self.live_roles:
+            await self.init_postgres()
 
         async def roles(group, ids):
             self.assertEqual(group, GROUP)
             self.role_calls.append(frozenset(ids))
+            if self.live_roles:
+                return await worker_module.membership(group, ids)
             return {actor: self.roles[actor] for actor in ids if actor in self.roles}
 
         async def label(actor):
+            if self.live_roles:
+                return await worker_module.recipient_label(actor)
             return f'<a href="tg://user?id={actor}">Test {actor}</a>'
 
         app = web.Application()
@@ -150,6 +158,9 @@ class PollingHTTPTests(unittest.IsolatedAsyncioTestCase):
         with sqlite3.connect(self.path) as db:
             return dict(db.execute("SELECT (user_id || ':' || kind),state FROM santa_notice ORDER BY user_id"))
 
+    async def participant_left(self, actor):
+        del self.roles[actor]
+
     async def test_group_to_private_delivery_and_reminder_over_http(self):
         create = "/santa_create 50 2026-12-24T13:00Z 2026-12-25T18:00Z"
         await self.command(ALICE, GROUP, create)
@@ -166,7 +177,7 @@ class PollingHTTPTests(unittest.IsolatedAsyncioTestCase):
         await self.command(OWNER, GROUP, "/santa_draw")
         self.assertEqual(len(self.messages_to(GROUP, "Розыгрыш доступен с даты")), 1)
 
-        del self.roles[CAROL]  # Left the group after opting in.
+        await self.participant_left(CAROL)  # Left the group after opting in.
         await self.advance(DRAW)
         await self.command(OWNER, GROUP, f"/santa_draw@{BOT_NAME}")
         self.assertIn(frozenset({OWNER, ALICE, BORIS, CAROL}), self.role_calls)
@@ -211,3 +222,38 @@ class PollingHTTPTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.messages_to(BORIS, "срок подарка", attempts=True)), 1)
         await self.command(BORIS, BORIS, "/santa_my 1")
         self.assertEqual(len(self.messages_to(BORIS, f"tg://user?id={ALICE}")), 2)
+
+@unittest.skipUnless(os.getenv("FLYGRAM_SANTA_POSTGRES_FIXTURE") == "1", "disposable PostgreSQL fixture not selected")
+class PostgresPollingHTTPTests(PollingHTTPTests):
+    """Identical Bot API scenario using the real membership and name SQL."""
+    live_roles = True
+    # Fixed dedicated local fixture; do not accept an external DSN.
+    # Credentials below are only used by the ephemeral CI service.
+    writer_dsn = "host=127.0.0.1 port=54329 dbname=santa_e2e user=santa_fixture_owner password=santa_fixture_owner_only"
+    reader_dsn = "host=127.0.0.1 port=54329 dbname=santa_e2e user=santa_fixture_bot password=santa_fixture_bot_only"
+
+    async def init_postgres(self):
+        import psycopg
+        self.contexts.enter_context(patch.dict(os.environ, {"RISEGRAM_LEDGER_DSN": self.reader_dsn}))
+        async with await psycopg.AsyncConnection.connect(self.writer_dsn) as conn:
+            marker = await (await conn.execute(
+                "SELECT current_database(), to_regclass('public.santa_e2e_fixture_marker') IS NOT NULL"
+            )).fetchone()
+            self.assertEqual(marker, ("santa_e2e", True))
+            await conn.execute("UPDATE channel_members SET status='active' WHERE channel_id=42 AND user_id=%s", (CAROL,))
+        self.assertEqual(await worker_module.membership(GROUP, [OWNER, ALICE, BOT_ID, 105, OUTSIDER]),
+                         {OWNER: "creator", ALICE: "member"})  # bot, tombstone, outsider excluded
+        self.assertEqual(await worker_module.membership(GROUP - 1, [OWNER]), {})  # broadcast, not group
+        self.assertEqual(await worker_module.membership(GROUP - 2, [OWNER]), {})  # deleted group
+        self.assertIn("&lt;Alice &amp; Friends&gt;", await worker_module.recipient_label(ALICE))
+        self.assertIn("недоступен", await worker_module.recipient_label(105))
+        async with await psycopg.AsyncConnection.connect(self.reader_dsn) as read_only:
+            with self.assertRaises(psycopg.errors.InsufficientPrivilege):
+                await read_only.execute("UPDATE channel_members SET role='admin' WHERE false")
+            await read_only.rollback()
+
+    async def participant_left(self, actor):
+        import psycopg
+        async with await psycopg.AsyncConnection.connect(self.writer_dsn) as conn:
+            await conn.execute("UPDATE channel_members SET status='left' WHERE channel_id=42 AND user_id=%s", (actor,))
+        self.assertNotIn(actor, await worker_module.membership(GROUP, [actor]))
