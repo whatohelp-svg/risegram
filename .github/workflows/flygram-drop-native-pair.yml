@@ -49,6 +49,11 @@ jobs:
           hook = 'func (r *Router) onBotsInvokeWebViewCustomMethod(ctx context.Context, req *tg.BotsInvokeWebViewCustomMethodRequest) (*tg.DataJSON, error) {\n'
           assert src.count(hook) == 1
           p.write_text(src.replace(hook, hook + '\tif req != nil && strings.HasPrefix(req.CustomMethod, flyDropVisibilityPrefix) {\n\t\treturn r.onFlyDropVisibilityFixture(ctx, req)\n\t}\n', 1))
+          p = Path("gramsrv-pinned/internal/rpc/help.go")
+          src = p.read_text()
+          hook = '\t\t_ = path\n'
+          assert src.count(hook) == 1
+          p.write_text(src.replace(hook, '\t\tif path == "flygram.admin.v1/status" {\n\t\t\treturn r.onFlyDropFixtureStatus(ctx)\n\t\t}\n', 1))
           PY
           (cd gramsrv-pinned && go test ./internal/rpc -run '^TestFlyGramTypedDropVisibilityPair$' -count=1 -v)
           test -s "$RUNNER_TEMP/flygram-drop-native-pair.json"

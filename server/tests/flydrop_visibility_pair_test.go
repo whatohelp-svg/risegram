@@ -182,6 +182,28 @@ func TestFlyGramTypedDropVisibilityPair(t *testing.T) {
     frozen.frozen = 0
     if exchanges != 0 { t.Fatal("denied gate passed data to the private fixture") }
 
+    status := func(c context.Context) *tg.HelpDeepLinkInfo {
+        t.Helper()
+        req := &tg.HelpGetDeepLinkInfoRequest{Path:"flygram.admin.v1/status"}
+        var request bin.Buffer
+        if err := req.Encode(&request); err != nil { t.Fatal(err) }
+        authorizationID, _ := AuthKeyIDFrom(c)
+        sessionID, _ := SessionIDFrom(c)
+        enc, err := f.router.Dispatch(c, authorizationID, sessionID, &request)
+        if err != nil { t.Fatal(err) }
+        info, _ := enc.(*tg.HelpDeepLinkInfo)
+        return info
+    }
+    if status(outsider) != nil || status(WithUserID(ctx, f.owner.ID)) != nil {
+        t.Fatal("capability leaked to outsider or missing session")
+    }
+    info := status(owner)
+    if info == nil || !strings.Contains(info.Message, "\"can_read_authoritative_drops\":true") ||
+        !strings.Contains(info.Message, "\"can_change_drop_visibility\":true") ||
+        !strings.Contains(info.Message, fmt.Sprintf("\"drop_admin_bot_id\":\"%d\"", f.bot.ID)) {
+        t.Fatal("live fixture status did not return exact QA scoped bot identity")
+    }
+
     negative(outsider, bot, flyDropVisibilityList, "{}")
     negative(owner, bot, flyDropVisibilityList, "{\"before_id\":\"06\"}")
     negative(owner, bot, flyDropVisibilityList, "{\"owner\":201}")

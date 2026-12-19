@@ -126,6 +126,17 @@ class NativeDropVisibility:
         snapshot["enabled"] = bool(snapshot["enabled"])
         return snapshot
 
+    def check_ready(self, actor):
+        conn = self._connect()
+        try:
+            conn.execute("BEGIN")
+            self._owner(conn, actor)
+            # Status is read-only; missing schema means no bridge capability.
+            conn.execute("SELECT visibility_version FROM rg_gift_drops LIMIT 0")
+            conn.execute("SELECT intent_id FROM rg_gift_visibility_audit LIMIT 0")
+        finally:
+            conn.close()
+
     def list_drafts(self, actor, *, before_id=None):
         """Bounded read of the web admin's authoritative draft store."""
         if before_id is not None and not _positive(before_id):

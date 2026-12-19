@@ -131,11 +131,11 @@ func flyDropFixtureRequest(method, raw string) (flyDropFixtureCall, error) {
     return call, nil
 }
 
-func (r *Router) onFlyDropVisibilityFixture(ctx context.Context, req *tg.BotsInvokeWebViewCustomMethodRequest) (*tg.DataJSON, error) {
+func (r *Router) flyDropFixturePrincipal(ctx context.Context) (flyDropFixtureCall, error) {
     settings := flyDropVisibilityFixture
-    if req == nil || settings == nil || settings.botID <= 0 || settings.call == nil || settings.sessionReference == nil || settings.owners[0] <= 0 ||
+    if settings == nil || settings.botID <= 0 || settings.call == nil || settings.sessionReference == nil || settings.owners[0] <= 0 ||
         settings.owners[1] <= 0 || settings.owners[0] == settings.owners[1] || r.deps.Users == nil || r.deps.AccountFreeze == nil {
-        return nil, methodInvalidErr()
+        return flyDropFixtureCall{}, methodInvalidErr()
     }
     actor, authorized, err := r.currentUserID(ctx)
     sessionID, sessionBound := SessionIDFrom(ctx)
@@ -144,38 +144,69 @@ func (r *Router) onFlyDropVisibilityFixture(ctx context.Context, req *tg.BotsInv
     if err != nil || !authorized || !sessionBound || sessionID == 0 || !authorizationBound ||
         authorizationID == ([8]byte{}) || !originBound || rawOrigin == ([8]byte{}) ||
         (actor != settings.owners[0] && actor != settings.owners[1]) {
-        return nil, methodInvalidErr()
+        return flyDropFixtureCall{}, methodInvalidErr()
     }
     user, found, err := r.deps.Users.ByID(ctx, actor, actor)
     if err != nil || !found || user.ID != actor || user.Deleted || user.Bot {
-        return nil, methodInvalidErr()
+        return flyDropFixtureCall{}, methodInvalidErr()
     }
     freeze, found, err := r.deps.AccountFreeze.AccountFreeze(ctx, actor)
     if err != nil || (found && freeze.Frozen) {
+        return flyDropFixtureCall{}, methodInvalidErr()
+    }
+    // Use an opaque lookup bound to the authenticated origin, canonical
+    // authorization and session. Canonical authorization can be recovered
+    // for an already-bound session; never take that as origin evidence.
+    // No auth identity bytes, token or raw attributes enter the pipe.
+    call := flyDropFixtureCall{NativeID: actor}
+    call.Session = settings.sessionReference(actor, rawOrigin, authorizationID, sessionID)
+    if call.Session == "" {
+        return flyDropFixtureCall{}, methodInvalidErr()
+    }
+    return call, nil
+}
+
+func (r *Router) onFlyDropVisibilityFixture(ctx context.Context, req *tg.BotsInvokeWebViewCustomMethodRequest) (*tg.DataJSON, error) {
+    principal, err := r.flyDropFixturePrincipal(ctx)
+    if err != nil || req == nil {
         return nil, methodInvalidErr()
     }
     call, err := flyDropFixtureRequest(req.CustomMethod, req.Params.Data)
     if err != nil {
         return nil, methodInvalidErr()
     }
-    bot, err := r.resolveBotUserForViewer(ctx, actor, req.Bot)
+    settings := flyDropVisibilityFixture
+    bot, err := r.resolveBotUserForViewer(ctx, principal.NativeID, req.Bot)
     if err != nil || bot.ID != settings.botID {
         return nil, methodInvalidErr()
     }
-    // Use an opaque lookup bound to the authenticated origin, canonical
-    // authorization and session. Canonical authorization can be recovered
-    // for an already-bound session; never take that as origin evidence.
-    // No auth identity bytes, token or raw attributes enter the pipe.
-    call.NativeID = actor
-    call.Session = settings.sessionReference(actor, rawOrigin, authorizationID, sessionID)
-    if call.Session == "" {
-        return nil, methodInvalidErr()
-    }
+    call.NativeID, call.Session = principal.NativeID, principal.Session
     raw, err := settings.call(call)
     if err != nil || !json.Valid(raw) {
         return nil, methodInvalidErr()
     }
     return &tg.DataJSON{Data: string(raw)}, nil
+}
+
+func (r *Router) onFlyDropFixtureStatus(ctx context.Context) (any, error) {
+    principal, err := r.flyDropFixturePrincipal(ctx)
+    if err != nil { return &tg.HelpDeepLinkInfoEmpty{}, nil }
+    settings := flyDropVisibilityFixture
+    bot, found, err := r.deps.Users.ByID(ctx, principal.NativeID, settings.botID)
+    if err != nil || !found || bot.ID != settings.botID || !bot.Bot || bot.Deleted {
+        return &tg.HelpDeepLinkInfoEmpty{}, nil
+    }
+    principal.Operation = "capability"
+    raw, err := settings.call(principal)
+    var ready struct { OK bool `json:"ok"` }
+    if err != nil || json.Unmarshal(raw, &ready) != nil || !ready.OK {
+        return &tg.HelpDeepLinkInfoEmpty{}, nil
+    }
+    response, err := json.Marshal(map[string]any{"version":1, "view":"status", "scope":"qa",
+        "can_read_authoritative_drops":true, "can_change_drop_visibility":true,
+        "drop_admin_bot_id":strconv.FormatInt(bot.ID, 10)})
+    if err != nil { return &tg.HelpDeepLinkInfoEmpty{}, nil }
+    return &tg.HelpDeepLinkInfo{Message:string(response)}, nil
 }
 
 type flyDropFixtureFreeze struct {
