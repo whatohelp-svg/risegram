@@ -372,6 +372,13 @@ SCHEMA = [
         fee REAL,
         created_at TEXT
     )""",
+    """CREATE TABLE IF NOT EXISTS fragment_wishlist (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        tg_id INTEGER NOT NULL,
+        criteria TEXT NOT NULL,
+        UNIQUE(tg_id, criteria),
+        FOREIGN KEY(tg_id) REFERENCES users(tg_id) ON DELETE CASCADE
+    )""",
     """CREATE TABLE IF NOT EXISTS market_listings (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         seller_id INTEGER NOT NULL,

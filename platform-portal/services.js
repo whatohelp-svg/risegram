@@ -9,6 +9,10 @@ const errors = {
   invalid_code: 'Проверьте код из бота.',
   terms_acceptance_required: 'Примите условия в боте FlyGram и запросите код заново.',
   market_disabled: 'Маркет временно закрыт.',
+  fragment_unavailable: 'Лоты подарков временно недоступны.',
+  bad_filter: 'Проверьте номер, диапазон цены и редкость.',
+  wishlist_criteria_required: 'Для уведомления укажите фильтр подарка и максимальную цену.',
+  too_many_watches: 'Можно сохранить до 10 условий. Удалите одно, чтобы добавить новое.',
   unauthorized: 'Сессия истекла. Войдите снова.',
 };
 
@@ -85,6 +89,10 @@ async function request(path, body, key) {
 function signOut() {
   token = null;
   sessionStorage.removeItem('risegram-service-session');
+  marketType = 'username';
+  marketOffset = 0;
+  giftFilters = {};
+  marketRenderId++;
 }
 
 function login() {
@@ -172,27 +180,149 @@ function wallet(user) {
 
 let marketType = 'username';
 let marketOffset = 0;
+let giftFilters = {};
+let marketRenderId = 0;
+const giftRarities = {
+  permille: 'По частоте выпадения', uncommon: 'Необычная', rare: 'Редкая',
+  epic: 'Эпическая', legendary: 'Легендарная',
+};
+const numberFormat = new Intl.NumberFormat('ru');
+const starPrice = amount => numberFormat.format(amount) + ' RiseStars';
+
+function giftSummary(gift) {
+  return gift.title + ' #' + gift.number + ' · ' + gift.model;
+}
+
+function giftRow(gift, parent) {
+  const row = element('li', '', parent);
+  const details = element('div', '', row);
+  details.className = 'fragment-details';
+  element('strong', giftSummary(gift), details);
+  const rarity = gift.rarity === 'permille' && gift.rarity_permille != null
+    ? numberFormat.format(gift.rarity_permille / 10) + '%'
+    : giftRarities[gift.rarity] || '—';
+  element('small', 'Редкость модели: ' + rarity + ' · Узор: ' + gift.pattern + ' · Фон: ' + gift.backdrop, details);
+  element('strong', starPrice(gift.price), details);
+  const link = element('a', 'Открыть подарок в приложении', row);
+  link.className = 'glass-button';
+  // The native client displays the current price and confirms the purchase.
+  // Do not initiate a purchase or send a FlyGram slug to external websites.
+  link.href = 'tg://nft?slug=' + encodeURIComponent(gift.slug);
+}
+
+function marketTabs(kind, change) {
+  const tabs = element('div');
+  tabs.className = 'market-tabs';
+  for (const [type, title] of [
+    ['username', 'Имена'], ['number', 'Номера +888'], ['gift', 'NFT-подарки'], ['wishlist', 'Список желаний'],
+  ]) {
+    const tab = button(tabs, title, () => change(type));
+    tab.setAttribute('aria-pressed', String(type === kind));
+  }
+}
+
+async function fragmentGifts(offset, change, isCurrent) {
+  const params = new URLSearchParams({ ...giftFilters, offset });
+  const data = await request('fragment/gifts?' + params);
+  if (!isCurrent()) return;
+  const filters = panel('Поиск подарков');
+  const form = element('form', '', filters);
+  form.className = 'fragment-filters';
+  const fields = {
+    model: input(form, 'Модель', { type: 'search', maxLength: 100, required: false }),
+    number: input(form, 'Номер подарка', { type: 'number', min: 1, max: 2147483647, step: '1', required: false }),
+    min_price: input(form, 'Цена от, RiseStars', { type: 'number', min: 1, max: 999000000000, step: '1', required: false }),
+    max_price: input(form, 'Цена до, RiseStars', { type: 'number', min: 1, max: 999000000000, step: '1', required: false }),
+    rarity: element('select', '', element('label', 'Редкость модели', form)),
+    max_permille: input(form, 'Редкость до, ‰', { type: 'number', min: 0, max: 1000, step: '1', required: false }),
+  };
+  element('option', 'Любая', fields.rarity).value = '';
+  for (const [key, name] of Object.entries(giftRarities)) element('option', name, fields.rarity).value = key;
+  element('small', '10 ‰ = 1%. Этот фильтр не применяется к крафтовым редкостям.', filters);
+  for (const [key, field] of Object.entries(fields)) field.value = giftFilters[key] ?? '';
+  const values = () => Object.fromEntries(Object.entries(fields)
+    .map(([key, field]) => [key, field.value.trim()]).filter(([, value]) => value !== ''));
+  submit(form, 'Найти', async () => {
+    giftFilters = values();
+    await change('gift');
+  });
+  button(form, 'Сбросить', async () => {
+    giftFilters = {};
+    await change('gift');
+  });
+  button(form, 'Следить за ценой', async () => {
+    if (!form.reportValidity()) return;
+    await request('fragment/wishlist', values());
+    await change('wishlist');
+    status.textContent = 'Условие сохранено.';
+  });
+
+  const offers = panel('Подарки в продаже');
+  element('p', 'Откройте карточку в FlyGram, чтобы проверить цену и оформить покупку. Сайт не списывает баланс.', offers);
+  const list = element('ul', '', offers);
+  list.className = 'market-list';
+  if (!data.items.length) element('p', 'Подарков по этим фильтрам не найдено.', offers);
+  for (const gift of data.items) giftRow(gift, list);
+  if (offset) button(offers, 'Назад', () => change('gift', Math.max(0, offset - 20)));
+  if (data.next_offset != null) button(offers, 'Дальше', () => change('gift', data.next_offset));
+}
+
+async function fragmentWishlist(change, isCurrent) {
+  const data = await request('fragment/wishlist');
+  if (!isCurrent()) return;
+  const panelView = panel('Список желаний');
+  element('p', 'Здесь появляются текущие совпадения по выбранной цене. Список обновляется при открытии вкладки или по кнопке. Бот и push-уведомления пока не подключены.', panelView);
+  button(panelView, 'Обновить совпадения', () => change('wishlist'));
+  button(panelView, 'Добавить условие', () => change('gift'));
+  if (!data.matches_available) element('p', 'Сейчас не удалось проверить лоты. Сохранённые условия на месте.', panelView);
+  if (!data.watches.length) element('p', 'Выберите фильтры и максимальную цену во вкладке «NFT-подарки», затем нажмите «Следить за ценой».', panelView);
+  const alerts = element('p', '', panelView);
+  const matches = data.watches.filter(watch => watch.match).length;
+  alerts.setAttribute('role', 'status');
+  alerts.textContent = matches ? 'Найдены подходящие лоты: ' + matches : '';
+  const watches = element('ol', '', panelView);
+  watches.className = 'fragment-watches';
+  for (const { id, criteria, match } of data.watches) {
+    const item = element('li', '', watches);
+    const description = [criteria.model && 'Модель: ' + criteria.model, criteria.number && '#' + criteria.number,
+      criteria.rarity && giftRarities[criteria.rarity],
+      criteria.max_permille != null && 'До ' + criteria.max_permille + ' ‰',
+      criteria.min_price && 'От ' + starPrice(criteria.min_price), 'До ' + starPrice(criteria.max_price)
+    ].filter(Boolean).join(' · ');
+    element('strong', description, item);
+    if (data.matches_available && !match) element('p', 'Подходящих лотов пока нет.', item);
+    if (match) {
+      const list = element('ul', '', item);
+      list.className = 'market-list';
+      giftRow(match, list);
+    }
+    button(item, 'Удалить условие', async () => {
+      await request('fragment/wishlist/' + id + '/remove', {});
+      await change('wishlist');
+    });
+  }
+}
+
 async function market() {
+  const renderId = ++marketRenderId;
   const kind = marketType;
   const numbers = kind === 'number';
   const offset = marketOffset;
   const pageSize = 20;
-  const [data, inventory] = await Promise.all([
-    request('market?type=' + kind + '&limit=21&offset=' + offset), request('inventory')
-  ]);
-  if (!token || marketType !== kind || marketOffset !== offset) return;
+  const current = () => token && renderId === marketRenderId && marketType === kind && marketOffset === offset;
   const change = async (type, start = 0) => {
     marketType = type;
     marketOffset = start;
     await openService();
   };
+  marketTabs(kind, change);
+  if (kind === 'gift') return fragmentGifts(offset, change, current);
+  if (kind === 'wishlist') return fragmentWishlist(change, current);
+  const [data, inventory] = await Promise.all([
+    request('market?type=' + kind + '&limit=21&offset=' + offset), request('inventory')
+  ]);
+  if (!current()) return;
   const format = value => numbers ? '+' + value.replace(/^\+/, '') : '@' + value.replace(/^@/, '');
-  const tabs = element('div');
-  tabs.className = 'market-tabs';
-  for (const [type, title] of [['username', 'Имена'], ['number', 'Номера +888']]) {
-    const tab = button(tabs, title, () => change(type));
-    tab.setAttribute('aria-pressed', String(type === kind));
-  }
   const offers = panel(numbers ? 'Номера в продаже' : 'Имена в продаже');
   element('p', 'Ваш баланс · ' + (data.balance ?? '—') + ' RiseStars', offers);
   const list = element('ul', '', offers);

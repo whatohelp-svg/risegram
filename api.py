@@ -29,6 +29,7 @@ import account_recovery
 import config
 import database as db
 import freeze_appeals
+import fragment_market
 import risegram_bot_api as bot_api
 import native_bot_proxy
 import gift_drops as local_gifts
@@ -1695,6 +1696,7 @@ async def start_api(bot, ready) -> web.AppRunner | None:
     app.router.add_post("/api/privacy/request-erasure", h_request_erasure)
     for path in PUBLIC_DOCUMENTS:
         app.router.add_get(path, terms_policy.page)
+    app.add_routes(fragment_market.routes(_current_user))
     app.add_routes([web.get(path, h_platform_portal) for path in PORTAL_FILES])
     web_dist = Path(__file__).with_name("web-dist")
     if web_dist.is_dir():
