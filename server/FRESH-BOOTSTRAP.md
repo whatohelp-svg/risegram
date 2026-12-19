@@ -10,3 +10,9 @@ Guardrails for an independently authorized cutover:
 4. Readiness means clean version `20261121020000`, listener/Redis healthy, synthetic clean login/registration without old data, create channel and public alias lookup, send and retrieve a message and verify media; real OTP delivery is an independent smoke check. Validate public routes and enable consumers as a set with verified auth/bot identity. Revert service/env/routes and Redis selection together if runtime checks fail; never merge fresh user traffic into old data by accident.
 
 Fixtures and tests run on local throwaway PostgreSQL; no live database, actual credential, release, service/bot or deployment is used.
+
+## Exact integration boundaries
+
+The existing bot token is not polled in clean mode. Keep the old production bot responsible for old approved-payment reconciliation, or establish an independently verified identity and drain plan. This candidate does not implement that drain, does not create a new Telegram identity, and cannot establish Telegram ownership or update wallet balances. The clean hold intentionally is not a publicly writable relaunch. With the flag absent, native signup autojoin and Python normal startup/polling paths preserve their prior branch semantics. Existing database migration 0001 is not replayed. This is a scoped source assertion, not production replay evidence.
+
+Set the native flag only after separating Redis, media and other state. The Python side additionally validates `DB_PATH=/data/flygram_fresh.db` (not a symlink), `RISEGRAM_LEDGER_DSN` explicitly names `flygram_fresh`, and historical restore is off. Never retarget the old database or release its preserved volume. Avoid using an old OTP bot unless ownership, safety of routing and in-flight delivery have all been verified.

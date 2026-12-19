@@ -40,6 +40,7 @@ STARTER_NFT_USERNAMES = tuple(dict.fromkeys(
 ADMIN_COMMAND = "admin"
 OWNER_COMMAND = "owner"
 DB_PATH = os.getenv("DB_PATH", "risegram.db").strip() or "risegram.db"
+CLEAN_RELAUNCH_BOOT = os.getenv("FLYGRAM_CLEAN_RELAUNCH_BOOT", "") == "1"
 MEDIA_PATH = os.getenv("MEDIA_PATH", "/data/risegram-media").strip() or "/data/risegram-media"
 MTPROTO_OTP_SECRET = os.getenv("MTPROTO_OTP_SECRET", "").strip()
 MTPROTO_ADMIN_API_URL = os.getenv("MTPROTO_ADMIN_API_URL", "").strip().rstrip("/")

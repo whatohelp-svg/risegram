@@ -39,11 +39,15 @@ if __name__ == "__main__":
         # block login, chat delivery or the bot while the archive is produced.
         import os
         import sys
-        from safe_db_backup_once import report_inventory_async
-        asyncio.create_task(report_inventory_async(), name="risegram-backup-inventory")
-        if os.getenv("RISEGRAM_BACKUP_ON_START") == "1":
-            from safe_db_backup_once import run_async
-            asyncio.create_task(run_async(), name="risegram-safe-backup")
+        import config
+        from clean_relaunch import validate_clean_boot
+        validate_clean_boot(config.CLEAN_RELAUNCH_BOOT, config.DB_PATH)
+        if not config.CLEAN_RELAUNCH_BOOT:
+            from safe_db_backup_once import report_inventory_async
+            asyncio.create_task(report_inventory_async(), name="risegram-backup-inventory")
+            if os.getenv("RISEGRAM_BACKUP_ON_START") == "1":
+                from safe_db_backup_once import run_async
+                asyncio.create_task(run_async(), name="risegram-safe-backup")
 
         async def neon_restore_once():
             # Restores ONLY into a verified empty Neon database. Never touches
@@ -63,7 +67,7 @@ if __name__ == "__main__":
                 log.error("%s", line[:240])
             log.info("NEON_RESTORE_JOB_EXIT code=%s", proc.returncode)
 
-        if os.getenv("RISEGRAM_NEON_RESTORE_ON_START") == "1":
+        if not config.CLEAN_RELAUNCH_BOOT and os.getenv("RISEGRAM_NEON_RESTORE_ON_START") == "1":
             asyncio.create_task(neon_restore_once(), name="risegram-neon-restore")
         async def provision_group_bots():
             # Idempotent native bot creation, no secrets in logs or source.
@@ -112,15 +116,16 @@ if __name__ == "__main__":
             except Exception as exc:
                 log.error("RG_NATIVE_BOT_SETUP_FAILED %s",type(exc).__name__)
 
-        asyncio.create_task(provision_group_bots(), name="risegram-native-group-bots")
-        from myth_mask_import import run as import_myth_mask
-        asyncio.create_task(import_myth_mask(), name="risegram-myth-mask-import")
-        from role_marks import bootstrap as role_bootstrap
-        asyncio.create_task(role_bootstrap(), name="risegram-role-marks")
-        # Prior mixed batch is paused: its Myth Mask allocation overlaps this grant.
-        # Pause the earlier partial Paths batch to preserve stock for the latest request.
-        from grant_ugly_myth_mask_once import run as grant_ugly_myth_mask
-        asyncio.create_task(grant_ugly_myth_mask(), name="risegram-ugly-myth-mask")
+        if not config.CLEAN_RELAUNCH_BOOT:
+            asyncio.create_task(provision_group_bots(), name="risegram-native-group-bots")
+            from myth_mask_import import run as import_myth_mask
+            asyncio.create_task(import_myth_mask(), name="risegram-myth-mask-import")
+            from role_marks import bootstrap as role_bootstrap
+            asyncio.create_task(role_bootstrap(), name="risegram-role-marks")
+            # Prior mixed batch is paused: its Myth Mask allocation overlaps this grant.
+            # Pause the earlier partial Paths batch to preserve stock for the latest request.
+            from grant_ugly_myth_mask_once import run as grant_ugly_myth_mask
+            asyncio.create_task(grant_ugly_myth_mask(), name="risegram-ugly-myth-mask")
         await bot.main()
 
     asyncio.run(run_with_backup())
