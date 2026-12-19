@@ -1,0 +1,58 @@
+name: Isolated FlyGram native history-reset rehearsal
+
+on:
+  push:
+    branches: [dot/flygram-native-history-rehearsal]
+    paths: [rehearsals/native_history_reset/**, .github/workflows/native-history-rehearsal.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  synthetic:
+    if: github.ref == 'refs/heads/dot/flygram-native-history-rehearsal'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: flygram_history_rehearsal_test
+          POSTGRES_USER: rehearsal
+          POSTGRES_PASSWORD: fixture-only
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+        ports: ['5432:5432']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: iamxvbaba/gramsrv
+          ref: 18511c2227b3cf4f4006ea3fc63ac10910f55530
+          path: upstream
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: upstream/go.mod
+          cache-dependency-path: upstream/go.sum
+      - name: Overlay synthetic Go test only
+        shell: bash
+        run: |
+          set -eu
+          test "$(git -C upstream rev-parse HEAD)" = "18511c2227b3cf4f4006ea3fc63ac10910f55530"
+          cp rehearsals/native_history_reset/history_rehearsal_test.go upstream/internal/store/postgres/flygram_history_rehearsal_test_test.go
+      - name: Verify history rules against fresh synthetic PostgreSQL
+        working-directory: upstream
+        env:
+          TELESRV_TEST_POSTGRES_DSN: postgres://rehearsal:fixture-only@127.0.0.1:5432/flygram_history_rehearsal_test?sslmode=disable
+        shell: bash
+        run: |
+          set -eu
+          go test ./internal/store/postgres -run '^(TestFlyGramSyntheticHistoryReset|TestChannelStoreDeleteHistoryForEveryoneBatchesHugeMaxID)$' -count=1 -timeout=6m
+          go test ./internal/rpc -run '^TestChannelsDeleteHistoryForEveryoneDrainsBatchesAndKeepsDialogVisible$' -count=1 -timeout=4m
