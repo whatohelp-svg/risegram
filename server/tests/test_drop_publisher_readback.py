@@ -27,10 +27,14 @@ class NativePublisherReadback(unittest.IsolatedAsyncioTestCase):
             conn.executescript("""
                 CREATE TABLE users(tg_id INTEGER PRIMARY KEY,banned INTEGER);
                 CREATE TABLE telegram_links(telegram_chat_id INTEGER PRIMARY KEY,tg_id INTEGER);
+                CREATE TABLE flygram_native_admin_owner_attestations(
+                  native_user_id INTEGER PRIMARY KEY, telegram_chat_id INTEGER NOT NULL UNIQUE,
+                  local_account_id INTEGER NOT NULL UNIQUE, enabled INTEGER NOT NULL CHECK(enabled IN (0,1)));
                 CREATE TABLE telegram_active_accounts(telegram_chat_id INTEGER PRIMARY KEY,tg_id INTEGER);
                 CREATE TABLE meta(key TEXT PRIMARY KEY,value TEXT);
                 INSERT INTO users VALUES(1,0),(2,0);
                 INSERT INTO telegram_links VALUES(201,1),(202,2);
+                INSERT INTO flygram_native_admin_owner_attestations VALUES(101,201,1,1),(102,202,2,1);
                 INSERT INTO telegram_active_accounts VALUES(201,1),(202,2);
                 INSERT INTO rg_gift_catalog(gift_id,title) VALUES('fixture','Fixture gift');
                 INSERT INTO rg_gift_drops(id,gift_id,price_stars,supply,sold,starts_at,enabled)

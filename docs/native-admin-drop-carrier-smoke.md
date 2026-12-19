@@ -81,3 +81,11 @@ publication metadata. It checks no import/assets are requested, same command
 receipt is reused after lost acknowledgement, the expected target is
 read back and unrelated stock remains untouched. This is not evidence
 that a real working native catalog or published offer has changed.
+
+The SQLite boundary additionally requires an explicit durable per-owner
+attestation for the exact native ID, primary bot owner chat and local
+account. Only the fixtures provision the table and synthetic rows;
+missing/revoked attestations fail closed. In production
+`verified_peer_links` is derived from phone-linked verification and must
+not serve as admin authorization. No live owner attestation was inferred
+or created.

@@ -27,11 +27,15 @@ class DropVisibilityTests(unittest.TestCase):
             conn.executescript("""
                 CREATE TABLE users(tg_id INTEGER PRIMARY KEY,banned INTEGER,risestars INTEGER);
                 CREATE TABLE telegram_links(telegram_chat_id INTEGER PRIMARY KEY,tg_id INTEGER);
+                CREATE TABLE flygram_native_admin_owner_attestations(
+                  native_user_id INTEGER PRIMARY KEY, telegram_chat_id INTEGER NOT NULL UNIQUE,
+                  local_account_id INTEGER NOT NULL UNIQUE, enabled INTEGER NOT NULL CHECK(enabled IN (0,1)));
                 CREATE TABLE telegram_active_accounts(telegram_chat_id INTEGER PRIMARY KEY,tg_id INTEGER);
                 CREATE TABLE meta(key TEXT PRIMARY KEY,value TEXT);
                 CREATE TABLE payment_holds_fixture(id INTEGER PRIMARY KEY,state TEXT);
                 INSERT INTO users VALUES(1,0,1000),(2,0,1200),(3,0,1500);
                 INSERT INTO telegram_links VALUES(201,1),(202,2);
+                INSERT INTO flygram_native_admin_owner_attestations VALUES(101,201,1,1),(102,202,2,1);
                 INSERT INTO telegram_active_accounts VALUES(201,1);
                 INSERT INTO payment_holds_fixture VALUES(13,'processing');
                 INSERT INTO rg_gift_catalog(gift_id,title) VALUES('fixture','Fixture gift');
@@ -108,6 +112,18 @@ class DropVisibilityTests(unittest.TestCase):
             self.bridge.confirm(self.owner, confirmation_id=token)
         self.assertEqual(self.read(), (1, 0))
         self.assertFalse(self.rows("SELECT * FROM rg_gift_visibility_audit"))
+
+    def test_persisted_owner_attestation_is_required_and_revocation_blocks_commit(self):
+        token = self.intent()
+        self.write("UPDATE flygram_native_admin_owner_attestations SET enabled=0 WHERE native_user_id=101")
+        with self.assertRaises(VisibilityDenied):
+            self.bridge.confirm(self.owner, confirmation_id=token)
+        self.assertEqual(self.read(), (1, 0))
+        with self.assertRaises(VisibilityDenied):
+            self.bridge.list_drafts(self.owner)
+        self.write("DROP TABLE flygram_native_admin_owner_attestations")
+        with self.assertRaises(VisibilityDenied):
+            self.intent(actor=self.other)
 
     def test_banned_or_unlinked_owners_denied_even_if_native_session_live(self):
         self.write("UPDATE users SET banned=1 WHERE tg_id=1")

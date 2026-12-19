@@ -90,6 +90,16 @@ class NativeDropVisibility:
         owner = self._bindings[actor.user_id]
         if not config.is_owner_telegram(owner.telegram_chat_id):
             raise VisibilityDenied(_DEPENDENCY_OFF)
+        # Separate exact operator-provisioned attestation. The phone-derived
+        # verified_peer_links table is branding evidence, not owner authority.
+        try:
+            attested = conn.execute("""SELECT 1 FROM flygram_native_admin_owner_attestations
+                WHERE native_user_id=? AND telegram_chat_id=? AND local_account_id=? AND enabled=1""",
+                (actor.user_id, owner.telegram_chat_id, owner.local_account_id)).fetchone()
+        except sqlite3.OperationalError:
+            raise VisibilityDenied(_DEPENDENCY_OFF) from None
+        if attested is None:
+            raise VisibilityDenied(_DEPENDENCY_OFF)
         # Current verified primary bot link, not an integer alias. Refuse if
         # the owner's web session has switched to a different active account.
         row = conn.execute("""SELECT u.banned FROM users u JOIN telegram_links l ON l.tg_id=u.tg_id

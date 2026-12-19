@@ -43,7 +43,10 @@ with tempfile.TemporaryDirectory(prefix="flygram-paired-drop-") as work:
         db.executescript("""
           CREATE TABLE users(tg_id INTEGER PRIMARY KEY,banned INTEGER,risestars INTEGER);
           CREATE TABLE telegram_links(telegram_chat_id INTEGER PRIMARY KEY,tg_id INTEGER);
-          CREATE TABLE telegram_active_accounts(telegram_chat_id INTEGER PRIMARY KEY,tg_id INTEGER);
+          CREATE TABLE flygram_native_admin_owner_attestations(
+                  native_user_id INTEGER PRIMARY KEY, telegram_chat_id INTEGER NOT NULL UNIQUE,
+                  local_account_id INTEGER NOT NULL UNIQUE, enabled INTEGER NOT NULL CHECK(enabled IN (0,1)));
+                CREATE TABLE telegram_active_accounts(telegram_chat_id INTEGER PRIMARY KEY,tg_id INTEGER);
           CREATE TABLE fixture_holds(id INTEGER PRIMARY KEY,state TEXT);
           INSERT INTO users VALUES(1,0,1000),(2,0,1200);
           INSERT INTO telegram_links VALUES(201,1),(202,2);
@@ -53,6 +56,8 @@ with tempfile.TemporaryDirectory(prefix="flygram-paired-drop-") as work:
           INSERT INTO rg_gift_drops(id,gift_id,price_stars,supply,sold,starts_at,enabled)
             VALUES(6,'fixture',16,12,1,'2026-12-01 00:00:00',1),(12,'fixture',18,20,0,'2026-12-01 00:00:00',0);
         """)
+        db.executemany("INSERT INTO flygram_native_admin_owner_attestations VALUES(?,?,?,1)",
+                       [(native_ids[0],201,1),(native_ids[1],202,2)])
     bridge = NativeDropVisibility(path=path, exact_owner_bindings={
         native_ids[0]: OwnerBinding(201, 1), native_ids[1]: OwnerBinding(202, 2),
     }, session_is_live=fixture_session)
