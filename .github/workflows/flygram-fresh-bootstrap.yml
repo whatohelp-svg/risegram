@@ -1,0 +1,59 @@
+name: FlyGram fresh native bootstrap fixture
+on:
+  push:
+    branches: [dot/flygram-fresh-bootstrap-verify-v3]
+permissions:
+  contents: read
+jobs:
+  postgres18-bootstrap:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Assemble exact pinned source without publishing
+        run: docker build --target build-base -f server/Dockerfile.mtproto -t flygram-fresh-test .
+      - name: Migrate least-privilege empty DB and test native accounts and channels
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p results
+          pg=flygram-fresh-postgres
+          trap 'docker rm -f "$pg" >/dev/null 2>&1 || true' EXIT
+          docker run -d --name "$pg" --network none \
+            -e POSTGRES_USER=fixture_setup \
+            -e POSTGRES_PASSWORD=fixture-setup-only \
+            postgres:18.7-alpine >/dev/null
+          ready=0
+          for _ in $(seq 1 60); do
+            if docker exec "$pg" pg_isready -h 127.0.0.1 -U fixture_setup >/dev/null 2>&1; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          test "$ready" -eq 1
+          docker exec -e PGPASSWORD=fixture-setup-only "$pg" psql -X -v ON_ERROR_STOP=1 \
+            -h 127.0.0.1 -U fixture_setup -d postgres \
+            -c "CREATE ROLE flygram_fixture_owner LOGIN PASSWORD 'fixture-owner-only'" \
+            -c "CREATE DATABASE flygram_fresh_test OWNER flygram_fixture_owner"
+          docker run --rm --network "container:$pg" --entrypoint /bin/sh \
+            -e TELESRV_TEST_POSTGRES_DSN='postgresql://flygram_fixture_owner:fixture-owner-only@127.0.0.1:5432/flygram_fresh_test?sslmode=disable' \
+            -e GOGC=30 -e GOMEMLIMIT=2200MiB -e GOMAXPROCS=2 \
+            -v "$PWD/server/patches/fresh_bootstrap_test.go:/fixture.go:ro" flygram-fresh-test -ec '
+              cd /src
+              cp /fixture.go internal/store/postgres/flygram_fresh_bootstrap_test.go
+              go test -p=1 -vet=off -v ./internal/store/postgres -run "^TestFlyGramFreshRolesAndMigration$" -count=1 -timeout=8m
+              go test -p=1 -vet=off -v ./internal/store/postgres -run "^TestFlyGramFreshNativeSignupAndChannel$" -count=1 -timeout=8m
+              go build -p=1 -trimpath -o /tmp/telesrv ./cmd/telesrv
+            ' 2>&1 | tee results/postgres18.txt
+          grep -q '^--- PASS: TestFlyGramFreshRolesAndMigration' results/postgres18.txt
+          grep -q '^--- PASS: TestFlyGramFreshNativeSignupAndChannel' results/postgres18.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: flygram-fresh-bootstrap-tests
+          path: results/postgres18.txt
+          if-no-files-found: ignore
+          retention-days: 7
