@@ -77,7 +77,7 @@ func TestFlyAdminWorkflowPostgres(t *testing.T) {
 	g, e := postgres.NewStarGiftStore(pool).CreateCatalogRevision(ctx, domain.StarGiftCatalogWrite{
 		Title: "Test", Stars: 10, Enabled: true, Actor: "test", CommandID: fmt.Sprintf("rg-app-drop-%d-create", stamp),
 		Document:  domain.Document{ID: stamp, AccessHash: stamp + 100, FileReference: []byte("test"), Date: 1700001000, MimeType: "application/x-tgsticker", Size: 4, DCID: 2, Attributes: []domain.DocumentAttribute{{Kind: domain.DocAttrSticker, Alt: "🎁"}, {Kind: domain.DocAttrFilename, FileName: "test.tgs"}}},
-		Blob:      domain.FileBlob{LocationKey: fmt.Sprintf("doc:%d", stamp), Backend: domain.MediaBackendLocalFS, ObjectKey: strings.Repeat("a", 64), Size: 4, SHA256: make([]byte, 32), MimeType: "application/x-tgsticker"},
+		Blob:      domain.FileBlob{LocationKey: fmt.Sprintf("doc:%d", stamp), Backend: domain.MediaBackendLocalFS, ObjectKey: strings.Repeat("0", 64), Size: 4, SHA256: make([]byte, 32), MimeType: "application/x-tgsticker"},
 		Animation: domain.StarGiftAnimation{SourceName: "test.tgs", SourceFormat: domain.StarGiftAnimationTGS, JSON: []byte(`{"v":"5.7","layers":[{}]}`), TGS: []byte("test"), SHA256: make([]byte, 32), Width: 512, Height: 512, FrameRate: 30, OutPoint: 30}})
 	if e != nil {
 		t.Fatal(e)
