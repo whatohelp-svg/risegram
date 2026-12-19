@@ -9,12 +9,50 @@ import (
     "os/exec"
     "path/filepath"
     "strconv"
+    "sync"
     "testing"
     "time"
 
     "github.com/iamxvbaba/td/bin"
     "github.com/iamxvbaba/td/tg"
 )
+
+// Unlike the broad upstream capture fixture, this fixture separates
+// concurrent authorizations using the physical origin and session tuple.
+type flyDropScopedSessionKey struct {
+    origin [8]byte
+    id int64
+}
+
+type flyDropScopedSessions struct {
+    *captureSessions
+    mu sync.Mutex
+    auth map[flyDropScopedSessionKey][8]byte
+    users map[flyDropScopedSessionKey]int64
+}
+
+func (s *flyDropScopedSessions) BindAuthKeyForSession(origin [8]byte, id int64, effective [8]byte) {
+    s.mu.Lock()
+    defer s.mu.Unlock()
+    s.auth[flyDropScopedSessionKey{origin, id}] = effective
+}
+func (s *flyDropScopedSessions) AuthKeyIDForSession(origin [8]byte, id int64) ([8]byte, bool) {
+    s.mu.Lock()
+    defer s.mu.Unlock()
+    v, ok := s.auth[flyDropScopedSessionKey{origin, id}]
+    return v, ok
+}
+func (s *flyDropScopedSessions) BindUserForAuthKey(origin [8]byte, id int64, actor int64) {
+    s.mu.Lock()
+    defer s.mu.Unlock()
+    s.users[flyDropScopedSessionKey{origin, id}] = actor
+}
+func (s *flyDropScopedSessions) UserIDResolvedForAuthKey(origin [8]byte, id int64) (int64, bool) {
+    s.mu.Lock()
+    defer s.mu.Unlock()
+    v, ok := s.users[flyDropScopedSessionKey{origin, id}]
+    return v, ok
+}
 
 func TestFlyGramTypedDropVisibilityPair(t *testing.T) {
     f := newBotAPIReceiveFixture(t, false)
@@ -55,6 +93,16 @@ func TestFlyGramTypedDropVisibilityPair(t *testing.T) {
     frozen := &flyDropFixtureFreeze{}
     f.router.deps.AccountFreeze = frozen
     authA, authB := [8]byte{17}, [8]byte{19} // synthetic only
+    baseSessions, ok := f.router.deps.Sessions.(*captureSessions)
+    if !ok {
+        t.Fatal("unexpected native session fixture")
+    }
+    sessions := &flyDropScopedSessions{captureSessions: baseSessions,
+        auth: make(map[flyDropScopedSessionKey][8]byte), users: make(map[flyDropScopedSessionKey]int64)}
+    // Exercise the no-origin denial even when a fixture has remembered a
+    // canonical authorization for the supplied numeric session.
+    sessions.BindAuthKeyForSession([8]byte{}, 777, authA)
+    f.router.deps.Sessions = sessions
     flyDropVisibilityFixture = &flyDropFixtureTransport{owners: [2]int64{f.owner.ID, other}, botID: f.bot.ID, call: pipe,
         sessionReference: func(actor int64, origin [8]byte, authorization [8]byte, id int64) string {
             if actor != f.owner.ID || origin != authorization {
