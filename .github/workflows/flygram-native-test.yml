@@ -56,5 +56,5 @@ jobs:
               if isinstance(node, ast.Constant) and str(node.value).startswith('CREATE '):
                   print(node.value + ';')
           PY
-          go test -vet=off -p 2 ./internal/rpc ./internal/store/postgres -run 'TestFly|TestAuthSendCode|TestAuthSignIn|TestAuthorizationStoreUpdateClientInfo|TestAccountGetTmpPasswordIssues|TestStarGiftLifecycleAggregatePostgres|TestTransferWalletGramMovesBothSides' -v
+          go test -vet=off -p 1 ./internal/rpc ./internal/store/postgres -run 'TestFly|TestAuthSendCode|TestAuthSignIn|TestAuthorizationStoreUpdateClientInfo|TestAccountGetTmpPasswordIssues|TestStarGiftLifecycleAggregatePostgres|TestTransferWalletGramMovesBothSides' -v
           go build ./cmd/telesrv
