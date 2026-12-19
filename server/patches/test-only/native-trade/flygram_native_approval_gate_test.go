@@ -10,8 +10,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -158,6 +160,10 @@ func flyGramNativeApprovalGateFixture(t *testing.T, ctx context.Context, pool *p
 
 	var calls, writes atomic.Int32
 	var abort atomic.Bool
+	held := make(chan int32, 1)
+	release := make(chan struct{})
+	finish := sync.OnceFunc(func() { close(release) })
+	defer finish()
 	abort.Store(true)
 	settle := func(ctx context.Context, tx pgx.Tx, revision int) (string, error) {
 		calls.Add(1)
@@ -181,6 +187,16 @@ func flyGramNativeApprovalGateFixture(t *testing.T, ctx context.Context, pool *p
 		writes.Add(1)
 		if abort.Load() {
 			return "", fmt.Errorf("fixture interruption after both native stores wrote")
+		}
+		var pid int32
+		if err := tx.QueryRow(ctx, "SELECT pg_backend_pid()").Scan(&pid); err != nil {
+			return "", err
+		}
+		held <- pid
+		select {
+		case <-release:
+		case <-ctx.Done():
+			return "", ctx.Err()
 		}
 		return fmt.Sprintf("%d:%d", gift.Saved.MsgID, wallet.TransactionID), nil
 	}
@@ -209,28 +225,51 @@ func flyGramNativeApprovalGateFixture(t *testing.T, ctx context.Context, pool *p
 		t.Fatal(err)
 	}
 	expect(post(on, target, "{\"revision\":1}"), http.StatusConflict)
-	expect(post(on, origin, "{\"revision\":2}"), http.StatusAccepted)
+	expect(post(on, target, "{\"revision\":2}"), http.StatusAccepted)
 	if calls.Load() != 0 || snapshot() != before {
 		t.Fatal("approval/denial without both consents changed native state")
 	}
 
-	expect(post(on, target, "{\"revision\":2}"), http.StatusServiceUnavailable)
+	expect(post(on, origin, "{\"revision\":2}"), http.StatusServiceUnavailable)
 	if calls.Load() != 1 || writes.Load() != 1 || snapshot() != before {
 		t.Fatal("failed final approval did not roll back both native legs")
 	}
 	var aa, ba bool
 	var receipt string
-	if err := pool.QueryRow(ctx, "SELECT approved_a,approved_b,receipt FROM flygram_native_trade_gate_fixture WHERE id=$1", tradeID).Scan(&aa, &ba, &receipt); err != nil || !aa || ba || receipt != "" {
+	if err := pool.QueryRow(ctx, "SELECT approved_a,approved_b,receipt FROM flygram_native_trade_gate_fixture WHERE id=$1", tradeID).Scan(&aa, &ba, &receipt); err != nil || aa || !ba || receipt != "" {
 		t.Fatalf("failed consent leaked: %v %v %q (%v)", aa, ba, receipt, err)
 	}
 
 	abort.Store(false)
 	results := make(chan *httptest.ResponseRecorder, 2)
-	start := make(chan struct{})
-	for range 2 {
-		go func() { <-start; results <- post(on, target, "{\"revision\":2}") }()
+	approve := func() { results <- post(on, origin, "{\"revision\":2}") }
+	go approve()
+	var pid int32
+	select {
+	case pid = <-held:
+	case early := <-results:
+		t.Fatalf("first approval returned before the lock checkpoint: %d %q", early.Code, early.Body.String())
+	case <-time.After(5 * time.Second):
+		t.Fatal("first approval did not reach the lock checkpoint")
 	}
-	close(start)
+	go approve()
+	wait, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	for {
+		var blocked bool
+		if err := pool.QueryRow(wait, "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid)))", pid).Scan(&blocked); err != nil {
+			t.Fatalf("did not observe the duplicate approval blocked on the first: %v", err)
+		}
+		if blocked {
+			break
+		}
+		select {
+		case early := <-results:
+			t.Fatalf("duplicate approval returned before taking its expected lock: %d %q", early.Code, early.Body.String())
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	finish()
 	first, second := <-results, <-results
 	expect(first, http.StatusOK)
 	expect(second, http.StatusOK)
