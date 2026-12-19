@@ -1,0 +1,30 @@
+name: FlyGram 14.5 read-only admin pilot
+on:
+  push:
+    branches: [dot/flygram-145-admin-pilot]
+permissions:
+  contents: read
+jobs:
+  native-admin:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build pinned server sources with the production Dockerfile
+        run: docker build --target build-base -f server/Dockerfile.mtproto -t flygram-admin-pilot-local .
+      - name: Check owner gates, drop preview, and server entry point offline
+        run: |
+          docker run --rm --network none --entrypoint /bin/sh \
+            -v "$PWD/server/patches:/fixture:ro" flygram-admin-pilot-local -ec '
+              cd /src
+              cp /fixture/native_admin_test.go internal/rpc/flygram_native_admin_test.go
+              cp /fixture/native_drop_preview_test.go internal/rpc/flygram_native_drop_preview_test.go
+              go test -p=2 -v ./internal/rpc -run "^TestFlyAdmin" -count=1 -timeout=5m >/tmp/admin-results
+              cat /tmp/admin-results
+              grep -q "^--- PASS: TestFlyAdminExactTwoOwners" /tmp/admin-results
+              grep -q "^--- PASS: TestFlyAdminGateFromConnectionPrincipal" /tmp/admin-results
+              grep -q "^--- PASS: TestFlyAdminDropPreviewDeniesBeforeDatabaseLookup" /tmp/admin-results
+              go test -p=2 ./cmd/telesrv -run "^$" -timeout=5m
+            '
