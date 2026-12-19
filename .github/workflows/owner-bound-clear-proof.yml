@@ -1,0 +1,53 @@
+name: FlyGram single-peer owner clear atomicity fixture
+on:
+  push:
+    branches: [dot/flygram-owner-bound-clear-proof]
+    paths: [rehearsals/owner_bound_clear_proof/**, .github/workflows/owner-bound-clear-proof.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    if: github.ref == 'refs/heads/dot/flygram-owner-bound-clear-proof'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_DB: flygram_history_rehearsal_test
+          POSTGRES_USER: rehearsal
+          POSTGRES_PASSWORD: fixture-only
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+        ports: ['5432:5432']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: iamxvbaba/gramsrv
+          ref: 18511c2227b3cf4f4006ea3fc63ac10910f55530
+          path: upstream
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: upstream/go.mod
+          cache-dependency-path: upstream/go.sum
+      - name: Pin and overlay synthetic Go tests only
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C upstream rev-parse HEAD)" = "18511c2227b3cf4f4006ea3fc63ac10910f55530"
+          for f in rehearsals/owner_bound_clear_proof/*_test.go; do
+            cp "$f" "upstream/internal/store/postgres/$(basename "$f")"
+          done
+      - name: Prove bounded owner clear, rollback and replay in PG18
+        working-directory: upstream
+        env:
+          TELESRV_TEST_POSTGRES_DSN: postgres://rehearsal:fixture-only@127.0.0.1:5432/flygram_history_rehearsal_test?sslmode=disable
+        run: go test -v ./internal/store/postgres -run '^TestFlyGramOwnerBoundClearAtomic$' -count=1 -timeout=8m
