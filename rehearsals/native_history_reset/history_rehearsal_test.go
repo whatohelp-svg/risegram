@@ -165,9 +165,9 @@ VALUES ('user',$1,$2,$3,0,$4,'active',false) RETURNING id`, owner.ID, giftRef.Ms
 		for _, prior := range k.members {
 			view, err := channels.GetChannel(ctx, prior.UserID, k.id)
 			if err != nil || view.Forbidden || view.Self.Role != prior.Role || view.Self.Status != prior.Status ||
-				!reflect.DeepEqual(view.Self.AdminRights, prior.AdminRights) || view.Dialog.TopMessage != 1 {
+				!reflect.DeepEqual(view.Self.AdminRights, prior.AdminRights) || view.Dialog.TopMessageID != 1 {
 				t.Fatalf("retained membership or visible dialog changed: role=%s status=%s top=%d error=%v",
-					view.Self.Role, view.Self.Status, view.Dialog.TopMessage, err)
+					view.Self.Role, view.Self.Status, view.Dialog.TopMessageID, err)
 			}
 			history, err := channels.ListChannelHistory(ctx, prior.UserID, domain.ChannelHistoryFilter{ChannelID: k.id, Limit: 10})
 			if err != nil || len(history.Messages) != 1 || history.Messages[0].ID != 1 || history.Messages[0].Action == nil {
