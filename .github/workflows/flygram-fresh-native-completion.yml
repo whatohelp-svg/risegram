@@ -1,0 +1,43 @@
+name: FlyGram verified native ordinary signup completion
+on:
+  push:
+    branches: [dot/flygram-fresh-native-completion]
+permissions:
+  contents: read
+jobs:
+  pg18-auth-completion:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: fixture
+          POSTGRES_PASSWORD: fixture-only
+          POSTGRES_DB: flygram_fresh
+        options: --health-cmd "pg_isready -U fixture -d flygram_fresh" --health-interval 5s --health-timeout 4s --health-retries 20
+        ports:
+        - 5432:5432
+    env:
+      FLYGRAM_NATIVE_COMPLETION_QA_DSN: postgresql://fixture:fixture-only@127.0.0.1:5432/flygram_fresh?sslmode=disable
+      GOMAXPROCS: "2"
+      GOGC: "50"
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-go@v5
+      with:
+        go-version: "1.26.11"
+        cache: false
+    - run: |
+        git init "$RUNNER_TEMP/gramsrv"
+        git -C "$RUNNER_TEMP/gramsrv" fetch --depth=1 https://github.com/iamxvbaba/gramsrv.git 18511c2227b3cf4f4006ea3fc63ac10910f55530
+        git -C "$RUNNER_TEMP/gramsrv" checkout --detach FETCH_HEAD
+        cp server/patches/flygram_fresh_signup_auth.go "$RUNNER_TEMP/gramsrv/internal/app/auth/flygram_fresh_signup.go"
+        cp server/patches/flygram_fresh_signup_postgres.go "$RUNNER_TEMP/gramsrv/internal/store/postgres/flygram_fresh_signup.go"
+        cp server/patches/flygram_fresh_signup_boot.go "$RUNNER_TEMP/gramsrv/cmd/telesrv/flygram_fresh_signup.go"
+        cp tests/native_fresh_signup_completion_test.go "$RUNNER_TEMP/gramsrv/internal/store/postgres/flygram_fresh_signup_test.go"
+        python server/patches/flygram_fresh_signup_overlay.py "$RUNNER_TEMP/gramsrv"
+        export FLYGRAM_NATIVE_COMPLETION_QA_DDL="$PWD/server/patches/flygram_fresh_signup_receipts.sql"
+        cd "$RUNNER_TEMP/gramsrv"
+        go test ./internal/store/postgres -run '^TestFlyGramFreshVerifiedSignupCommit$' -count=1 -v -timeout=4m
+        go build -o "$RUNNER_TEMP/flygram-native-completion-qa" ./cmd/telesrv

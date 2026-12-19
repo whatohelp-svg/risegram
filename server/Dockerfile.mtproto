@@ -17,6 +17,11 @@ RUN git init /src \
     && git -C /src checkout --detach FETCH_HEAD
 COPY server/patches/patch_mtproto.py /tmp/patch_mtproto.py
 RUN python3 /tmp/patch_mtproto.py
+COPY server/patches/flygram_fresh_signup_auth.go /src/internal/app/auth/flygram_fresh_signup.go
+COPY server/patches/flygram_fresh_signup_postgres.go /src/internal/store/postgres/flygram_fresh_signup.go
+COPY server/patches/flygram_fresh_signup_boot.go /src/cmd/telesrv/flygram_fresh_signup.go
+COPY server/patches/flygram_fresh_signup_overlay.py /tmp/flygram_fresh_signup_overlay.py
+RUN python3 /tmp/flygram_fresh_signup_overlay.py && gofmt -w /src/internal/app/auth/flygram_fresh_signup.go /src/internal/store/postgres/flygram_fresh_signup.go /src/cmd/telesrv/flygram_fresh_signup.go
 COPY server/patches/official_reaction_refresh.py /tmp/official_reaction_refresh.py
 RUN python3 /tmp/official_reaction_refresh.py
 COPY server/patches/short_collectible_names.py /tmp/short_collectible_names.py
