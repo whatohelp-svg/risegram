@@ -12,6 +12,10 @@ DEFAULTS = {"group": (3, True), "rise_gram": (6, False)}
 MAX_CHANNELS = 12
 
 
+def clean_boot():
+    return os.environ.get("FLYGRAM_CLEAN_RELAUNCH_BOOT") == "1"
+
+
 async def setup():
     if not os.environ.get("RISEGRAM_LEDGER_DSN"):
         return
@@ -19,6 +23,9 @@ async def setup():
         await conn.execute("""CREATE TABLE IF NOT EXISTS risegram_signup_channels(
             alias text PRIMARY KEY, channel_id bigint CHECK(channel_id>0),
             is_group boolean NOT NULL, enabled boolean NOT NULL DEFAULT true)""")
+        if clean_boot():
+            # Do not seed old peer IDs into a fresh generation.
+            return
         await conn.execute("""INSERT INTO risegram_signup_channels(alias,channel_id,is_group)
             VALUES (%s,%s,%s),(%s,%s,%s) ON CONFLICT(alias) DO NOTHING""",
             tuple(value for alias, channel in DEFAULTS.items() for value in (alias, *channel)))
@@ -44,6 +51,8 @@ async def channels(actor):
 
 async def add(actor, raw):
     owner(actor)
+    if clean_boot():
+        raise ValueError("Автовступление отключено для новой базы.")
     alias = alias_from(raw)
     try:
         async with native.native_session() as session:
