@@ -15,11 +15,15 @@ func(s *pilotSink)Deliver(_ context.Context,_ otpdelivery.Request)(otpdelivery.R
 func TestFreshPilotDefaultAndOwnerOnly(t *testing.T){
  ctx:=context.Background()
  t.Setenv("FLYGRAM_FRESH_OWNER_ONLY_PILOT","")
+ if err:=proveFreshOwnerPilotBeforeMigrations(ctx,"invalid",false);err!=nil {t.Fatal("disabled preflight accessed DB")}
  original:=&pilotSink{}
  if got,err:=setupFreshOwnerPilot(ctx,original,nil,false);err!=nil || got!=original {t.Fatal("default changed")}
  t.Setenv("FLYGRAM_FRESH_OWNER_ONLY_PILOT","1")
  t.Setenv("FLYGRAM_CLEAN_RELAUNCH_BOOT","")
  if _,err:=setupFreshOwnerPilot(ctx,original,nil,false);err==nil {t.Fatal("old-realm boot not denied")}
+ t.Setenv("FLYGRAM_CLEAN_RELAUNCH_BOOT","1")
+ t.Setenv("FLYGRAM_FRESH_REALM_GENERATION","aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+ if err:=proveFreshOwnerPilotBeforeMigrations(ctx,"postgresql://fixture@127.0.0.1/legacy?sslmode=disable",false);err==nil {t.Fatal("old insecure destination reached migration boundary")}
  fresh:=&pilotSink{}
  allowed:=false
  calls:=0

@@ -19,4 +19,12 @@ new = """	if cfg.PhoneCodeDeliveryProvider == "webhook" {
 	}"""
 if text.count(old) != 1:
     raise RuntimeError("pinned native phone sender startup anchor mismatch")
-p.write_text(text.replace(old,new))
+text = text.replace(old,new)
+anchor = "	migrationStatus, err := postgres.MigrateAndStatus(cfg.PostgresDSN)"
+if text.count(anchor) != 1:
+    raise RuntimeError("pinned native pre-migration anchor mismatch")
+text = text.replace(anchor, """	if err := proveFreshOwnerPilotBeforeMigrations(ctx, cfg.PostgresDSN, cfg.LoginEmailEnable); err != nil {
+		return fmt.Errorf("fresh owner OTP pilot preflight: %w", err)
+	}
+""" + anchor)
+p.write_text(text)

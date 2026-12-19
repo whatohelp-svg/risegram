@@ -9,6 +9,7 @@ import (
  "strings"
  "time"
 
+ "github.com/jackc/pgx/v5"
  "github.com/jackc/pgx/v5/pgxpool"
  "telesrv/internal/otpdelivery"
  "telesrv/internal/otpdelivery/webhook"
@@ -61,4 +62,27 @@ func setupFreshOwnerPilot(ctx context.Context,legacy otpdelivery.Sender,pool *pg
  s,err:=webhook.New(webhook.Config{URL:endpoint,Secret:key,Timeout:8*time.Second})
  if err!=nil{return nil,errors.New("could not initialize fresh OTP delivery")}
  return &freshOwnerPilotSender{phone:phone,generation:generation,check:check,downstream:s},nil
+}
+
+func proveFreshOwnerPilotBeforeMigrations(ctx context.Context,dsn string,emailLogin bool)error{
+ if os.Getenv("FLYGRAM_FRESH_OWNER_ONLY_PILOT")!="1"{return nil}
+ generation:=os.Getenv("FLYGRAM_FRESH_REALM_GENERATION")
+ if emailLogin || os.Getenv("FLYGRAM_CLEAN_RELAUNCH_BOOT")!="1" || !pilotRealm.MatchString(generation) {
+    return errors.New("fresh pilot configuration has not proved clean owner-only boot")
+ }
+ config,err:=pgx.ParseConfig(dsn)
+ if err!=nil || config.Database!="flygram_fresh" || config.TLSConfig==nil ||
+    config.TLSConfig.InsecureSkipVerify || len(config.Fallbacks)!=0 {
+    return errors.New("fresh pilot needs exact certificate-verified database")
+ }
+ bounded,cancel:=context.WithTimeout(ctx,4*time.Second);defer cancel()
+ conn,err:=pgx.ConnectConfig(bounded,config)
+ if err!=nil{return errors.New("fresh native database could not be proved before migrations")}
+ defer conn.Close(bounded)
+ var db,observed string
+ err=conn.QueryRow(bounded,"SELECT current_database(),generation FROM flygram_relaunch.realm WHERE singleton=true").Scan(&db,&observed)
+ if err!=nil || db!="flygram_fresh" || observed!=generation {
+    return errors.New("fresh generation marker could not be proved before migrations")
+ }
+ return nil
 }
