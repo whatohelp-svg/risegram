@@ -48,7 +48,7 @@ class Delivery:
 
 class OwnerMiniApp:
     def __init__(self, *, origin, generation, owner, recipient, terms_version,
-                 verify_init_data, accept_terms, outbound, clock=time.time):
+                 verify_init_data, accept_terms, outbound, clock=time.time, journal=None):
         endpoint = urlsplit(origin)
         if (endpoint.scheme != "https" or not endpoint.hostname or endpoint.username
                 or endpoint.path or endpoint.query or endpoint.fragment or endpoint.netloc != endpoint.hostname
@@ -60,6 +60,7 @@ class OwnerMiniApp:
         self.verify_init_data, self.accept_terms, self.outbound = verify_init_data, accept_terms, outbound
         self.lock = asyncio.Lock()
         self.pending = None
+        self.journal = journal
         self.issued = {}
         self.seen_queries = {}
 
@@ -73,6 +74,8 @@ class OwnerMiniApp:
             return False
         async with self.lock:
             if len(self.issued) >= 256 or delivery.delivery_id in self.issued:
+                return False
+            if self.journal is not None and not await self.journal.reserve(delivery.delivery_id, int(now)):
                 return False
             token = secrets.token_urlsafe(32)
             self.issued[delivery.delivery_id] = True
@@ -114,7 +117,10 @@ class OwnerMiniApp:
             self.pending = None
             self.seen_queries[query] = True
             try:
-                if not await self.accept_terms(self.generation, self.owner, self.terms_version):
+                accepted = (await self.journal.consume(delivery.delivery_id, query, self.terms_version, int(now))
+                            if self.journal is not None else
+                            await self.accept_terms(self.generation, self.owner, self.terms_version))
+                if not accepted:
                     raise RuntimeError("could not record consent")
                 if not self.clock() < delivery.expires_at:
                     raise RuntimeError("expired during consent")

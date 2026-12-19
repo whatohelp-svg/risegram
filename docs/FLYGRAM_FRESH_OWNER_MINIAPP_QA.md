@@ -35,3 +35,25 @@ routed. One Railway process cannot simultaneously use original and fresh ledgers
 through the same singleton DB path; either a separate verified route/service or
 reviewed split routing/processes is needed if preserving live old processing.
 No extra Railway capacity or ingress has been verified.
+
+## Follow-up: isolated journal and native ingress
+
+The extra test route accepts only the deployed native signed delivery wire format
+(timestamp + raw body, with an independently injected fresh producer key), and binds
+the configured generation out of band. It cannot dispatch non-login events and does
+not choose an owner from request data. Synthetic two-route tests use an independent
+SQLite journal under a test directory; durable delivery ID + query uniqueness and
+current Terms version are committed before private code dispatch. OTPs and link
+nonces live only in memory. After restart an old delivery is never resent; user must
+request a fresh native code. Journal stores consent for this fresh owner flow only.
+No changes to original site router, shared DB, payment code, original bot dispatcher,
+or incoming production native webhook. One replica is assumed; any multi-replica
+rollout needs sticky challenge routing or secure shared challenge state and retry
+semantics tested against the actual native producer. Journal replay record should
+be bounded with a reviewed retention policy before use.
+
+Do not wire this test namespace to production: still missing narrow native provider
+selection that uses the new endpoint/key only for the reserved fresh owner, with
+the old producer unable to sign it, plus real Terms revision and separately
+proven HTTPS/Bot API sender deployment. Verify real Telegram launch, actual
+registration and no queue mutation, with no auto-privileging, before rollout.

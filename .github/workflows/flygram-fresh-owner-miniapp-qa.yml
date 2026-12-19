@@ -1,7 +1,7 @@
 name: Fresh owner Mini App synthetic proof
 on:
   push:
-    branches: [dot/flygram-fresh-owner-miniapp-qa]
+    branches: [dot/flygram-fresh-owner-journal-qa]
 permissions:
   contents: read
 jobs:

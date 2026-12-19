@@ -125,3 +125,79 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(await self.issue(name="id-2"))
         self.assertEqual((await self.post(self.token())).status, 403)
         self.assertEqual(len(self.consents), 1)
+
+import sqlite3
+import tempfile
+from fresh_owner_journal import FreshOwnerJournal, INGRESS, install_native_ingress_test
+
+KEY = b"synthetic fixture fresh key, no credentials"
+OLD_KEY = b"synthetic fixture previous key, no credentials"
+
+class DurableTests(Tests):
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.folder = Path(temp.name)
+        self.owner.journal = FreshOwnerJournal(self.folder, generation=self.owner.generation,
+                                               owner=OWNER, allowed_terms=self.owner.terms_version)
+        self.old_file = self.folder / "previous-ledger.sqlite3"
+        self.old_file.write_bytes(b"immutable synthetic old ledger")
+        await self.restart()
+
+    async def restart(self):
+        self.owner.pending = None
+        self.owner.issued = {}
+        self.owner.seen_queries = {}
+        self.owner.journal = FreshOwnerJournal(self.folder, generation=self.owner.generation,
+                                               owner=OWNER, allowed_terms=self.owner.terms_version)
+        app = web.Application(client_max_size=16384)
+        install_test_routes(app, self.owner)
+        install_native_ingress_test(app, self.owner, fresh_signing_key=KEY, clock=lambda: self.current[0])
+        self.http = TestClient(TestServer(app))
+        await self.http.start_server()
+        self.addAsyncCleanup(self.http.close)
+
+    async def native(self, *, key=KEY, name="i-1", purpose="login_sms", phone=PHONE, delta=0):
+        raw = json.dumps({"version":"1", "purpose":purpose, "channel":"sms",
+                          "recipient":"+"+phone, "delivery_id":name, "code":"000987"}).encode()
+        stamp = str(int(self.current[0])+delta)
+        sig = "sha256="+hmac.new(key, stamp.encode()+b"."+raw, hashlib.sha256).hexdigest()
+        return await self.http.post(INGRESS, data=raw, headers={
+            "X-Telesrv-Timestamp":stamp, "X-Telesrv-Signature":sig})
+
+    async def test_real_path_rejects_old_signer_old_phone_and_nondelivery(self):
+        for opts, status in [(dict(key=OLD_KEY),401),(dict(delta=-61),401),
+                             (dict(phone="88870000124"),409),(dict(purpose="change_phone"),400)]:
+            self.assertEqual((await self.native(**opts)).status, status)
+        self.assertEqual(self.bot.calls, [])
+        self.assertEqual(self.old_file.read_bytes(), b"immutable synthetic old ledger")
+
+    async def test_two_endpoints_race_and_restart(self):
+        generated = await asyncio.gather(self.native(), self.native())
+        self.assertEqual(sorted(r.status for r in generated), [200,409])
+        self.assertEqual(len(self.bot.calls), 1)
+        token = self.token()
+        signed_data = signed()
+        replies = await asyncio.gather(self.post(token, data=signed_data), self.post(token,data=signed_data))
+        self.assertEqual(sorted(r.status for r in replies), [200,410])
+        await self.restart()
+        self.assertEqual((await self.native()).status,409)
+        self.assertEqual((await self.native(name="i-2")).status,200)
+        self.assertEqual((await self.post(self.token(), data=signed_data)).status,503)
+        self.assertEqual(len([entry for entry in self.bot.calls if entry[0]=="code"]),1)
+        with sqlite3.connect(self.owner.journal.path) as c:
+            self.assertEqual(c.execute("SELECT terms,count(*) FROM consent").fetchone(),("v2026-12",1))
+        self.assertNotIn(b"000987", self.owner.journal.path.read_bytes())
+        self.assertEqual(self.old_file.read_bytes(),b"immutable synthetic old ledger")
+
+    async def test_store_rejects_wrong_realm(self):
+        with self.assertRaises(ValueError):
+            FreshOwnerJournal(self.folder, generation="old", owner=OWNER, allowed_terms="v2026-12")
+
+    # Skip inheriting the original source-only tests; they are already discovered under Tests.
+    test_form_no_code_and_no_cache = None
+    test_owner_consent_racing_replay = None
+    test_other_owner_other_bot_no_consent_origin_stale = None
+    test_expired_wrong_generation_wrong_phone = None
+    test_outbound_failure_is_not_retried_and_query_cannot_be_rebound = None
