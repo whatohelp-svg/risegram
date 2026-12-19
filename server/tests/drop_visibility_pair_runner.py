@@ -85,10 +85,12 @@ with tempfile.TemporaryDirectory(prefix="flygram-paired-drop-") as work:
             elif op == "prepare" and set(req) == {"operation", "native_id", "session", "drop_id", "enabled"}:
                 out = bridge.prepare(NativePrincipal(req["native_id"], req["session"]),
                                      drop_id=req["drop_id"], enabled=req["enabled"])
+                out["drop"]["drop_id"] = str(out["drop"]["drop_id"])
                 reply({"ok": True, "result": out})
             elif op == "confirm" and set(req) == {"operation", "native_id", "session", "confirmation_id"}:
                 out = bridge.confirm(NativePrincipal(req["native_id"], req["session"]),
                                      confirmation_id=req["confirmation_id"])
+                out["drop_id"] = str(out["drop_id"])
                 reply({"ok": True, "result": out})
             else:
                 reply({"ok": False})

@@ -60,3 +60,24 @@ visibility.
   confirm publisher reconciliation and status. This fixture returns only
   SQLite success with publication pending. Working services are unchanged;
   no actual re-enable or pause has been executed.
+
+## QA authoritative draft list and publisher
+
+`flygram.admin.drop-visibility.v1.list` accepts only `{}` or
+`{"before_id":"12"}`. The read-only SQLite snapshot checks the same owner
+and live session, exposes up to 20 draft rows descending by their SQLite ID,
+and returns `source: "bot_sqlite"` with an exclusive `next_cursor` or null.
+Each row contains `drop_id`, `title`, `enabled`, `price_stars`,
+`remaining` and `can_change`. Draft IDs are canonical decimal strings
+in all QA wire responses; prices and quantities are integers.
+No production capability flag is set. A future gated client must require
+explicit server `can_read_authoritative_drops` and `can_change_drop_visibility`
+under the current authenticated native account, and use the verified
+dedicated QA bot's resolved InputUser with access hash, not InputUserSelf.
+
+A separate fixture runs the existing Python publisher against exact SQLite
+draft states and a simulated typed catalog endpoint with matching preseeded
+publication metadata. It checks no import/assets are requested, same command
+receipt is reused after lost acknowledgement, the expected target is
+read back and unrelated stock remains untouched. This is not evidence
+that a real working native catalog or published offer has changed.
