@@ -1,0 +1,78 @@
+name: Native admin users fixture
+
+on:
+  push:
+    branches: [dot/flygram-admin-users]
+    paths:
+      - '.github/workflows/flygram-admin-users-ci.yml'
+      - 'server/patches/native_admin_users*'
+      - 'server/Dockerfile.mtproto'
+
+permissions:
+  contents: read
+
+jobs:
+  synthetic-native-users:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      db:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: flygram_fixture
+          POSTGRES_PASSWORD: fixture-local-only
+          POSTGRES_DB: flygram_users_test
+        ports:
+          - '5432:5432'
+        options: >-
+          --health-cmd "pg_isready -U flygram_fixture -d flygram_users_test"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: iamxvbaba/gramsrv
+          ref: 18511c2227b3cf4f4006ea3fc63ac10910f55530
+          path: native
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: native/go.mod
+          cache-dependency-path: native/go.sum
+      - name: Apply owned overlays to exact native router
+        run: |
+          native_pin="$(sed -n 's/^ARG GRAMSRV_SHA=//p' server/Dockerfile.mtproto)"
+          test "$(git -C native rev-parse HEAD)" = "$native_pin"
+          for source in native_admin native_drop_preview native_admin_users; do
+            cp "server/patches/$source.go" "native/internal/rpc/flygram_$source.go"
+            cp "server/patches/${source}_test.go" "native/internal/rpc/flygram_${source}_test.go"
+          done
+          cd native
+          python3 - <<'PY'
+          import ast
+          from pathlib import Path
+          script = Path("../server/patches/native_admin.py")
+          tree = ast.parse(script.read_text())
+          # Exercise the shipping HelpGetDeepLinkInfo hook. Ignore only cmd/main
+          # initialization because this test builds the rpc package, not main.
+          def include(node):
+              call = node.value if isinstance(node, ast.Expr) else None
+              return not (isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and
+                          call.func.id == 'patch' and isinstance(call.args[0], ast.Constant) and
+                          call.args[0].value == 'cmd/telesrv/main.go')
+          tree.body = list(filter(include, tree.body))
+          exec(compile(tree, str(script), 'exec'))
+          PY
+          python3 ../server/patches/native_admin_users.py
+          gofmt -w internal/rpc/flygram_native_admin*.go internal/rpc/flygram_native_drop_preview*.go
+      - name: Test scoped native users dispatch and synthetic SQL pagination
+        working-directory: native
+        env:
+          FLYGRAM_ADMIN_USERS_TEST_DSN: postgres://flygram_fixture:fixture-local-only@127.0.0.1:5432/flygram_users_test?sslmode=disable
+        run: |
+          set -o pipefail
+          go test -p=2 -v ./internal/rpc -run '^TestFlyAdmin' -count=1 -timeout=5m | tee "$RUNNER_TEMP/flygram-native-users-test.log"
+          grep -q 'PASS: TestFlyAdminUsersSyntheticPostgres' "$RUNNER_TEMP/flygram-native-users-test.log"
+          grep -q 'PASS: TestFlyAdminUsersDeniesBeforeDataRead' "$RUNNER_TEMP/flygram-native-users-test.log"
