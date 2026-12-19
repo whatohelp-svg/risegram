@@ -1,0 +1,123 @@
+name: FlyGram fresh native and bot hold
+on:
+  push:
+    branches: [dot/flygram-fresh-native-bot-hold-verify]
+permissions:
+  contents: read
+jobs:
+  postgres18-bootstrap:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify both default and clean Python paths without a live bot
+        run: |
+          python -m pip install 'psycopg[binary]==3.3.10'
+          python -m py_compile clean_relaunch.py native_autojoin.py bot.py config.py database.py run.py
+          python -m unittest discover -s tests -p test_clean_relaunch.py -v
+          python -m unittest discover -s rehearsals/clean_relaunch_autojoin -p test_clean_boot.py -v
+      - name: Assemble exact pinned source without publishing
+        run: docker build --target build-base -f server/Dockerfile.mtproto -t flygram-fresh-test .
+      - name: Migrate least-privilege empty DB and test native accounts and channels
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p results
+          pg=flygram-fresh-postgres
+          trap 'docker rm -f "$pg" >/dev/null 2>&1 || true' EXIT
+          docker run -d --name "$pg" --network none \
+            -e POSTGRES_USER=fixture_setup \
+            -e POSTGRES_PASSWORD=fixture-setup-only \
+            postgres:18.7-alpine >/dev/null
+          ready=0
+          for _ in $(seq 1 60); do
+            if docker exec "$pg" pg_isready -h 127.0.0.1 -U fixture_setup >/dev/null 2>&1; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          test "$ready" -eq 1
+          docker exec -e PGPASSWORD=fixture-setup-only "$pg" psql -X -v ON_ERROR_STOP=1 \
+            -h 127.0.0.1 -U fixture_setup -d postgres \
+            -c "CREATE ROLE flygram_fixture_owner LOGIN PASSWORD 'fixture-owner-only'" \
+            -c "CREATE DATABASE flygram_fresh_test OWNER flygram_fixture_owner"
+          docker run --rm --network "container:$pg" --entrypoint /bin/sh \
+            -e TELESRV_TEST_POSTGRES_DSN='postgresql://flygram_fixture_owner:fixture-owner-only@127.0.0.1:5432/flygram_fresh_test?sslmode=disable' \
+            -e GOGC=30 -e GOMEMLIMIT=2200MiB -e GOMAXPROCS=2 \
+            -v "$PWD/server/patches/fresh_bootstrap_test.go:/fixture.go:ro" flygram-fresh-test -ec '
+              cd /src
+              cp /fixture.go internal/store/postgres/flygram_fresh_bootstrap_test.go
+              go test -p=1 -vet=off -v ./internal/store/postgres -run "^TestFlyGramFreshRolesAndMigration$" -count=1 -timeout=8m
+              go test -p=1 -vet=off -v ./internal/store/postgres -run "^TestFlyGramFreshNativeSignupAndChannel$" -count=1 -timeout=8m
+              go build -p=1 -trimpath -o /tmp/telesrv ./cmd/telesrv
+            ' 2>&1 | tee results/postgres18.txt
+          grep -q '^--- PASS: TestFlyGramFreshRolesAndMigration' results/postgres18.txt
+          grep -q '^--- PASS: TestFlyGramFreshNativeSignupAndChannel' results/postgres18.txt
+      - name: Boot the full container entrypoint in an isolated network namespace
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker build --target server -f server/Dockerfile.mtproto -t flygram-fresh-runtime .
+          pg=flygram-entrypoint-postgres
+          redis=flygram-entrypoint-redis
+          native=flygram-entrypoint-native
+          trap 'docker logs "$native" > results/entrypoint.txt 2>&1 || true; docker rm -f "$native" "$redis" "$pg" >/dev/null 2>&1 || true' EXIT
+          docker run -d --name "$pg" --network none -e POSTGRES_USER=fixture_setup \
+            -e POSTGRES_PASSWORD=fixture-setup-only postgres:18.7-alpine >/dev/null
+          for _ in $(seq 1 60); do
+            if docker exec "$pg" pg_isready -h 127.0.0.1 -U fixture_setup >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          docker exec -e PGPASSWORD=fixture-setup-only "$pg" psql -X -v ON_ERROR_STOP=1 \
+            -h 127.0.0.1 -U fixture_setup -d postgres \
+            -c "CREATE ROLE flygram_fixture_owner LOGIN PASSWORD 'fixture-owner-only'" \
+            -c "CREATE DATABASE flygram_fresh OWNER flygram_fixture_owner"
+          docker run -d --name "$redis" --network "container:$pg" redis:8-alpine \
+            redis-server --bind 127.0.0.1 --save '' --appendonly no --requirepass fixture-only-redis >/dev/null
+          for _ in $(seq 1 30); do
+            if docker exec -e REDISCLI_AUTH=fixture-only-redis "$redis" redis-cli ping 2>/dev/null | grep -qx PONG; then break; fi
+            sleep 1
+          done
+          docker run -d --name "$native" --network "container:$pg" \
+            -e FLYGRAM_CLEAN_RELAUNCH_BOOT=1 \
+            -e TELESRV_LISTEN=127.0.0.1:2398 -e TELESRV_ADVERTISE_IP=127.0.0.1 \
+            -e TELESRV_PUBLIC_BASE_URL=https://native.fixture.invalid \
+            -e TELESRV_PUBLIC_WEB_BASE_URL=https://www.fixture.invalid \
+            -e TELESRV_RSA_KEY=/var/lib/telesrv/fixture-rsa.pem \
+            -e TELESRV_IDENTITY_DIR=/var/lib/telesrv/identity \
+            -e TELESRV_BLOB_DIR=/var/lib/telesrv/blobs \
+            -e TELESRV_BLOB_STAGING_DIR=/var/lib/telesrv/blob-staging \
+            -e TELESRV_LANGPACK_SEED_DIR=/usr/share/telesrv/langpack \
+            -e TELESRV_DONATION_WALLET_KEY_PATH=/var/lib/telesrv/fixture-donations.key \
+            -e TELESRV_POSTGRES_DSN='postgresql://flygram_fixture_owner:fixture-owner-only@127.0.0.1:5432/flygram_fresh?sslmode=disable' \
+            -e TELESRV_REDIS_ADDR=127.0.0.1:6379 -e TELESRV_REDIS_PASSWORD=fixture-only-redis \
+            -e TELESRV_ADMIN_API_TOKEN=fixture-only-admin-token -e TELESRV_TURN_SECRET=fixture-only-turn-secret \
+            -e TELESRV_LIVESTREAM_ENABLE=false -e TELESRV_PHONE_CODE_DELIVERY_PROVIDER=development \
+            flygram-fresh-runtime >/dev/null
+          ready=0
+          for _ in $(seq 1 180); do
+            if docker logs "$native" 2>&1 | grep 'telesrv server ready' >/dev/null; then
+              ready=1
+              break
+            fi
+            if [ "$(docker inspect -f '{{.State.Running}}' "$native")" != true ]; then break; fi
+            sleep 1
+          done
+          test "$ready" -eq 1
+          docker exec "$native" sh -ec "awk '\$2 ~ /:095E$/ && \$4 == \"0A\" {f=1} END {exit !f}' /proc/net/tcp"
+          docker exec -e PGPASSWORD=fixture-owner-only "$pg" psql -X -v ON_ERROR_STOP=1 \
+            -h 127.0.0.1 -U flygram_fixture_owner -d flygram_fresh -At \
+            -c "SELECT version, dirty FROM schema_migrations" | grep -qx '20261121020000|f'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: flygram-fresh-bootstrap-tests
+          path: results/*.txt
+          if-no-files-found: ignore
+          retention-days: 7
