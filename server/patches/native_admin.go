@@ -77,6 +77,9 @@ func flyAdminRequest(path string) (view string, before int64, ok bool) {
 	if path == flyAdminPrefix+"status" {
 		return "status", 0, true
 	}
+	if path == flyAdminPrefix+"overview" {
+		return "overview", 0, true
+	}
 	drops := flyAdminPrefix + "drops"
 	if path == drops {
 		return "drops", 0, true
@@ -242,7 +245,16 @@ func (r *Router) onFlyGramNativeAdmin(ctx context.Context, path string) (any, er
 
 	var body []byte
 	if view == "status" {
-		body = []byte(`{"version":1,"view":"status","can_read_drops":true,"can_preview_drops":true}`)
+		body = []byte(`{"version":1,"view":"status","can_read_drops":true,"can_preview_drops":true,"can_read_overview":true}`)
+	} else if view == "overview" {
+		out, err := readFlyAdminOverview(ctx, flyAdmin.pool)
+		if err != nil {
+			return nil, internalErr()
+		}
+		body, err = json.Marshal(out)
+		if err != nil {
+			return nil, internalErr()
+		}
 	} else if isPreview {
 		if !draft.scheduleAllowed(time.Now()) {
 			return nil, inputRequestInvalidErr()

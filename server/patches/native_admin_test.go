@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/iamxvbaba/td/bin"
 	"github.com/iamxvbaba/td/tg"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -219,11 +220,17 @@ func TestFlyAdminDropDocumentsPostgresFixture(t *testing.T) {
 	defer pool.Close()
 	if _, err := pool.Exec(ctx, `
 CREATE TEMP TABLE star_gift_catalog (
-    gift_id bigint PRIMARY KEY, active_revision_id bigint, availability_remains integer, enabled boolean
+    gift_id bigint PRIMARY KEY, active_revision_id bigint, availability_remains integer, enabled boolean,
+    collectible_revision_id bigint
 );
+CREATE TEMP TABLE star_gift_collectible_revisions (
+    id bigint PRIMARY KEY, status text, upgrade_stars integer, supply_total integer, issued integer
+);
+CREATE TEMP TABLE users (id bigint PRIMARY KEY, is_bot boolean, deleted_at timestamptz);
+INSERT INTO users VALUES (101,false,NULL),(102,false,NULL),(103,true,NULL),(104,false,now()),(777000,false,NULL);
 CREATE TEMP TABLE star_gift_catalog_revisions (
     id bigint PRIMARY KEY, gift_id bigint, title text, stars bigint, availability_total integer,
-    sold_out boolean, document_id bigint, animation_sha256 bytea, command_id text
+    sold_out boolean, document_id bigint, animation_sha256 bytea, command_id text, limited boolean DEFAULT true
 );
 CREATE TEMP TABLE documents (
     id bigint PRIMARY KEY, access_hash bigint, file_reference bytea, dc_id integer, size bigint, mime_type text
@@ -240,8 +247,10 @@ SELECT 900+i,
        CASE WHEN i=6 THEN 'image/webp' ELSE 'application/x-tgsticker' END
 FROM generate_series(1,14) i;
 INSERT INTO documents VALUES (99,23456,decode('0011','hex'),2,256,'application/x-tgsticker');
-INSERT INTO star_gift_catalog SELECT 100+i,i,CASE WHEN i=2 THEN 0 ELSE 3 END,i<>1 FROM generate_series(1,14) i;
+INSERT INTO star_gift_catalog(gift_id,active_revision_id,availability_remains,enabled)
+SELECT 100+i,i,CASE WHEN i=2 THEN 0 ELSE 3 END,i<>1 FROM generate_series(1,14) i;
 INSERT INTO star_gift_catalog_revisions
+    (id,gift_id,title,stars,availability_total,sold_out,document_id,animation_sha256,command_id)
 SELECT i,
        CASE WHEN i=12 THEN 9999 ELSE 100+i END,
        'fixture title',10,5,i=2,
@@ -251,7 +260,7 @@ SELECT i,
 FROM generate_series(1,14) i;
 -- A wrong source relation must not leak metadata even if the requested gift
 -- does have its own registered historical import revision.
-INSERT INTO star_gift_catalog_revisions VALUES (50,112,'prior source',10,5,false,99,decode(repeat('11',32),'hex'),'rg-app-drop-112-create');
+INSERT INTO star_gift_catalog_revisions VALUES (50,112,'prior source',10,5,false,99,decode(repeat('11',32),'hex'),'rg-app-drop-112-create',true);
 INSERT INTO file_blobs
 SELECT 'doc:'||id,'localfs','synthetic-only:'||id,
        CASE WHEN id=904 THEN size+1 ELSE size END,
@@ -275,10 +284,38 @@ FROM documents WHERE id<>910 AND id<>911 AND id<>914;
 	if err != nil || !ok {
 		t.Fatalf("authorized list did not return info: %T, %v", value, err)
 	}
-	var list flyAdminDropList
-	if err := json.Unmarshal([]byte(info.Message), &list); err != nil {
+
+	// Encode and decode the actual MTProto response type before decoding JSON.
+	var wire bin.Buffer
+	if err := info.Encode(&wire); err != nil {
 		t.Fatal(err)
 	}
+	var decoded tg.HelpDeepLinkInfo
+	if err := decoded.Decode(&wire); err != nil {
+		t.Fatal(err)
+	}
+	var list flyAdminDropList
+	if err := json.Unmarshal([]byte(decoded.Message), &list); err != nil {
+		t.Fatal(err)
+	}
+	// Old clients understand only the unversioned preview ID in each row.
+	var legacy struct {
+		Version int    `json:"version"`
+		View    string `json:"view"`
+		Items   []struct {
+			GiftID      string `json:"gift_id"`
+			PreviewGift string `json:"preview_gift_id"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal([]byte(decoded.Message), &legacy); err != nil || legacy.Version != 1 || legacy.View != "drops" || len(legacy.Items) != len(list.Items) {
+		t.Fatalf("legacy published drop list could not decode: %v", err)
+	}
+	for _, item := range legacy.Items {
+		if (item.GiftID == "101" || item.GiftID == "102") && item.PreviewGift != "" {
+			t.Fatal("legacy parser saw public art advertised for a paused/sold-out gift")
+		}
+	}
+
 	byID := make(map[string]flyAdminDrop)
 	for _, gift := range list.Items {
 		byID[gift.GiftID] = gift
@@ -307,9 +344,113 @@ FROM documents WHERE id<>910 AND id<>911 AND id<>914;
 	if byID["103"].PreviewGift != "103" || byID["114"].PreviewGift != "114" || byID["111"].PreviewGift != "" {
 		t.Fatal("legacy public preview behavior changed")
 	}
+
+	ctxOwner := WithUserID(ctx, 101)
+	status, err := r.onFlyGramNativeAdmin(ctxOwner, flyAdminPrefix+"status")
+	statusInfo, ok := status.(*tg.HelpDeepLinkInfo)
+	if err != nil || !ok || !strings.Contains(statusInfo.Message, "\"can_read_overview\":true") ||
+		!strings.Contains(statusInfo.Message, "\"can_read_drops\":true") ||
+		!strings.Contains(statusInfo.Message, "\"can_preview_drops\":true") {
+		t.Fatalf("status response lost legacy capabilities or overview: %T, %v", status, err)
+	}
+	overview, err := r.onFlyGramNativeAdmin(ctxOwner, flyAdminPrefix+"overview")
+	overviewInfo, ok := overview.(*tg.HelpDeepLinkInfo)
+	if err != nil || !ok {
+		t.Fatalf("overview response failed: %T, %v", overview, err)
+	}
+	var stats flyAdminOverview
+	if err := json.Unmarshal([]byte(overviewInfo.Message), &stats); err != nil ||
+		stats != (flyAdminOverview{Version: 1, View: "overview", UsersTotal: 2, PublishedDrops: 13, ActiveDrops: 10}) {
+		t.Fatalf("unexpected overview: %+v, %v", stats, err)
+	}
+	draft, err := r.onFlyGramNativeAdmin(ctxOwner, flyAdminPrefix+"drop-preview/113/5/10/0/0/0")
+	draftInfo, ok := draft.(*tg.HelpDeepLinkInfo)
+	if err != nil || !ok {
+		t.Fatalf("legacy draft preview not available for active publication: %T, %v", draft, err)
+	}
+	var oldDraft flyAdminDropPreview
+	if err := json.Unmarshal([]byte(draftInfo.Message), &oldDraft); err != nil ||
+		oldDraft.Version != 1 || oldDraft.View != "drop_preview" || oldDraft.PreviewGift != "113" ||
+		oldDraft.Price != 10 || oldDraft.Supply != 5 || strings.Contains(draftInfo.Message, "preview_document") {
+		t.Fatalf("unexpected legacy draft response: %+v, %v", oldDraft, err)
+	}
+	if pausedDraft, err := r.onFlyGramNativeAdmin(ctxOwner, flyAdminPrefix+"drop-preview/101/5/10/0/0/0"); pausedDraft != nil || err == nil {
+		t.Fatalf("paused publication unexpectedly enabled a draft preview: %T, %v", pausedDraft, err)
+	}
 	for _, forbidden := range []string{"synthetic-only:", "object_key", "backend", "animation_sha256"} {
 		if strings.Contains(info.Message, forbidden) {
 			t.Fatalf("unexpected internal metadata field %q", forbidden)
 		}
 	}
+}
+
+func TestFlyAdminOverviewFixedRouteAndCounts(t *testing.T) {
+	view, before, ok := flyAdminRequest("flygram.admin.v1/overview")
+	if !ok || view != "overview" || before != 0 {
+		t.Fatal("missing overview route")
+	}
+	for _, path := range []string{"flygram.admin.v1/overview/1", "flygram.admin.v1/overview/", "flygram.admin.v1/overview?owner=101"} {
+		if _, _, ok := flyAdminRequest(path); ok {
+			t.Fatalf("unexpected overview suffix accepted: %q", path)
+		}
+	}
+	for _, tc := range []struct {
+		value flyAdminOverview
+		valid bool
+	}{
+		{flyAdminOverview{}, true},
+		{flyAdminOverview{UsersTotal: flyAdminOverviewMax, PublishedDrops: flyAdminOverviewMax, ActiveDrops: flyAdminOverviewMax}, true},
+		{flyAdminOverview{UsersTotal: flyAdminOverviewMax + 1}, false},
+		{flyAdminOverview{PublishedDrops: flyAdminOverviewMax + 1}, false},
+		{flyAdminOverview{UsersTotal: -1}, false},
+		{flyAdminOverview{PublishedDrops: -1}, false},
+		{flyAdminOverview{ActiveDrops: -1}, false},
+		{flyAdminOverview{PublishedDrops: 2, ActiveDrops: 3}, false},
+	} {
+		if got := tc.value.valid(); got != tc.valid {
+			t.Fatalf("valid(%+v) = %v want %v", tc.value, got, tc.valid)
+		}
+	}
+}
+
+func TestFlyAdminOverviewFailClosedBeforeQuery(t *testing.T) {
+	previous := flyAdmin
+	t.Cleanup(func() { flyAdmin = previous })
+	flyAdmin.owners = [2]int64{101, 102}
+	flyAdmin.pool = new(pgxpool.Pool) // Would panic if a denied request reached PostgreSQL.
+	users := &flyAdminTestUsers{user: domain.User{ID: 101}}
+	freeze := &flyAdminTestFreeze{}
+	router := &Router{deps: Deps{Users: users, AccountFreeze: freeze, Limiter: flyAdminTestLimiter{}}}
+	path := "flygram.admin.v1/overview"
+	denied := func(ctx context.Context, path string) {
+		t.Helper()
+		got, err := router.onFlyGramNativeAdmin(ctx, path)
+		if _, empty := got.(*tg.HelpDeepLinkInfoEmpty); !empty || err != nil {
+			t.Fatalf("wanted empty denial, got %T, %v", got, err)
+		}
+	}
+	denied(context.Background(), path)
+	denied(WithUserID(context.Background(), 103), path)
+	denied(WithUserID(context.Background(), 101), path+"/102")
+	if users.calls != 0 {
+		t.Fatal("unauthorized or malformed request reached account store")
+	}
+	ctx := WithUserID(context.Background(), 101)
+	users.user.ID = 102
+	denied(ctx, path)
+	users.user.ID = 101
+	users.user.Bot = true
+	denied(ctx, path)
+	users.user.Bot = false
+	users.user.Deleted = true
+	denied(ctx, path)
+	users.user.Deleted = false
+	freeze.frozen = true
+	denied(ctx, path)
+	freeze.frozen = false
+	router.deps.Limiter = nil
+	denied(ctx, path)
+	router.deps.Limiter = flyAdminTestLimiter{}
+	flyAdmin.owners = [2]int64{}
+	denied(ctx, path)
 }
