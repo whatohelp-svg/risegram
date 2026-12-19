@@ -2411,6 +2411,8 @@ async def recover_wallet_jobs(bot):
 
 
 async def main():
+    from clean_relaunch import validate_clean_boot
+    validate_clean_boot(config.CLEAN_RELAUNCH_BOOT, config.DB_PATH)
     if not config.BOT_TOKEN:
         raise SystemExit("BOT_TOKEN не задан. Railway → Variables → BOT_TOKEN (токен из @BotFather).")
     bot = Bot(config.BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
@@ -2454,15 +2456,21 @@ async def main():
             conn.commit()
             log.info("RG_COLLECTORS_DROP_20261125 seeded: 5 collections, 70 gifts")
 
-    try:
-        await asyncio.to_thread(seed_nov25_collectors_drop)
-    except Exception:
-        log.exception("Collectors drop seed failed; no partial batch committed")
+    if not config.CLEAN_RELAUNCH_BOOT:
+        try:
+            await asyncio.to_thread(seed_nov25_collectors_drop)
+        except Exception:
+            log.exception("Collectors drop seed failed; no partial batch committed")
     ready = asyncio.Event()
     runner = await start_api(bot, ready)
     native_services = asyncio.create_task(run_native_services(bot, ready))
     try:
-        await dp.start_polling(bot, ledger_ready=ready, allowed_updates=dp.resolve_used_update_types())
+        if config.CLEAN_RELAUNCH_BOOT:
+            # Keep HTTP/OTP transport, but do not consume an old bot token's
+            # queued payments or callbacks against the fresh SQLite file.
+            await asyncio.Future()
+        else:
+            await dp.start_polling(bot, ledger_ready=ready, allowed_updates=dp.resolve_used_update_types())
     finally:
         native_services.cancel()
         await asyncio.gather(native_services, return_exceptions=True)
@@ -2482,6 +2490,9 @@ async def run_native_services(bot, ready):
             await asyncio.sleep(retry_delay)
             retry_delay = min(2 * retry_delay, 120)
     ready.set()
+    if config.CLEAN_RELAUNCH_BOOT:
+        # Initial cutover hold: leave all history-bound or mutating jobs off.
+        return
     from issuer_marks import bootstrap
     from native_drops import worker
     recovery_task = asyncio.create_task(recover_wallet_jobs(bot))
