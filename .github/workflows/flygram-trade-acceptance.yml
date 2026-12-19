@@ -26,5 +26,5 @@ jobs:
           python-version: '3.12'
       - name: Install isolated fixture dependencies
         run: python -m pip install 'pgserver==0.1.4' 'psycopg[binary]==3.3.10'
-      - name: Run rollback, concurrency and idempotency acceptance checks
+      - name: Run fixture rollback and deterministic lock-race tests
         run: python scripts/run_trade_acceptance.py
