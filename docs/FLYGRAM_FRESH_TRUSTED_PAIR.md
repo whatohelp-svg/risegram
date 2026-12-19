@@ -54,3 +54,7 @@ Nothing was deployed, configured, or sent in this integration. CI used
 synthetic PostgreSQL, SQLite, loopback HTTPS/API and mock Telegram recipient;
 production bot permissions, deployment and actual app/device verification are
 still operational gates.
+
+The native image also carries the previously verified strict bootstrap seed
+ordering and clean-mode signup no-autojoin guard. These do not provision any
+channel or import any old channel/content on a fresh launch.

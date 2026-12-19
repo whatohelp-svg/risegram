@@ -32,6 +32,7 @@ jobs:
         git init "$RUNNER_TEMP/gramsrv"
         git -C "$RUNNER_TEMP/gramsrv" fetch --depth=1 https://github.com/iamxvbaba/gramsrv.git 18511c2227b3cf4f4006ea3fc63ac10910f55530
         git -C "$RUNNER_TEMP/gramsrv" checkout --detach FETCH_HEAD
+        (cd "$RUNNER_TEMP/gramsrv" && python "$GITHUB_WORKSPACE/server/patches/bootstrap_seed_order.py" && git apply "$GITHUB_WORKSPACE/server/patches/signup-channels.patch")
         cp server/patches/flygram_fresh_signup_auth.go "$RUNNER_TEMP/gramsrv/internal/app/auth/flygram_fresh_signup.go"
         cp server/patches/flygram_fresh_signup_postgres.go "$RUNNER_TEMP/gramsrv/internal/store/postgres/flygram_fresh_signup.go"
         cp server/patches/flygram_fresh_signup_boot.go "$RUNNER_TEMP/gramsrv/cmd/telesrv/flygram_fresh_signup.go"
