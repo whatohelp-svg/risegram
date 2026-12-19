@@ -20,7 +20,8 @@ def fixture_session(actor):
     # The parent sealed pipe carries only values from the real native session
     # gate. Explicit identities and session references below are synthetic.
     return (actor.user_id in native_ids and
-            actor.session_reference in ("mtproto_fixture_0000000000000309", "mtproto_fixture_000000000000030a"))
+            actor.session_reference in ("mtproto_fixture_0000000000000309", "mtproto_fixture_000000000000030a",
+                                        "mtproto_fixture_000000000000030b"))
 
 
 def reply(value):

@@ -32,6 +32,7 @@ type flyDropFixtureCall struct {
 type flyDropFixtureTransport struct {
     owners [2]int64
     botID int64
+    sessionReference func(actor int64, authorization [8]byte, session int64) string
     call func(flyDropFixtureCall) (json.RawMessage, error)
 }
 
@@ -104,13 +105,14 @@ func flyDropFixtureRequest(method, raw string) (flyDropFixtureCall, error) {
 
 func (r *Router) onFlyDropVisibilityFixture(ctx context.Context, req *tg.BotsInvokeWebViewCustomMethodRequest) (*tg.DataJSON, error) {
     settings := flyDropVisibilityFixture
-    if req == nil || settings == nil || settings.botID <= 0 || settings.call == nil || settings.owners[0] <= 0 ||
+    if req == nil || settings == nil || settings.botID <= 0 || settings.call == nil || settings.sessionReference == nil || settings.owners[0] <= 0 ||
         settings.owners[1] <= 0 || settings.owners[0] == settings.owners[1] || r.deps.Users == nil || r.deps.AccountFreeze == nil {
         return nil, methodInvalidErr()
     }
     actor, authorized, err := r.currentUserID(ctx)
     sessionID, sessionBound := SessionIDFrom(ctx)
-    if err != nil || !authorized || !sessionBound || sessionID == 0 ||
+    authorizationID, authorizationBound := AuthKeyIDFrom(ctx)
+    if err != nil || !authorized || !sessionBound || sessionID == 0 || !authorizationBound || authorizationID == ([8]byte{}) ||
         (actor != settings.owners[0] && actor != settings.owners[1]) {
         return nil, methodInvalidErr()
     }
@@ -130,10 +132,14 @@ func (r *Router) onFlyDropVisibilityFixture(ctx context.Context, req *tg.BotsInv
     if err != nil || bot.ID != settings.botID {
         return nil, methodInvalidErr()
     }
-    // Server-generated fixture reference. The app cannot supply the identity
-    // or session; no auth key, token or raw attributes enter the pipe.
+    // Use an opaque lookup bound to both the authenticated authorization and
+    // the session. Client-chosen numeric session IDs alone are insufficient.
+    // No auth identity bytes, token or raw attributes enter the pipe.
     call.NativeID = actor
-    call.Session = fmt.Sprintf("mtproto_fixture_%016x", uint64(sessionID))
+    call.Session = settings.sessionReference(actor, authorizationID, sessionID)
+    if call.Session == "" {
+        return nil, methodInvalidErr()
+    }
     raw, err := settings.call(call)
     if err != nil || !json.Valid(raw) {
         return nil, methodInvalidErr()

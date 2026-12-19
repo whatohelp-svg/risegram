@@ -54,19 +54,41 @@ func TestFlyGramTypedDropVisibilityPair(t *testing.T) {
     }
     frozen := &flyDropFixtureFreeze{}
     f.router.deps.AccountFreeze = frozen
-    flyDropVisibilityFixture = &flyDropFixtureTransport{owners: [2]int64{f.owner.ID, other}, botID: f.bot.ID, call: pipe}
+    authA, authB := [8]byte{17}, [8]byte{19} // synthetic only
+    flyDropVisibilityFixture = &flyDropFixtureTransport{owners: [2]int64{f.owner.ID, other}, botID: f.bot.ID, call: pipe,
+        sessionReference: func(actor int64, authorization [8]byte, id int64) string {
+            if actor != f.owner.ID {
+                return ""
+            }
+            switch {
+            case authorization == authA && id == 777:
+                return "mtproto_fixture_0000000000000309"
+            case authorization == authA && id == 778:
+                return "mtproto_fixture_000000000000030a"
+            case authorization == authB && id == 777:
+                return "mtproto_fixture_000000000000030b"
+            default:
+                return ""
+            }
+        },
+    }
     defer func() { flyDropVisibilityFixture = nil }()
 
-    owner := WithSessionID(WithUserID(ctx, f.owner.ID), 777)
-    alternateSession := WithSessionID(WithUserID(ctx, f.owner.ID), 778)
-    outsider := WithSessionID(WithUserID(ctx, f.owner.ID+99999), 777)
+    owner := WithSessionID(WithAuthKeyID(WithUserID(ctx, f.owner.ID), authA), 777)
+    alternateSession := WithSessionID(WithAuthKeyID(WithUserID(ctx, f.owner.ID), authA), 778)
+    sameNumberOtherAuth := WithSessionID(WithAuthKeyID(WithUserID(ctx, f.owner.ID), authB), 777)
+    outsider := WithSessionID(WithAuthKeyID(WithUserID(ctx, f.owner.ID+99999), authA), 777)
     bot := &tg.InputUser{UserID: f.bot.ID, AccessHash: f.bot.AccessHash}
     dispatch := func(c context.Context, inputBot tg.InputUserClass, method, body string) (map[string]json.RawMessage, bool) {
         t.Helper()
         req := &tg.BotsInvokeWebViewCustomMethodRequest{Bot: inputBot, CustomMethod: method, Params: tg.DataJSON{Data: body}}
         var request bin.Buffer
         if err := req.Encode(&request); err != nil { t.Fatal(err) }
-        enc, err := f.router.Dispatch(c, [8]byte{}, 0, &request)
+        // This is the synthetic transport envelope; Dispatch deliberately
+        // replaces context metadata from these authoritative arguments.
+        authorizationID, _ := AuthKeyIDFrom(c)
+        sessionID, _ := SessionIDFrom(c)
+        enc, err := f.router.Dispatch(c, authorizationID, sessionID, &request)
         if err != nil { return nil, false }
         response, ok := enc.(*tg.DataJSON)
         if !ok { return nil, false }
@@ -99,7 +121,8 @@ func TestFlyGramTypedDropVisibilityPair(t *testing.T) {
 
     good := "{\"drop_id\":\"6\",\"enabled\":false}"
     negative(outsider, bot, flyDropVisibilityPrepare, good)
-    negative(WithUserID(ctx, f.owner.ID), bot, flyDropVisibilityPrepare, good)
+    negative(WithAuthKeyID(WithUserID(ctx, f.owner.ID), authA), bot, flyDropVisibilityPrepare, good)
+    negative(WithSessionID(WithUserID(ctx, f.owner.ID), 777), bot, flyDropVisibilityPrepare, good)
     negative(owner, &tg.InputUserSelf{}, flyDropVisibilityPrepare, good)
     negative(owner, bot, flyDropVisibilityPrefix+"fixture.web-toggle-twice", "{}")
     negative(owner, bot, flyDropVisibilityPrepare, "{\"drop_id\":\"6\",\"enabled\":false,\"actor\":42}")
@@ -116,6 +139,7 @@ func TestFlyGramTypedDropVisibilityPair(t *testing.T) {
         t.Fatal("preview mutated the authoritative SQLite fixture")
     }
     negative(alternateSession, bot, flyDropVisibilityConfirm, pauseToken)
+    negative(sameNumberOtherAuth, bot, flyDropVisibilityConfirm, pauseToken)
     negative(owner, bot, flyDropVisibilityConfirm, "{\"confirmation_id\":\"not-issued\"}")
     negative(owner, bot, flyDropVisibilityConfirm, pauseToken[:len(pauseToken)-1]+",\"enabled\":true}")
     pause, ok := dispatch(owner, bot, flyDropVisibilityConfirm, pauseToken)
@@ -142,6 +166,7 @@ func TestFlyGramTypedDropVisibilityPair(t *testing.T) {
         "audit_count": after["audit"], "state": after["state"],
         "concurrent_web_change_rejected": true, "protected_by_owner_and_session": true,
         "preview_wrote_nothing": true, "no_native_publication_or_real_accounts": true,
+        "same_session_number_different_authorization_rejected": true,
     }
     result, err := json.MarshalIndent(evidence, "", "  ")
     if err != nil { t.Fatal(err) }
