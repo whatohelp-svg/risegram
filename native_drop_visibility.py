@@ -104,7 +104,7 @@ class NativeDropVisibility:
     @staticmethod
     def _snapshot(conn, drop_id):
         row = conn.execute("""SELECT d.id AS drop_id,d.gift_id AS collection_id,
-            d.price_stars,d.supply,d.sold,d.starts_at,d.ends_at,d.enabled,d.visibility_version,
+            d.price_stars,d.supply,d.sold,d.starts_at,d.ends_at,d.enabled,d.visibility_version,d.can_upgrade,
             c.title,c.active AS collection_active
             FROM rg_gift_drops d JOIN rg_gift_catalog c ON c.gift_id=d.gift_id WHERE d.id=?""",
             (drop_id,)).fetchone()
@@ -139,6 +139,21 @@ class NativeDropVisibility:
                                   can_change=not held and (snap["enabled"] or snap["collection_active"] == 1)))
             return {"items": items, "next_cursor": items[-1]["drop_id"] if len(candidates) == 21 else None,
                     "source": "bot_sqlite"}
+        finally:
+            conn.close()
+
+    def draft_details(self, actor, *, drop_id):
+        if not _positive(drop_id):
+            raise VisibilityConflict("An exact SQLite draft is required")
+        conn = self._connect()
+        try:
+            conn.execute("BEGIN")
+            self._owner(conn, actor)
+            snap = self._snapshot(conn, drop_id)
+            return dict(source="bot_sqlite", drop_id=str(drop_id), title=str(snap["title"])[:120],
+                        enabled=snap["enabled"], price_stars=snap["price_stars"], sold=snap["sold"],
+                        supply=snap["supply"], can_upgrade=snap["can_upgrade"] == 1,
+                        starts_at=snap["starts_at"], ends_at=snap["ends_at"])
         finally:
             conn.close()
 

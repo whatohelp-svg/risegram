@@ -16,6 +16,7 @@ import (
 
 const flyDropVisibilityPrefix = "flygram.admin.drop-visibility.v1."
 const flyDropVisibilityList = flyDropVisibilityPrefix + "list"
+const flyDropVisibilityDetails = flyDropVisibilityPrefix + "details"
 const flyDropVisibilityPrepare = flyDropVisibilityPrefix + "prepare"
 const flyDropVisibilityConfirm = flyDropVisibilityPrefix + "confirm"
 
@@ -94,6 +95,16 @@ func flyDropFixtureRequest(method, raw string) (flyDropFixtureCall, error) {
             return call, fmt.Errorf("unexpected list fields")
         }
         call.Operation = "list"
+    case flyDropVisibilityDetails:
+        var id string
+        if len(fields) != 1 || json.Unmarshal(fields["drop_id"], &id) != nil {
+            return call, fmt.Errorf("expected exactly one draft ID")
+        }
+        parsed, err := strconv.ParseInt(id, 10, 64)
+        if err != nil || parsed <= 0 || strconv.FormatInt(parsed, 10) != id {
+            return call, fmt.Errorf("invalid authoritative draft ID")
+        }
+        call.Operation, call.DropID = "details", parsed
     case flyDropVisibilityPrepare:
         var id string
         var enabled bool

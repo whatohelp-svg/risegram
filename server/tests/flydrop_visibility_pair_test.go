@@ -196,6 +196,14 @@ func TestFlyGramTypedDropVisibilityPair(t *testing.T) {
         t.Fatal("authoritative cursor was not descending and exclusive")
     }
 
+    negative(outsider, bot, flyDropVisibilityDetails, "{\"drop_id\":\"6\"}")
+    negative(owner, bot, flyDropVisibilityDetails, "{\"drop_id\":\"9000000000000114\"}")
+    detail, ok := dispatch(owner, bot, flyDropVisibilityDetails, "{\"drop_id\":\"6\"}")
+    if !ok || !strings.Contains(string(detail["result"]), "\"drop_id\":\"6\"") ||
+        !strings.Contains(string(detail["result"]), "\"sold\":1") ||
+        !strings.Contains(string(detail["result"]), "\"can_upgrade\":false") {
+        t.Fatal("exact draft details did not match the authoritative SQLite draft")
+    }
     pauseToken := prepare(good)
     initial := peek()
     if string(initial["audit"]) != "0" || string(initial["state"]) != "[[6,1,0],[12,0,0]]" {
