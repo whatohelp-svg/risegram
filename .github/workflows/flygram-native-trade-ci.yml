@@ -1,0 +1,56 @@
+name: FlyGram native trade storage checkpoint
+
+on:
+  push:
+    branches: [dot/flygram-native-trade-ci]
+    paths:
+      - '.github/workflows/flygram-native-trade-ci.yml'
+      - 'server/patches/test-only/native-trade/**'
+
+permissions:
+  contents: read
+
+jobs:
+  native-fixture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      fixture-postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: trade_fixture
+          POSTGRES_PASSWORD: fixture-local-only
+          POSTGRES_DB: flygram_native_fixture
+        ports:
+          - '5432:5432'
+        options: >-
+          --health-cmd "pg_isready -U trade_fixture -d flygram_native_fixture"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: iamxvbaba/gramsrv
+          ref: 18511c2227b3cf4f4006ea3fc63ac10910f55530
+          path: native
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: native/go.mod
+          cache-dependency-path: native/go.sum
+      - name: Attach test-only fixture to the pinned Go source
+        run: |
+          native_pin="$(sed -n 's/^ARG GRAMSRV_SHA=//p' server/Dockerfile.mtproto)"
+          test "$(git -C native rev-parse HEAD)" = "$native_pin"
+          python3 server/patches/test-only/native-trade/install_fixture.py native
+          gofmt -w native/internal/store/postgres/flygram_native_trade_fixture_test.go native/internal/store/postgres/star_gift_lifecycle_integration_test.go
+      - name: Exercise native gift and authorized GRAM with one outer transaction
+        working-directory: native
+        env:
+          TELESRV_TEST_POSTGRES_DSN: postgres://trade_fixture:fixture-local-only@127.0.0.1:5432/flygram_native_fixture?sslmode=disable
+        run: |
+          set -o pipefail
+          go test -p=2 -v ./internal/store/postgres -run '^TestStarGiftLifecycleAggregatePostgres$/^FlyGramNativeTradeOuterRollback$' -count=1 -timeout=5m | tee "$RUNNER_TEMP/flygram-native-trade-test.log"
+          grep -q 'PASS: TestStarGiftLifecycleAggregatePostgres/FlyGramNativeTradeOuterRollback' "$RUNNER_TEMP/flygram-native-trade-test.log"
