@@ -1,0 +1,20 @@
+name: Verify isolated native admin queue summary
+on:
+  push:
+    branches: [dot/flygram-native-admin-queue-summary]
+    paths:
+      - .github/workflows/flygram-native-queue-summary.yml
+      - native_admin_queue_summary.py
+      - tests/test_native_admin_queue_summary.py
+      - docs/NATIVE_ADMIN_QUEUE_SUMMARY.md
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s tests -p 'test_native_admin_queue_summary.py' -v
