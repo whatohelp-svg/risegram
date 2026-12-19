@@ -1,0 +1,56 @@
+name: Gift drop native carrier paired smoke
+on:
+  push:
+    branches: [dot/flygram-admin-drop-native-pair]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  paired-native-drop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: iamxvbaba/gramsrv
+          ref: 18511c2227b3cf4f4006ea3fc63ac10910f55530
+          path: gramsrv-pinned
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: gramsrv-pinned/go.mod
+          cache-dependency-path: gramsrv-pinned/go.sum
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Exercise exact registered native RPC against the disposable SQLite owner bridge
+        shell: bash
+        env:
+          GOMAXPROCS: "2"
+          GOGC: "50"
+        run: |
+          set -euo pipefail
+          test "$(git -C gramsrv-pinned rev-parse HEAD)" = "18511c2227b3cf4f4006ea3fc63ac10910f55530"
+          export FLYGRAM_DROP_FIXTURE_REPO="$PWD"
+          cp server/tests/flydrop_visibility_carrier_fixture.go gramsrv-pinned/internal/rpc/
+          cp server/tests/flydrop_visibility_pair_test.go gramsrv-pinned/internal/rpc/
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("gramsrv-pinned/internal/rpc/bots_longtail.go")
+          src = p.read_text()
+          hook = 'func (r *Router) onBotsInvokeWebViewCustomMethod(ctx context.Context, req *tg.BotsInvokeWebViewCustomMethodRequest) (*tg.DataJSON, error) {\n'
+          assert src.count(hook) == 1
+          p.write_text(src.replace(hook, hook + '\tif req != nil && strings.HasPrefix(req.CustomMethod, flyDropVisibilityPrefix) {\n\t\treturn r.onFlyDropVisibilityFixture(ctx, req)\n\t}\n', 1))
+          PY
+          (cd gramsrv-pinned && go test ./internal/rpc -run '^TestFlyGramTypedDropVisibilityPair$' -count=1 -v)
+          test -s "$RUNNER_TEMP/flygram-drop-native-pair.json"
+      - name: Upload synthetic evidence only
+        uses: actions/upload-artifact@v4
+        with:
+          name: FlyGram-Admin-Drop-Native-Pair-Evidence
+          path: ${{ runner.temp }}/flygram-drop-native-pair.json
+          if-no-files-found: error
+          retention-days: 7

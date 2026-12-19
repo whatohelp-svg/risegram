@@ -1,0 +1,153 @@
+package rpc
+
+import (
+    "bufio"
+    "context"
+    "encoding/json"
+    "fmt"
+    "os"
+    "os/exec"
+    "path/filepath"
+    "strconv"
+    "testing"
+    "time"
+
+    "github.com/iamxvbaba/td/bin"
+    "github.com/iamxvbaba/td/tg"
+)
+
+func TestFlyGramTypedDropVisibilityPair(t *testing.T) {
+    f := newBotAPIReceiveFixture(t, false)
+    repo := os.Getenv("FLYGRAM_DROP_FIXTURE_REPO")
+    scratch := os.Getenv("RUNNER_TEMP")
+    if !filepath.IsAbs(repo) || !filepath.IsAbs(scratch) {
+        t.Fatal("the isolated workflow must supply fixture checkout and scratch")
+    }
+    ctx, stop := context.WithTimeout(context.Background(), 25*time.Second)
+    defer stop()
+    other := f.owner.ID + 70000
+    proc := exec.CommandContext(ctx, "python3", "-I", filepath.Join(repo, "server", "tests", "drop_visibility_pair_runner.py"),
+        strconv.FormatInt(f.owner.ID, 10), strconv.FormatInt(other, 10))
+    // Allow only tooling, isolated path, and locale into the fixture process.
+    proc.Env = []string{"PATH=" + os.Getenv("PATH"), "LANG=C.UTF-8", "TMPDIR=" + t.TempDir()}
+    in, err := proc.StdinPipe()
+    if err != nil { t.Fatal(err) }
+    out, err := proc.StdoutPipe()
+    if err != nil { t.Fatal(err) }
+    proc.Stderr = os.Stderr
+    if err := proc.Start(); err != nil { t.Fatal(err) }
+    defer func() {
+        _ = in.Close()
+        if err := proc.Wait(); err != nil { t.Errorf("isolated Python fixture: %v", err) }
+    }()
+    lines := bufio.NewScanner(out)
+    exchanges := 0
+    pipe := func(call flyDropFixtureCall) (json.RawMessage, error) {
+        wire, err := json.Marshal(call)
+        if err != nil { return nil, err }
+        exchanges++
+        if _, err := fmt.Fprintln(in, string(wire)); err != nil { return nil, err }
+        if !lines.Scan() {
+            return nil, fmt.Errorf("fixture reply unavailable: %v", lines.Err())
+        }
+        return append(json.RawMessage(nil), lines.Bytes()...), nil
+    }
+    frozen := &flyDropFixtureFreeze{}
+    f.router.deps.AccountFreeze = frozen
+    flyDropVisibilityFixture = &flyDropFixtureTransport{owners: [2]int64{f.owner.ID, other}, botID: f.bot.ID, call: pipe}
+    defer func() { flyDropVisibilityFixture = nil }()
+
+    owner := WithSessionID(WithUserID(ctx, f.owner.ID), 777)
+    alternateSession := WithSessionID(WithUserID(ctx, f.owner.ID), 778)
+    outsider := WithSessionID(WithUserID(ctx, f.owner.ID+99999), 777)
+    bot := &tg.InputUser{UserID: f.bot.ID, AccessHash: f.bot.AccessHash}
+    dispatch := func(c context.Context, inputBot tg.InputUserClass, method, body string) (map[string]json.RawMessage, bool) {
+        t.Helper()
+        req := &tg.BotsInvokeWebViewCustomMethodRequest{Bot: inputBot, CustomMethod: method, Params: tg.DataJSON{Data: body}}
+        var request bin.Buffer
+        if err := req.Encode(&request); err != nil { t.Fatal(err) }
+        enc, err := f.router.Dispatch(c, [8]byte{}, 0, &request)
+        if err != nil { return nil, false }
+        response, ok := enc.(*tg.DataJSON)
+        if !ok { return nil, false }
+        var reply map[string]json.RawMessage
+        if err := json.Unmarshal([]byte(response.Data), &reply); err != nil { t.Fatal(err) }
+        return reply, string(reply["ok"]) == "true"
+    }
+    peek := func() map[string]json.RawMessage {
+        t.Helper()
+        msg, err := pipe(flyDropFixtureCall{Operation: "fixture.inspect"})
+        if err != nil { t.Fatal(err) }
+        var state map[string]json.RawMessage
+        if err := json.Unmarshal(msg, &state); err != nil { t.Fatal(err) }
+        return state
+    }
+    prepare := func(body string) string {
+        t.Helper()
+        reply, ok := dispatch(owner, bot, flyDropVisibilityPrepare, body)
+        if !ok { t.Fatal("qualified native stage preview failed") }
+        var plan struct{ ConfirmationID string `json:"confirmation_id"` }
+        if err := json.Unmarshal(reply["result"], &plan); err != nil || plan.ConfirmationID == "" {
+            t.Fatal("no typed confirmation")
+        }
+        return fmt.Sprintf("{\"confirmation_id\":%q}", plan.ConfirmationID)
+    }
+    negative := func(c context.Context, inputBot tg.InputUserClass, method, body string) {
+        t.Helper()
+        if _, ok := dispatch(c, inputBot, method, body); ok { t.Fatal("restricted native operation succeeded") }
+    }
+
+    good := "{\"drop_id\":\"6\",\"enabled\":false}"
+    negative(outsider, bot, flyDropVisibilityPrepare, good)
+    negative(WithUserID(ctx, f.owner.ID), bot, flyDropVisibilityPrepare, good)
+    negative(owner, &tg.InputUserSelf{}, flyDropVisibilityPrepare, good)
+    negative(owner, bot, flyDropVisibilityPrefix+"fixture.web-toggle-twice", "{}")
+    negative(owner, bot, flyDropVisibilityPrepare, "{\"drop_id\":\"6\",\"enabled\":false,\"actor\":42}")
+    negative(owner, bot, flyDropVisibilityPrepare, "{\"drop_id\":\"6\",\"enabled\":false,\"enabled\":true}")
+    negative(owner, bot, flyDropVisibilityPrepare, "{\"drop_id\":\"6\",\"enabled\":\"false\"}")
+    frozen.frozen = f.owner.ID
+    negative(owner, bot, flyDropVisibilityPrepare, good)
+    frozen.frozen = 0
+    if exchanges != 0 { t.Fatal("denied gate passed data to the private fixture") }
+
+    pauseToken := prepare(good)
+    initial := peek()
+    if string(initial["audit"]) != "0" || string(initial["state"]) != "[[6,1,0],[12,0,0]]" {
+        t.Fatal("preview mutated the authoritative SQLite fixture")
+    }
+    negative(alternateSession, bot, flyDropVisibilityConfirm, pauseToken)
+    negative(owner, bot, flyDropVisibilityConfirm, "{\"confirmation_id\":\"not-issued\"}")
+    negative(owner, bot, flyDropVisibilityConfirm, pauseToken[:len(pauseToken)-1]+",\"enabled\":true}")
+    pause, ok := dispatch(owner, bot, flyDropVisibilityConfirm, pauseToken)
+    if !ok { t.Fatal("confirmed synthetic pause failed") }
+    replay, ok := dispatch(owner, bot, flyDropVisibilityConfirm, pauseToken)
+    if !ok || string(replay["result"]) != string(pause["result"]) { t.Fatal("same-session receipt was not idempotent") }
+
+    stale := prepare("{\"drop_id\":\"12\",\"enabled\":true}")
+    raw, err := pipe(flyDropFixtureCall{Operation: "fixture.web-toggle-twice"})
+    if err != nil || string(raw) != "{\"ok\":true}" { t.Fatalf("fixture web toggle control: %v", err) }
+    negative(owner, bot, flyDropVisibilityConfirm, stale)
+    resume := prepare("{\"drop_id\":\"12\",\"enabled\":true}")
+    if _, ok := dispatch(owner, bot, flyDropVisibilityConfirm, resume); !ok { t.Fatal("confirmed synthetic resume failed") }
+    after := peek()
+    if string(after["state"]) != "[[6,0,1],[12,1,3]]" || string(after["audit"]) != "2" ||
+        string(initial["holds"]) != string(after["holds"]) || string(initial["balances"]) != string(after["balances"]) {
+        t.Fatal("unexpected audit, revision, unrelated data or exact draft state")
+    }
+
+    proof := filepath.Join(scratch, "flygram-drop-native-pair.json")
+    evidence := map[string]any{
+        "fixture": "native-dispatch-and-sealed-pipe-to-disposable-sqlite",
+        "natives": "pinned real RPC registration, synthetic native identities",
+        "audit_count": after["audit"], "state": after["state"],
+        "concurrent_web_change_rejected": true, "protected_by_owner_and_session": true,
+        "preview_wrote_nothing": true, "no_native_publication_or_real_accounts": true,
+    }
+    result, err := json.MarshalIndent(evidence, "", "  ")
+    if err != nil { t.Fatal(err) }
+    file, err := os.OpenFile(proof, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+    if err != nil { t.Fatal(err) }
+    if _, err := file.Write(result); err != nil { _ = file.Close(); t.Fatal(err) }
+    if err := file.Close(); err != nil { t.Fatal(err) }
+    t.Log("Paired native drop visibility passed: strict carrier, same owner/session, SQLite version and audit")
+}
