@@ -89,7 +89,7 @@ if __name__ == "__main__":
                 owner_id = int(peer["id"])
                 async with ClientSession(headers={"Authorization": "Bearer " + config.MTPROTO_ADMIN_API_TOKEN},
                                          timeout=ClientTimeout(total=15)) as session:
-                    for username, name in (("TypeVirtBot","TypeVirt"),("RiseIrisBot","RiseIris")):
+                    for username, name in (("TypeVirtBot","TypeVirt"),("RiseIrisBot","FlyIris")):
                         async with await psycopg.AsyncConnection.connect(recovery.ledger_dsn(), row_factory=dict_row, connect_timeout=5) as conn:
                             row = await (await conn.execute("""SELECT u.id,u.is_bot,b.owner_user_id
                               FROM users u LEFT JOIN bots b ON b.bot_user_id=u.id
