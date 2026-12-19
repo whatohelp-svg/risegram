@@ -88,3 +88,17 @@ private code to a local mock, and persisted fresh-only receipt. It exercises
 the native **delivery boundary** rather than Android auth.sendCode/signUp:
 no auth key, account, transport session, production startup or Telegram update
 access is involved. Direct Bot API client serialization is loopback only.
+
+## Executable clean-realm validation candidate
+
+A CI-only job drives the pinned native process over MTProto against disposable
+PG18 and Redis. The test derives its real client/startup setup from the pinned
+executable roundtrip test. The host checks the exact synthetic database,
+generation marker and clean migration before accepting a fresh webhook request.
+The client completes Terms through the signed Mini App fixture, retrieves only
+the generated synthetic code from the loopback mock Bot API sink, submits it
+to the real native SignIn, and performs SignUp. SQL asserts one registered
+synthetic user and the separate SQLite file asserts one consent receipt.
+The OTP test bridge is never registered in a real site. This QA sets webhook
+settings only on a disposable process solely for the synthetic attempt; it does
+not change the global provider in repository production code or deployment.

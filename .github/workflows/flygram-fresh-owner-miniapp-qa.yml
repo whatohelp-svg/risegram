@@ -39,3 +39,58 @@ jobs:
         go test ./internal/otpdelivery -run  '^TestFlyGramOwnerStageSeam$' -v
         go build -o "$RUNNER_TEMP/flygram-owner-otp-qa" ./cmd/flygram-owner-otp-qa
     - run: FLYGRAM_QA_NATIVE_BIN="$RUNNER_TEMP/flygram-owner-otp-qa" PYTHONPATH=. python -m unittest discover -s tests -p test_fresh_owner_boot_integration.py -v
+  fresh-postgres-mtproto:
+    runs-on: ubuntu-latest
+    timeout-minutes: 26
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: flyqa
+          POSTGRES_PASSWORD: synthetic-only
+          POSTGRES_DB: flygram_fresh_qa
+        options: --health-cmd "pg_isready -U flyqa -d flygram_fresh_qa" --health-interval 5s --health-timeout 4s --health-retries 20
+        ports:
+        - 5432:5432
+      redis:
+        image: redis:7-alpine
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 4s --health-retries 20
+        ports:
+        - 6399:6379
+    env:
+      FLYGRAM_QA_PG_DSN: postgresql://flyqa:synthetic-only@127.0.0.1:5432/flygram_fresh_qa?sslmode=disable
+      TELESRV_REDIS_ADDR: 127.0.0.1:6399
+      TELESRV_POSTGRES_MAX_CONNS: "8"
+      TELESRV_POSTGRES_MIN_CONNS: "1"
+      GOTOOLCHAIN: local
+      GOMAXPROCS: "2"
+      GOGC: "50"
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-go@v5
+      with:
+        go-version: "1.26.11"
+        cache: false
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+    - run: pip install aiohttp==3.12.15 aiogram==3.22.0 'psycopg[binary]==3.2.12'
+    - run: |
+        git init "$RUNNER_TEMP/gramsrv"
+        git -C "$RUNNER_TEMP/gramsrv" fetch --depth 1 https://github.com/iamxvbaba/gramsrv.git 18511c2227b3cf4f4006ea3fc63ac10910f55530
+        git -C "$RUNNER_TEMP/gramsrv" checkout --detach FETCH_HEAD
+        python tests/fresh_owner_signup/generate_native_client.py "$RUNNER_TEMP/gramsrv"
+        (cd "$RUNNER_TEMP/gramsrv" && go build -o "$RUNNER_TEMP/qa-telesrv" ./cmd/telesrv)
+    - run: |
+        set -eu
+        mkdir "$RUNNER_TEMP/fresh-journal"
+        python -c 'import os,psycopg; c=psycopg.connect(os.environ["FLYGRAM_QA_PG_DSN"]); c.execute("CREATE SCHEMA flygram_qa; CREATE TABLE flygram_qa.realm(realm TEXT); INSERT INTO flygram_qa.realm VALUES (\x27fresh-42\x27)"); c.commit()'
+        PYTHONPATH=.:tests python tests/fresh_owner_signup/loopback_bridge.py "$RUNNER_TEMP/flygram-listen" "$RUNNER_TEMP/fresh-journal" &
+        bridge_pid=$!
+        trap 'kill "$bridge_pid" 2>/dev/null || true' EXIT
+        for n in $(seq 1 30); do test ! -s "$RUNNER_TEMP/flygram-listen" || break; sleep 0.3; done
+        export FLYGRAM_QA_LOCAL_ORIGIN="$(cat "$RUNNER_TEMP/flygram-listen")"
+        export TELESRV_POSTGRES_DSN="$FLYGRAM_QA_PG_DSN"
+        export TELESRV_TEST_EXE="$RUNNER_TEMP/qa-telesrv"
+        (cd "$RUNNER_TEMP/gramsrv" && go test ./cmd/telesrv -run '^TestFreshRealmExecutableSignup$' -count=1 -v)
+        python -c 'import os,psycopg,sqlite3,sys; c=psycopg.connect(os.environ["FLYGRAM_QA_PG_DSN"]); assert c.execute("SELECT count(*) FROM users WHERE phone=%s", ("88870000123",)).fetchone()==(1,); j=sqlite3.connect(sys.argv[1]); assert j.execute("SELECT count(*) FROM consent").fetchone()==(1,)' "$RUNNER_TEMP/fresh-journal/fresh-owner-consent.sqlite3"
