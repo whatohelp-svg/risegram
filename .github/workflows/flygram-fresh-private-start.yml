@@ -1,0 +1,19 @@
+name: Existing FlyGram private launcher no-payment compatibility
+on:
+  push:
+    branches: [dot/flygram-fresh-private-start]
+permissions:
+  contents: read
+jobs:
+  synthetic-dispatch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+    - run: pip install aiohttp==3.12.15 aiogram==3.22.0
+    - run: PYTHONPATH=. python -m unittest discover -s tests -p test_fresh_private_start.py -v

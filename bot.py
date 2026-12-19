@@ -25,6 +25,8 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.types import CallbackQuery, LabeledPrice, Message, PreCheckoutQuery
 
+from fresh_private_start import FreshPrivateStart, verified_proof
+
 import config
 import database as db
 import gift_drops
@@ -72,6 +74,7 @@ class Flow(StatesGroup):
 # ═══════════════════════════ защита, бан, техработы ═════════════════════════
 
 _last_click: dict[int, float] = {}
+_fresh_private_start = FreshPrivateStart(enabled=os.getenv("FLYGRAM_FRESH_START_ENABLED") == "1")
 
 
 async def _reply_block(event, text: str) -> None:
@@ -94,6 +97,8 @@ class GuardMiddleware(BaseMiddleware):
             return
         if isinstance(event, Message) and event.chat.type != "private":
             return await handler(event, data)
+        if isinstance(event, Message) and await _fresh_private_start.handle(event, data.get("fresh_launcher_proof")):
+            return
         is_cb = isinstance(event, CallbackQuery)
         if is_cb:
             t = time.monotonic()
@@ -2460,9 +2465,11 @@ async def main():
         log.exception("Collectors drop seed failed; no partial batch committed")
     ready = asyncio.Event()
     runner = await start_api(bot, ready)
+    fresh_launcher_proof = verified_proof(runner.app if runner else None, os.environ)
     native_services = asyncio.create_task(run_native_services(bot, ready))
     try:
-        await dp.start_polling(bot, ledger_ready=ready, allowed_updates=dp.resolve_used_update_types())
+        await dp.start_polling(bot, ledger_ready=ready, fresh_launcher_proof=fresh_launcher_proof,
+                               allowed_updates=dp.resolve_used_update_types())
     finally:
         native_services.cancel()
         await asyncio.gather(native_services, return_exceptions=True)
