@@ -45,7 +45,7 @@ jobs:
           native_pin="$(sed -n 's/^ARG GRAMSRV_SHA=//p' server/Dockerfile.mtproto)"
           test "$(git -C native rev-parse HEAD)" = "$native_pin"
           python3 server/patches/test-only/native-trade/install_fixture.py native
-          gofmt -w native/internal/store/postgres/flygram_native_trade_fixture_test.go native/internal/store/postgres/star_gift_lifecycle_integration_test.go
+          gofmt -w native/internal/store/postgres/flygram_native_trade_fixture_test.go native/internal/store/postgres/flygram_native_approval_gate_test.go native/internal/store/postgres/star_gift_lifecycle_integration_test.go
       - name: Exercise native gift and authorized GRAM with one outer transaction
         working-directory: native
         env:
@@ -54,3 +54,12 @@ jobs:
           set -o pipefail
           go test -p=2 -v ./internal/store/postgres -run '^TestStarGiftLifecycleAggregatePostgres$/^FlyGramNativeTradeOuterRollback$' -count=1 -timeout=5m | tee "$RUNNER_TEMP/flygram-native-trade-test.log"
           grep -q 'PASS: TestStarGiftLifecycleAggregatePostgres/FlyGramNativeTradeOuterRollback' "$RUNNER_TEMP/flygram-native-trade-test.log"
+      - name: Exercise test-only approval gate and native commit/replay
+        working-directory: native
+        env:
+          FLYGRAM_NATIVE_APPROVAL_GATE: '1'
+          TELESRV_TEST_POSTGRES_DSN: postgres://trade_fixture:fixture-local-only@127.0.0.1:5432/flygram_native_fixture_test?sslmode=disable
+        run: |
+          set -o pipefail
+          go test -p=2 -v ./internal/store/postgres -run '^TestStarGiftLifecycleAggregatePostgres$/^FlyGramNativeApprovalGate$' -count=1 -timeout=5m | tee "$RUNNER_TEMP/flygram-native-approval-test.log"
+          grep -q 'PASS: TestStarGiftLifecycleAggregatePostgres/FlyGramNativeApprovalGate' "$RUNNER_TEMP/flygram-native-approval-test.log"
