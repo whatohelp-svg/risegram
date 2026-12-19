@@ -1,0 +1,74 @@
+name: Paired FlyGram Santa native and Android fixture
+on:
+  push:
+    branches: [dot/flygram-santa-paired-smoke]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  paired-fixture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: iamxvbaba/gramsrv
+          ref: 18511c2227b3cf4f4006ea3fc63ac10910f55530
+          path: gramsrv-pinned
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: whatohelp-svg/Telegram
+          ref: f8de8f45268589da0999e42c836378b807ce25b2
+          path: android-pinned
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: gramsrv-pinned/go.mod
+          cache-dependency-path: gramsrv-pinned/go.sum
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Export native RPC and protected Bot API evidence from in-memory fixtures
+        env:
+          GOMAXPROCS: "2"
+          GOGC: "50"
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C gramsrv-pinned rev-parse HEAD)" = "18511c2227b3cf4f4006ea3fc63ac10910f55530"
+          test "$(git -C android-pinned rev-parse HEAD)" = "f8de8f45268589da0999e42c836378b807ce25b2"
+          export FLYGRAM_SANTA_PAIR_ARTIFACT="$RUNNER_TEMP/santa-native-android.properties"
+          cp server/tests/flygram_santa_native_test.go gramsrv-pinned/internal/rpc/
+          (
+            cd gramsrv-pinned
+            git apply --check ../server/patches/protected-bot-text.patch
+            git apply ../server/patches/protected-bot-text.patch
+            go test ./internal/rpc -run '^TestFlyGramSantaNativeWire$' -count=1 -v
+          )
+          test -s "$FLYGRAM_SANTA_PAIR_ARTIFACT"
+      - name: Verify the exact Android gate accepts that native fixture and rejects production
+        shell: bash
+        run: |
+          set -euo pipefail
+          ui=android-pinned/TMessagesProj/src/main/java/org/telegram/ui
+          mkdir -p "$RUNNER_TEMP/santa-jvm"
+          javac -d "$RUNNER_TEMP/santa-jvm" "$ui/FlySantaEntryContract.java" \
+            android-pinned/tools/flygram-santa/FlySantaEntryContractTest.java \
+            server/tests/PairedFlySantaFixture.java
+          java -cp "$RUNNER_TEMP/santa-jvm" org.telegram.ui.FlySantaEntryContractTest
+          java -cp "$RUNNER_TEMP/santa-jvm" org.telegram.ui.PairedFlySantaFixture "$RUNNER_TEMP/santa-native-android.properties"
+          java android-pinned/tools/flygram-santa/ParseFlySantaJava.java "$ui/FlyWinterActivity.java" "$ui/FlySantaEntryContract.java"
+      - name: Upload synthetic fixture evidence, never an APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: FlyGram-Santa-Paired-Smoke-Evidence
+          path: ${{ runner.temp }}/santa-native-android.properties
+          if-no-files-found: error
+          retention-days: 7

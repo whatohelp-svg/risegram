@@ -7,8 +7,13 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strconv"
 	"testing"
 
+	"github.com/iamxvbaba/td/bin"
+	"github.com/iamxvbaba/td/tg"
 	"go.uber.org/zap"
 
 	"telesrv/internal/botapi"
@@ -115,5 +120,122 @@ func TestFlyGramSantaNativeWire(t *testing.T) {
 	plain, err := fixture.router.BotAPISendMessage(ctx, fixture.bot.ID, fixture.owner.ID, "ordinary reply", nil, nil, false, false, 0)
 	if err != nil || plain.NoForwards {
 		t.Fatalf("normal unprotected messages must still work: %+v, %v", plain, err)
+	}
+	exportFlyGramSantaAndroidFixture(t, fixture, identity.Result.ID, event.Message.Chat.ID, ownerHistory.NoForwards)
+}
+
+// Test-only help service restricted to a fabricated QA account. No server
+// default, environment flag, login or BotFather API is changed by this test.
+type flySantaFixtureHelp struct {
+	HelpService
+	ownerID int64
+	body []byte
+	ready bool
+}
+
+func (f *flySantaFixtureHelp) GetAppConfig(_ context.Context, userID int64, hash int) (domain.AppConfig, bool, error) {
+	if hash != 0 {
+		return domain.AppConfig{}, false, fmt.Errorf("expected the full hash-zero app-config request")
+	}
+	if userID != f.ownerID || !f.ready {
+		return domain.AppConfig{JSON: []byte("{}")}, false, nil
+	}
+	return domain.AppConfig{JSON: f.body}, false, nil
+}
+
+func exportFlyGramSantaAndroidFixture(t *testing.T, fixture botAPIReceiveFixture, botAPIID, chatID int64, protected bool) {
+	t.Helper()
+	out := os.Getenv("FLYGRAM_SANTA_PAIR_ARTIFACT")
+	if out == "" {
+		return
+	}
+	runTemp := os.Getenv("RUNNER_TEMP")
+	if runTemp == "" || !filepath.IsAbs(runTemp) || filepath.Clean(out) != filepath.Join(runTemp, "santa-native-android.properties") {
+		t.Fatal("paired artifact must be written only inside runner scratch")
+	}
+	capability := map[string]any{"protocol": "flygram-santa-v1", "scope": "qa", "ready": true,
+		"user_id": strconv.FormatInt(fixture.owner.ID, 10), "bot_id": strconv.FormatInt(botAPIID, 10),
+		"bot_username": fixture.bot.Username}
+	body, err := json.Marshal(map[string]any{"flygram_secret_santa_v1": capability})
+	if err != nil {
+		t.Fatal(err)
+	}
+	help := &flySantaFixtureHelp{ownerID: fixture.owner.ID, body: body, ready: true}
+	fixture.router.deps.Help = help
+
+	appConfig := func(account int64) *tg.JSONObject {
+		t.Helper()
+		var in bin.Buffer
+		if err := (&tg.HelpGetAppConfigRequest{Hash: 0}).Encode(&in); err != nil {
+			t.Fatal(err)
+		}
+		enc, err := fixture.router.Dispatch(WithUserID(fixture.ctx, account), [8]byte{}, 0, &in)
+		if err != nil {
+			t.Fatalf("native help.getAppConfig: %v", err)
+		}
+		cfg, ok := enc.(*tg.HelpAppConfig)
+		if !ok {
+			t.Fatalf("native help.getAppConfig got %T", enc)
+		}
+		root, ok := cfg.Config.(*tg.JSONObject)
+		if !ok {
+			t.Fatal("native app config was not a typed JSON object")
+		}
+		return root
+	}
+	allowed := appConfig(fixture.owner.ID)
+	if len(allowed.Value) != 1 || allowed.Value[0].Key != "flygram_secret_santa_v1" {
+		t.Fatal("native config response lost QA capability")
+	}
+	nested, ok := allowed.Value[0].Value.(*tg.JSONObject)
+	if !ok || len(nested.Value) != 6 {
+		t.Fatal("native config changed expected capability type")
+	}
+	values := make(map[string]string, len(nested.Value))
+	for _, item := range nested.Value {
+		switch value := item.Value.(type) {
+		case *tg.JSONString:
+			values[item.Key] = value.Value
+		case *tg.JSONBool:
+			if item.Key != "ready" || !value.Value {
+				t.Fatal("unexpected native boolean payload")
+			}
+			values[item.Key] = strconv.FormatBool(value.Value)
+		default:
+			t.Fatal("unexpected native capability value type")
+		}
+	}
+	outsideAbsent := len(appConfig(fixture.owner.ID + 70000000).Value) == 0
+	help.ready = false
+	revokedAbsent := len(appConfig(fixture.owner.ID).Value) == 0
+	if !outsideAbsent || !revokedAbsent {
+		t.Fatal("fixture disclosed capability outside the active allowlisted account")
+	}
+	resolved, err := fixture.router.onContactsResolveUsername(WithUserID(fixture.ctx, fixture.owner.ID),
+		&tg.ContactsResolveUsernameRequest{Username: values["bot_username"]})
+	if err != nil {
+		t.Fatalf("native contacts.resolveUsername: %v", err)
+	}
+	peer, peerOK := resolved.Peer.(*tg.PeerUser)
+	if !peerOK || peer.UserID != botAPIID || len(resolved.Users) != 1 {
+		t.Fatal("profile did not resolve to the registered native Bot API identity")
+	}
+	user, userOK := resolved.Users[0].(*tg.User)
+	if !userOK || user.ID != botAPIID || !user.Bot || user.Deleted || user.Min {
+		t.Fatal("corresponding native user was not a verified full bot")
+	}
+
+	file, err := os.OpenFile(out, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	if _, err := fmt.Fprintf(file, "fixture.source=synthetic-native-memory\napp.id=org.telegram.messenger.santaqa\nhttp.host=flygram-santa-qa.ci.invalid\ncurrent.user_id=%d\n"+
+		"capability.protocol=%s\ncapability.scope=%s\ncapability.ready=%s\ncapability.user_id=%s\ncapability.bot_id=%s\ncapability.bot_username=%s\n"+
+		"resolved.peer_id=%d\nresolved.user_id=%d\nresolved.bot=%t\nresolved.deleted=%t\nresolved.min=%t\n"+
+		"transport.bot_id=%d\ntransport.group_id=%d\ntransport.protected=%t\ncapability.outside_absent=%t\ncapability.revoked_absent=%t\n",
+		fixture.owner.ID, values["protocol"], values["scope"], values["ready"], values["user_id"], values["bot_id"], values["bot_username"],
+		peer.UserID, user.ID, user.Bot, user.Deleted, user.Min, botAPIID, chatID, protected, outsideAbsent, revokedAbsent); err != nil {
+		t.Fatal(err)
 	}
 }
