@@ -57,3 +57,19 @@ selection that uses the new endpoint/key only for the reserved fresh owner, with
 the old producer unable to sign it, plus real Terms revision and separately
 proven HTTPS/Bot API sender deployment. Verify real Telegram launch, actual
 registration and no queue mutation, with no auto-privileging, before rollout.
+
+## Exact native selector seam (source only)
+
+`tests/fresh_owner_native_selector` compiles against the actual pinned
+`otpdelivery.Sender` interface. Integration point would be pinned Go
+`cmd/telesrv/main.go:1226–1229` where it creates the ordinary OTP webhook sender;
+the current `TELESRV_OTP_WEBHOOK_URL/SECRET` are process-global and are untouched.
+Opting out returns the exact same configured sender. Opting in routes only the
+configured canonical owner phone + login_sms + sms after a freshly observed
+trusted database generation proof. Normal users and other flows go unchanged
+to the ordinary sender; the owner branch never substitutes the old provider
+on an unavailable/wrong fresh realm or ambiguous delivery. Full clean launch
+still requires a verified fresh ordinary registration/consent path; using a
+legacy credential or SQLite store for either ordinary or owner consent is not
+acceptable. No current realm verifier, staging environment or real sender is
+registered by this test helper.
