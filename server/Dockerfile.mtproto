@@ -58,7 +58,9 @@ COPY server/patches/native_admin.go /src/internal/rpc/flygram_native_admin.go
 COPY server/patches/native_admin_overview.go /src/internal/rpc/flygram_native_admin_overview.go
 COPY server/patches/native_admin.py /tmp/flygram_native_admin.py
 COPY server/patches/native_drop_preview.go /src/internal/rpc/flygram_native_drop_preview.go
-RUN python3 /tmp/flygram_native_admin.py && gofmt -w /src/internal/rpc/flygram_native_admin.go /src/internal/rpc/flygram_native_admin_overview.go /src/internal/rpc/flygram_native_drop_preview.go
+COPY server/patches/native_admin_users.go /src/internal/rpc/flygram_native_admin_users.go
+COPY server/patches/native_admin_users.py /tmp/flygram_native_admin_users.py
+RUN python3 /tmp/flygram_native_admin.py && python3 /tmp/flygram_native_admin_users.py && gofmt -w /src/internal/rpc/flygram_native_admin.go /src/internal/rpc/flygram_native_admin_overview.go /src/internal/rpc/flygram_native_drop_preview.go /src/internal/rpc/flygram_native_admin_users.go
 RUN go mod download
 ENV CGO_ENABLED=0
 

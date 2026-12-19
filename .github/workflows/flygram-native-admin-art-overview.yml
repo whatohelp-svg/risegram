@@ -1,7 +1,7 @@
-name: FlyGram 14.5 owner drop art and overview fixture
+name: FlyGram 14.5 owner drop art, overview and users fixture
 on:
   push:
-    branches: [dot/flygram-145-art-overview-verify]
+    branches: [dot/flygram-145-art-overview-users-verify]
 
 permissions:
   contents: read
@@ -37,19 +37,25 @@ jobs:
             sleep 1
           done
           test "$ready" -eq 1
+          docker exec -e PGPASSWORD=fixture-only-local "$container" \
+            createdb -h 127.0.0.1 -U fixture flygram_users_test
           docker run --rm --network "container:$container" --entrypoint /bin/sh \
             -e FLYGRAM_ADMIN_DROP_FIXTURE_DSN="postgresql://fixture:fixture-only-local@127.0.0.1:5432/flygram_admin_drop_preview_test?sslmode=disable" \
+            -e FLYGRAM_ADMIN_USERS_TEST_DSN="postgresql://fixture:fixture-only-local@127.0.0.1:5432/flygram_users_test?sslmode=disable" \
             -e GOGC=20 -e GOMEMLIMIT=1400MiB -e GOMAXPROCS=2 \
             -v "$PWD/server/patches:/fixture:ro" flygram-art-overview-fixture -ec '
               cd /src
               cp /fixture/native_admin_test.go internal/rpc/flygram_native_admin_test.go
               cp /fixture/native_drop_preview_test.go internal/rpc/flygram_native_drop_preview_test.go
+              cp /fixture/native_admin_users_test.go internal/rpc/flygram_native_admin_users_test.go
               go test -p=1 -vet=off -v ./internal/rpc -run "^TestFlyAdmin" -count=1 -timeout=6m
               go test -p=1 -vet=off ./cmd/telesrv -run "^$" -count=1 -timeout=6m
             ' 2>&1 | tee results/native-admin-tests.txt
           grep -q '^--- PASS: TestFlyAdminDropDocumentsPostgresFixture' results/native-admin-tests.txt
           grep -q '^--- PASS: TestFlyAdminDropDocumentsDenyBeforeCatalogQuery' results/native-admin-tests.txt
           grep -q '^--- PASS: TestFlyAdminOverviewFailClosedBeforeQuery' results/native-admin-tests.txt
+          grep -q '^--- PASS: TestFlyAdminUsersSyntheticPostgres' results/native-admin-tests.txt
+          grep -q '^--- PASS: TestFlyAdminUsersDeniesBeforeDataRead' results/native-admin-tests.txt
       - name: Keep fixture output only
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -58,4 +64,3 @@ jobs:
           path: results/*.txt
           if-no-files-found: ignore
           retention-days: 7
-
