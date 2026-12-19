@@ -48,5 +48,13 @@ jobs:
           GOMEMLIMIT: 5GiB
           CGO_ENABLED: '0'
         run: |
+          python3 - <<'PY' | psql "$TELESRV_TEST_POSTGRES_DSN" -v ON_ERROR_STOP=1
+          import ast, pathlib
+          tree = ast.parse(pathlib.Path("../../native_trades.py").read_text())
+          setup = next(n for n in tree.body if getattr(n,'name','') == 'setup')
+          for node in ast.walk(setup):
+              if isinstance(node, ast.Constant) and str(node.value).startswith('CREATE '):
+                  print(node.value + ';')
+          PY
           go test -vet=off -p 2 ./internal/rpc ./internal/store/postgres -run 'TestFly|TestStarGiftLifecycleAggregatePostgres|TestTransferWalletGramMovesBothSides' -v
           go build ./cmd/telesrv

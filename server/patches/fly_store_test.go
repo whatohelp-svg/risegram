@@ -1,0 +1,151 @@
+package postgres
+
+import (
+	"context"
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"telesrv/internal/domain"
+)
+
+func TestFlyNativeTradeRollbackAndReplay(t *testing.T) {
+	pool := testPool(t)
+	ctx := context.Background()
+	suffix := randomSuffix(t)
+	now := int(time.Now().Unix())
+	users := NewUserStore(pool)
+	buyer := createTestUser(t, ctx, users, "+1881"+suffix+"01", "GiftBuyer", "")
+	owner := createTestUser(t, ctx, users, "+1881"+suffix+"02", "GiftOwner", "")
+	ownerPeer := domain.Peer{Type: domain.PeerTypeUser, ID: owner.ID}
+
+	stars := NewStarsStore(pool)
+	for _, user := range []domain.User{buyer, owner} {
+		if _, _, err := stars.EnsureGrant(ctx, user.ID, 10000, now); err != nil {
+			t.Fatalf("grant stars to %d: %v", user.ID, err)
+		}
+	}
+
+	gifts := NewStarGiftStore(pool)
+	baseDocumentID := time.Now().UnixNano() & 0x7ffffffffffff000
+	entry, err := gifts.CreateCatalogRevision(ctx, domain.StarGiftCatalogWrite{
+		Title: "Lifecycle " + suffix, Stars: 50, ConvertStars: 20, Enabled: true,
+		Document: collectibleTestDocument(baseDocumentID, "lifecycle.tgs"),
+		Blob:     collectibleTestBlob(baseDocumentID, "lifecycle"), Animation: collectibleTestAnimation("lifecycle.tgs"),
+		Actor: "integration", CommandID: "lifecycle-catalog-" + suffix,
+	})
+	if err != nil {
+		t.Fatalf("create lifecycle catalog: %v", err)
+	}
+	if _, err := gifts.PublishCollectibleRevision(ctx, domain.StarGiftCollectibleWrite{
+		GiftID: entry.Gift.ID, UpgradeStars: 100, SupplyTotal: 20, SlugPrefix: "life-" + suffix,
+		Models: []domain.StarGiftCollectibleAttribute{
+			{Kind: domain.StarGiftCollectibleModel, Name: "Base", RarityKind: domain.StarGiftRarityPermille, RarityPermille: 1000,
+				Document: collectibleTestDocumentPtr(baseDocumentID+1, "model.tgs"), Blob: collectibleTestBlobPtr(baseDocumentID+1, "model"), Animation: collectibleTestAnimationPtr("model.tgs")},
+			{Kind: domain.StarGiftCollectibleModel, Name: "Crafted", RarityKind: domain.StarGiftRarityLegendary, Crafted: true,
+				Document: collectibleTestDocumentPtr(baseDocumentID+2, "crafted.tgs"), Blob: collectibleTestBlobPtr(baseDocumentID+2, "crafted"), Animation: collectibleTestAnimationPtr("crafted.tgs")},
+			{Kind: domain.StarGiftCollectibleModel, Name: "Base Two", RarityKind: domain.StarGiftRarityPermille, RarityPermille: 1000,
+				Document: collectibleTestDocumentPtr(baseDocumentID+4, "model-two.tgs"), Blob: collectibleTestBlobPtr(baseDocumentID+4, "model-two"), Animation: collectibleTestAnimationPtr("model-two.tgs")},
+		},
+		Patterns: []domain.StarGiftCollectibleAttribute{
+			{Kind: domain.StarGiftCollectiblePattern, Name: "Orbit", RarityKind: domain.StarGiftRarityPermille, RarityPermille: 1000,
+				Document: collectibleTestPatternDocumentPtr(baseDocumentID+3, "pattern.tgs"), Blob: collectibleTestBlobPtr(baseDocumentID+3, "pattern"), Animation: collectibleTestAnimationPtr("pattern.tgs")},
+			{Kind: domain.StarGiftCollectiblePattern, Name: "Orbit Two", RarityKind: domain.StarGiftRarityPermille, RarityPermille: 1000,
+				Document: collectibleTestPatternDocumentPtr(baseDocumentID+5, "pattern-two.tgs"), Blob: collectibleTestBlobPtr(baseDocumentID+5, "pattern-two"), Animation: collectibleTestAnimationPtr("pattern-two.tgs")},
+		},
+		Backdrops: []domain.StarGiftCollectibleAttribute{
+			{Kind: domain.StarGiftCollectibleBackdrop, Name: "Night", BackdropID: 77, CenterColor: 0x112233, EdgeColor: 0x223344, PatternColor: 0x334455, TextColor: 0xffffff, RarityKind: domain.StarGiftRarityPermille, RarityPermille: 1000},
+			{Kind: domain.StarGiftCollectibleBackdrop, Name: "Day", BackdropID: 78, CenterColor: 0xaabbcc, EdgeColor: 0x778899, PatternColor: 0xddeeff, TextColor: 0x111111, RarityKind: domain.StarGiftRarityPermille, RarityPermille: 1000},
+		},
+		Actor: "integration", CommandID: "lifecycle-pool-" + suffix,
+	}); err != nil {
+		t.Fatalf("publish lifecycle pool: %v", err)
+	}
+	tx, e := pool.Begin(ctx)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer tx.Rollback(ctx)
+	newID, e := FlyPublish(ctx, tx, time.Now().UnixNano(), owner.ID, entry.Gift.ID, 75, 8, true)
+	if e != nil {
+		t.Fatalf("publish: %v", e)
+	}
+	if e = tx.Commit(ctx); e != nil {
+		t.Fatal(e)
+	}
+	copy, ok, e := gifts.CatalogGift(ctx, newID)
+	if e != nil || !ok || copy.ID == entry.Gift.ID || copy.Stars != 75 || copy.AvailabilityRemains != 8 || copy.UpgradeStars != 100 {
+		t.Fatalf("bad clone %d %d %d %v", copy.Stars, copy.AvailabilityRemains, copy.UpgradeStars, e)
+	}
+	messages := NewMessageStore(pool)
+	lifecycle := NewStarGiftLifecycleStore(pool, messages, 0)
+	purchase := issueLifecyclePurchaseForm(t, ctx, lifecycle, domain.StarGiftPurchaseRequest{BuyerUserID: buyer.ID, To: ownerPeer, GiftID: newID, IncludeUpgrade: true, CommandKey: "buy-" + suffix, Date: now})
+	bought, e := lifecycle.PurchaseStarGift(ctx, purchase)
+	if e != nil {
+		t.Fatal(e)
+	}
+	upgrades := NewStarGiftUpgradeStore(pool, messages, WithStarGiftLifecyclePolicy(domain.StarGiftLifecyclePolicy{TransferStars: 0, OfferMinStars: 1, CraftChancePermille: 500}))
+	up, e := upgrades.UpgradeStarGift(ctx, domain.StarGiftUpgradeRequest{UserID: owner.ID, Ref: domain.SavedStarGiftRef{Owner: ownerPeer, MsgID: bought.Saved.MsgID}, RequirePrepaid: true, CommandKey: "up-" + suffix, Date: now})
+	if e != nil {
+		t.Fatal(e)
+	}
+	var id string
+	e = pool.QueryRow(ctx, "INSERT INTO flygram_trades(id,initiator,recipient) VALUES(gen_random_uuid(),$1,$2) RETURNING id::text", owner.ID, buyer.ID).Scan(&id)
+	if e != nil {
+		t.Fatal(e)
+	}
+	_, e = pool.Exec(ctx, `INSERT INTO flygram_trade_revisions(trade_id,revision,editor,offered,requested,gram_units) VALUES($1,1,$2,$3::jsonb,'[]',-500000000)`, id, owner.ID, fmt.Sprintf("[[%d,%d]]", up.Unique.ID, up.Saved.MsgID))
+	if e != nil {
+		t.Fatal(e)
+	}
+	pair := [2]int64{owner.ID, buyer.ID}
+	request := func(uid int64, action string, rev int, auth domain.WalletGramTransferRequest) error {
+		tx, e := pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable})
+		if e != nil {
+			return e
+		}
+		defer tx.Rollback(ctx)
+		_, e = FlyTrade(ctx, tx, pair, uid, action, id, rev, auth.OriginAuthKeyID, auth.OriginSessionID, auth.AuthorizationHash, true)
+		if e != nil {
+			return e
+		}
+		return tx.Commit(ctx)
+	}
+	empty := domain.WalletGramTransferRequest{}
+	if request(-1, "trade", 1, empty) == nil || request(owner.ID, "approve", 2, empty) == nil || request(buyer.ID, "approve", 1, empty) == nil {
+		t.Fatal("forbidden action accepted")
+	}
+	if e = request(owner.ID, "trade", 1, empty); e != nil {
+		t.Fatalf("review: %v", e)
+	}
+	if e = request(owner.ID, "approve", 1, empty); e != nil {
+		t.Fatalf("first approval: %v", e)
+	}
+	fundWalletGram(t, ctx, pool, buyer.ID, 100)
+	auth, e := newAuthorizedWalletTransferStore(t, pool, messages).prepare(ctx, domain.WalletGramTransferRequest{FromUserID: buyer.ID, ToUserID: owner.ID, AmountNanoton: 500000000})
+	if e != nil {
+		t.Fatal(e)
+	}
+	check := func(wantOwner, from, to int64) {
+		u, found, e := gifts.UniqueByID(ctx, up.Unique.ID)
+		if e != nil || !found || u.Owner.ID != wantOwner || walletGramBalance(t, ctx, pool, buyer.ID) != from || walletGramBalance(t, ctx, pool, owner.ID) != to {
+			t.Fatalf("wrong ownership or balance, owner %d: %v", u.Owner.ID, e)
+		}
+	}
+	if e = request(buyer.ID, "approve", 1, auth); e == nil {
+		t.Fatal("overdraft accepted")
+	} else {
+		t.Logf("rolled back: %v", e)
+	}
+	check(owner.ID, 100, 0)
+	fundWalletGram(t, ctx, pool, buyer.ID, 900000000)
+	if e = request(buyer.ID, "approve", 1, auth); e != nil {
+		t.Fatalf("settle: %v", e)
+	}
+	check(buyer.ID, 400000000, 500000000)
+	if e = request(buyer.ID, "approve", 1, auth); e != nil {
+		t.Fatal(e)
+	}
+	check(buyer.ID, 400000000, 500000000)
+}
