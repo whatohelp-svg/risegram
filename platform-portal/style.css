@@ -213,3 +213,12 @@ h2 { font-size: clamp(1.6rem, 3vw, 2.25rem); margin-bottom: 16px }
 }
 #content .market-tabs { grid-column: 1/-1; display: flex; gap: 8px; flex-wrap: wrap }
 .market-tabs button[aria-pressed=true] { background: #f2f2f2; color: #111 }
+
+/* Fragment collectible discovery and account-private wishlist. */
+.fragment-filters label { min-width: 0; }
+.fragment-details { display: grid; gap: .3rem; min-width: 0; overflow-wrap: anywhere; }
+.fragment-watches { display: grid; gap: 1.2rem; padding-inline-start: 1.6rem; overflow-wrap: anywhere; }
+.fragment-watches li > .glass-button { margin-block-start: .5rem; }
+@media (max-width: 600px) {
+  .market-list:has(.fragment-details) li { align-items: flex-start; flex-direction: column; }
+}

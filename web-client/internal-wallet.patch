@@ -13,7 +13,7 @@ new file mode 100644
 index 0000000..c3ebf53
 --- /dev/null
 +++ b/src/api/gramjs/methods/risegramWallet.ts
-@@ -0,0 +1,149 @@
+@@ -0,0 +1,150 @@
 +import { Api as GramJs } from '../../../lib/gramjs';
 +
 +import { IS_TELESRV_WEB_DC } from '../../../config';
@@ -144,7 +144,7 @@ index 0000000..c3ebf53
 +            return { receipt: transaction.id } as const;
 +          }
 +        }
-+        return { error: 'Подтверждение не получено. Проверьте историю в приложении перед повтором.' } as const;
++        return { uncertain: true, error: 'Подтверждение не получено. Проверьте историю в приложении перед повтором.' } as const;
 +      } finally {
 +        envelope.fill(0);
 +      }
@@ -156,9 +156,10 @@ index 0000000..c3ebf53
 +    if (code.includes('BALANCE_TOO_LOW')) return { error: 'Недостаточно GRAM.' } as const;
 +    if (code.includes('PASSWORD_HASH_INVALID')) return { error: 'Пароль двухэтапной аутентификации неверен.' } as const;
 +    if (code.includes('WALLET_TRANSFER_DISABLED')) return { error: 'Переводы отключены на сервере.' } as const;
-+    return { error: submitted
-+      ? 'Подтверждение не получено. Проверьте историю в приложении перед повтором.'
-+      : 'Подготовить перевод не удалось.' } as const;
++    if (submitted) {
++      return { uncertain: true, error: 'Подтверждение не получено. Проверьте историю в приложении перед повтором.' } as const;
++    }
++    return { error: 'Подготовить перевод не удалось.' } as const;
 +  } finally {
 +    isTransferInProgress = false;
 +  }
@@ -236,7 +237,7 @@ new file mode 100644
 index 0000000..62a0db8
 --- /dev/null
 +++ b/src/components/main/RiseGramWalletModal.tsx
-@@ -0,0 +1,132 @@
+@@ -0,0 +1,155 @@
 +import type React from '../../lib/teact/teact';
 +import { memo, useEffect, useState } from '../../lib/teact/teact';
 +
@@ -260,6 +261,7 @@ index 0000000..62a0db8
 +  const [transfer, setTransfer] = useState<Transfer>();
 +  const [message, setMessage] = useState('');
 +  const [isBusy, setIsBusy] = useState(false);
++  const [needsHistoryCheck, setNeedsHistoryCheck] = useState(false);
 +
 +  useEffect(() => {
 +    if (!isOpen) return undefined;
@@ -282,7 +284,7 @@ index 0000000..62a0db8
 +
 +  async function handlePrepare(event: React.FormEvent<HTMLFormElement>) {
 +    event.preventDefault();
-+    if (isBusy) return;
++    if (isBusy || needsHistoryCheck) return;
 +    const form = new FormData(event.currentTarget);
 +    setMessage('');
 +    setIsBusy(true);
@@ -304,21 +306,35 @@ index 0000000..62a0db8
 +
 +  async function handleSend(event: React.FormEvent<HTMLFormElement>) {
 +    event.preventDefault();
-+    if (isBusy || !transfer) return;
++    if (isBusy || !transfer || needsHistoryCheck) return;
 +    const form = event.currentTarget;
 +    const password = String(new FormData(form).get('password') || '');
 +    form.reset();
 +    setMessage('');
 +    setIsBusy(true);
 +    try {
-+      const sent = await callApi('sendRiseGramTransfer', { ...transfer, password });
++      let sent;
++      try {
++        sent = await callApi('sendRiseGramTransfer', { ...transfer, password });
++      } catch {
++        // A worker/network interruption cannot prove that the server did not commit.
++      }
 +      setTransfer(undefined);
-+      if (!sent || sent.error) {
-+        setMessage(sent?.error || 'Подтверждение не получено. Проверьте историю перед повтором.');
++      if (!sent || sent.uncertain) {
++        setNeedsHistoryCheck(true);
++        setMessage('Не удалось подтвердить результат. Перевод мог пройти.');
++        return;
++      }
++      if (sent.error) {
++        setMessage(sent.error);
 +        return;
 +      }
 +      setMessage(`Перевод подтверждён. Квитанция ${sent.receipt}`);
-+      setWallet(await loadWallet());
++      try {
++        setWallet(await loadWallet());
++      } catch {
++        // The receipt above is authoritative; a refresh failure must not ask for a retry.
++      }
 +    } finally {
 +      setIsBusy(false);
 +    }
@@ -342,7 +358,15 @@ index 0000000..62a0db8
 +              <strong>{wallet.balance} GRAM</strong>
 +              <code>{wallet.address}</code>
 +            </div>
-+            {transfer ? (
++            {needsHistoryCheck ? (
++              <div className={styles.form}>
++                <p>Проверьте историю операций в FlyGram. Если перевод уже есть, не отправляйте его заново.</p>
++                <button type="button" onClick={() => {
++                  setNeedsHistoryCheck(false);
++                  setMessage('');
++                }}>Историю проверил</button>
++              </div>
++            ) : transfer ? (
 +              <form className={styles.form} onSubmit={handleSend} autoComplete="off">
 +                <p>Перевод {transfer.amount} GRAM для @{transfer.username}</p>
 +                <code>{transfer.address}</code>

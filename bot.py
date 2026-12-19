@@ -2461,11 +2461,26 @@ async def main():
     ready = asyncio.Event()
     runner = await start_api(bot, ready)
     native_services = asyncio.create_task(run_native_services(bot, ready))
+    santa_task = None
+    if os.getenv("FLYGRAM_SANTA_BOT_TOKEN"):
+        from secret_santa_bot import run as run_santa
+
+        async def santa_service():
+            try:
+                await run_santa()
+            except Exception:
+                log.warning("Optional Secret Santa worker stopped; check its isolated configuration")
+
+        santa_task = asyncio.create_task(santa_service(), name="flygram-secret-santa")
     try:
         await dp.start_polling(bot, ledger_ready=ready, allowed_updates=dp.resolve_used_update_types())
     finally:
-        native_services.cancel()
-        await asyncio.gather(native_services, return_exceptions=True)
+        tasks = [native_services]
+        if santa_task is not None:
+            tasks.append(santa_task)
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
         if runner:
             await runner.cleanup()
         await bot.session.close()

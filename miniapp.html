@@ -25,7 +25,7 @@
 <section id="content" class="hidden">
  <div id="shop"><div class="grid apps">
    <a class="liquid-glass" href="/wallet/">Кошелёк и обмен</a>
-   <a class="liquid-glass" href="/games/">Игры</a><a class="liquid-glass" href="/market/">Маркет NFT-юзернеймов и номеров</a>
+   <a class="liquid-glass" href="/games/">Игры</a><a class="liquid-glass" href="/market/">Fragment · Маркет FlyGram</a>
  </div><p>Дропы доступны в приложении FlyGram в разделе «Отправить подарок».</p></div>
  <div id="inventory" class="hidden"><h2>Мои подарки</h2><div id="owned" class="grid"></div></div>
  <div id="account" class="hidden"><div class="info liquid-glass"><h2 style="margin:0 0 14px">Аккаунт FlyGram</h2><div id="accountInfo"></div>
@@ -67,7 +67,7 @@ function showApp(){
 async function syncUser(){
  const j=await req("/api/me");state.user=j.user;
  $("balance").textContent=fmt(state.user.risestars);
- $("accountInfo").innerHTML="<p>Имя: "+safe(state.user.name||state.user.username||"Аккаунт")+"</p><p>Номер: "+safe(state.user.phone)+"</p><p>"+fmt(state.user.risestars)+" RiseStars</p><p>"+fmt(state.user.gram_balance)+" Gram</p>";
+ $("accountInfo").innerHTML="<p>Имя: "+safe(state.user.name||state.user.username||"Аккаунт")+"</p><p>Номер: "+safe(state.user.phone)+"</p><p>"+fmt(state.user.risestars)+" RiseStars</p><p>"+fmt(state.user.gram_balance)+" GRAM</p>";
 }
 function selectTab(tab){
  state.tab=tab;for(const id of ["shop","inventory","account"])$(id).classList.toggle("hidden",id!==tab);
@@ -93,9 +93,9 @@ async function loadInventory(){
 function logout(){state.token="";state.user=null;sessionStorage.removeItem("risegram_session");showAuth()}
 $("phoneForm").addEventListener("submit",async e=>{
  e.preventDefault();
- if(!state.initData){toast("Открой Mini App кнопкой в боте Telegram");return}
+ if(!state.initData){toast("Откройте мини-приложение кнопкой в боте FlyGram (@flygramauthbot).");return}
  try{await req("/api/webapp/auth/request",{method:"POST",body:JSON.stringify({init_data:state.initData,phone:$("phone").value})});
- $("phoneForm").classList.add("hidden");$("codeForm").classList.remove("hidden");toast("Если номер твой, код отправлен в бот");
+ $("phoneForm").classList.add("hidden");$("codeForm").classList.remove("hidden");toast("Если номер привязан к вашему аккаунту, код придёт от бота FlyGram.");
  }catch(err){toast(err.message)}
 });
 $("codeForm").addEventListener("submit",async e=>{

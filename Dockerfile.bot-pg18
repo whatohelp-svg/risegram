@@ -8,6 +8,7 @@ RUN git init upstream \
     && git -C upstream checkout --detach FETCH_HEAD
 COPY web-client /build/web-client
 RUN python3 /build/web-client/configure.py /build/upstream \
+    && python3 /build/web-client/brand_ui.py /build/upstream \
     && git -C upstream apply /build/web-client/regular-gift-quantity.patch /build/web-client/phone-auth.patch /build/web-client/internal-wallet.patch
 WORKDIR /build/upstream
 RUN git config --global url.https://github.com/.insteadOf ssh://git@github.com/ \
