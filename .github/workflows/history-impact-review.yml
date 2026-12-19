@@ -1,0 +1,44 @@
+name: FlyGram read-only history impact fixtures
+on:
+  push:
+    branches: [dot/flygram-history-impact-review]
+    paths: [rehearsals/history_impact_review/**, .github/workflows/history-impact-review.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  read_only_fixtures:
+    if: github.ref == 'refs/heads/dot/flygram-history-impact-review'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: impact_fixture_test
+          POSTGRES_USER: fixture
+          POSTGRES_PASSWORD: fixture-only
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify exact aggregate buckets and fail-closed alias drift
+        working-directory: rehearsals/history_impact_review
+        shell: bash
+        env:
+          PG_TEST_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          psql_fixture() { docker exec -i "$PG_TEST_CONTAINER" psql -X -qAt -v ON_ERROR_STOP=1 -U fixture -d impact_fixture_test; }
+          psql_fixture < fixture.sql
+          psql_fixture < impact.sql > "$RUNNER_TEMP/impact-good.json"
+          psql_fixture < impact.sql > "$RUNNER_TEMP/impact-repeat.json"
+          cmp "$RUNNER_TEMP/impact-good.json" "$RUNNER_TEMP/impact-repeat.json"
+          printf "%s\n" "UPDATE public.peer_usernames SET peer_id=103 WHERE username_lower='group';" | psql_fixture
+          psql_fixture < impact.sql > "$RUNNER_TEMP/impact-stop.json"
+          python assertions.py "$RUNNER_TEMP/impact-good.json" "$RUNNER_TEMP/impact-stop.json"
