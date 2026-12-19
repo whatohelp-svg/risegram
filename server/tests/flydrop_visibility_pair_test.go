@@ -9,6 +9,7 @@ import (
     "os/exec"
     "path/filepath"
     "strconv"
+    "strings"
     "sync"
     "testing"
     "time"
@@ -181,6 +182,20 @@ func TestFlyGramTypedDropVisibilityPair(t *testing.T) {
     frozen.frozen = 0
     if exchanges != 0 { t.Fatal("denied gate passed data to the private fixture") }
 
+    negative(outsider, bot, flyDropVisibilityList, "{}")
+    negative(owner, bot, flyDropVisibilityList, "{\"before_id\":\"06\"}")
+    negative(owner, bot, flyDropVisibilityList, "{\"owner\":201}")
+    draftList, ok := dispatch(owner, bot, flyDropVisibilityList, "{}")
+    if !ok || !strings.Contains(string(draftList["result"]), "\"drop_id\":\"12\"") ||
+        !strings.Contains(string(draftList["result"]), "\"drop_id\":\"6\"") {
+        t.Fatal("authoritative SQLite draft list did not contain paused and active drafts")
+    }
+    cursorList, ok := dispatch(owner, bot, flyDropVisibilityList, "{\"before_id\":\"12\"}")
+    if !ok || strings.Contains(string(cursorList["result"]), "\"drop_id\":\"12\"") ||
+        !strings.Contains(string(cursorList["result"]), "\"drop_id\":\"6\"") {
+        t.Fatal("authoritative cursor was not descending and exclusive")
+    }
+
     pauseToken := prepare(good)
     initial := peek()
     if string(initial["audit"]) != "0" || string(initial["state"]) != "[[6,1,0],[12,0,0]]" {
@@ -216,7 +231,7 @@ func TestFlyGramTypedDropVisibilityPair(t *testing.T) {
         "natives": "pinned real RPC registration, synthetic native identities",
         "audit_count": after["audit"], "state": after["state"],
         "concurrent_web_change_rejected": true, "protected_by_owner_and_session": true,
-        "preview_wrote_nothing": true, "no_native_publication_or_real_accounts": true,
+        "authoritative_draft_list_and_cursor": true, "preview_wrote_nothing": true, "no_native_publication_or_real_accounts": true,
         "same_session_number_different_authorization_rejected": true,
     }
     result, err := json.MarshalIndent(evidence, "", "  ")

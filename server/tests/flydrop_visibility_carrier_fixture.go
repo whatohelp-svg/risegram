@@ -15,6 +15,7 @@ import (
 )
 
 const flyDropVisibilityPrefix = "flygram.admin.drop-visibility.v1."
+const flyDropVisibilityList = flyDropVisibilityPrefix + "list"
 const flyDropVisibilityPrepare = flyDropVisibilityPrefix + "prepare"
 const flyDropVisibilityConfirm = flyDropVisibilityPrefix + "confirm"
 
@@ -24,6 +25,7 @@ type flyDropFixtureCall struct {
     Operation string `json:"operation"`
     NativeID int64 `json:"native_id,omitempty"`
     Session string `json:"session,omitempty"`
+    Cursor int64 `json:"before_id,omitempty"`
     DropID int64 `json:"drop_id,omitempty"`
     Enabled *bool `json:"enabled,omitempty"`
     Confirmation string `json:"confirmation_id,omitempty"`
@@ -77,6 +79,21 @@ func flyDropFixtureRequest(method, raw string) (flyDropFixtureCall, error) {
         return call, err
     }
     switch method {
+    case flyDropVisibilityList:
+        if len(fields) == 1 {
+            var cursor string
+            if json.Unmarshal(fields["before_id"], &cursor) != nil {
+                return call, fmt.Errorf("invalid draft cursor")
+            }
+            parsed, err := strconv.ParseInt(cursor, 10, 64)
+            if err != nil || parsed <= 0 || strconv.FormatInt(parsed, 10) != cursor {
+                return call, fmt.Errorf("invalid draft cursor")
+            }
+            call.Cursor = parsed
+        } else if len(fields) != 0 {
+            return call, fmt.Errorf("unexpected list fields")
+        }
+        call.Operation = "list"
     case flyDropVisibilityPrepare:
         var id string
         var enabled bool

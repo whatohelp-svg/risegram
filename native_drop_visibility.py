@@ -116,6 +116,32 @@ class NativeDropVisibility:
         snapshot["enabled"] = bool(snapshot["enabled"])
         return snapshot
 
+    def list_drafts(self, actor, *, before_id=None):
+        """Bounded read of the web admin's authoritative draft store."""
+        if before_id is not None and not _positive(before_id):
+            raise VisibilityConflict("A valid draft cursor is required")
+        conn = self._connect()
+        try:
+            conn.execute("BEGIN")
+            self._owner(conn, actor)
+            candidates = conn.execute("""SELECT d.id FROM rg_gift_drops d
+                JOIN rg_gift_catalog c ON c.gift_id=d.gift_id
+                WHERE (? IS NULL OR d.id<?) AND d.id>0 ORDER BY d.id DESC LIMIT 21""",
+                (before_id, before_id)).fetchall()
+            items = []
+            for row in candidates[:20]:
+                ident = row["id"]
+                snap = self._snapshot(conn, ident)
+                held = gifts._drop_visibility_hold(conn, ident)
+                items.append(dict(drop_id=str(ident), title=str(snap["title"])[:120],
+                                  enabled=snap["enabled"], price_stars=snap["price_stars"],
+                                  remaining=max(0, snap["supply"]-snap["sold"]),
+                                  can_change=not held and (snap["enabled"] or snap["collection_active"] == 1)))
+            return {"items": items, "next_cursor": items[-1]["drop_id"] if len(candidates) == 21 else None,
+                    "source": "bot_sqlite"}
+        finally:
+            conn.close()
+
     def prepare(self, actor, *, drop_id, enabled):
         if not _positive(drop_id) or type(enabled) is not bool:
             raise VisibilityConflict("An exact SQLite draft and desired boolean are required")

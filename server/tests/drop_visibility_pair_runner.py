@@ -77,6 +77,11 @@ with tempfile.TemporaryDirectory(prefix="flygram-paired-drop-") as work:
                 if not drops.toggle_drop(12) or not drops.toggle_drop(12):
                     raise RuntimeError("fixture web toggles failed")
                 reply({"ok": True})
+            elif op == "list" and set(req) in ({"operation", "native_id", "session"},
+                                                  {"operation", "native_id", "session", "before_id"}):
+                out = bridge.list_drafts(NativePrincipal(req["native_id"], req["session"]),
+                                         before_id=req.get("before_id"))
+                reply({"ok": True, "result": out})
             elif op == "prepare" and set(req) == {"operation", "native_id", "session", "drop_id", "enabled"}:
                 out = bridge.prepare(NativePrincipal(req["native_id"], req["session"]),
                                      drop_id=req["drop_id"], enabled=req["enabled"])

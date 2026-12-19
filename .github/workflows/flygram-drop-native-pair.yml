@@ -1,7 +1,7 @@
 name: Gift drop native carrier paired smoke
 on:
   push:
-    branches: [dot/flygram-admin-drop-native-pair]
+    branches: [dot/flygram-admin-drop-staging]
   workflow_dispatch:
 permissions:
   contents: read
