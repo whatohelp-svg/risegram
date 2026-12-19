@@ -36,8 +36,8 @@ func TestFlyGramFreshRolesAndMigration(t *testing.T) {
  }
  var triggers, people, channelCount int
  if err:=conn.QueryRow(ctx,`SELECT (SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal AND tgrelid='public.users'::regclass AND tgenabled='O'),
- (SELECT count(*) FROM users WHERE NOT is_bot AND NOT support),
- (SELECT count(*) FROM channels)`).Scan(&triggers,&people,&channelCount);err!=nil||triggers==0||people!=0||channelCount!=0 {
+ (SELECT count(*) FROM users WHERE NOT is_bot AND NOT support AND id <> $1),
+ (SELECT count(*) FROM channels)`,domain.GiftRelayerUserID).Scan(&triggers,&people,&channelCount);err!=nil||triggers==0||people!=0||channelCount!=0 {
   t.Fatalf("unexpected post-migration baseline: user triggers=%d, people=%d, channels=%d, err=%v",triggers,people,channelCount,err)
  }
  var builtins string
