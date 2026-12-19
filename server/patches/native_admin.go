@@ -148,6 +148,10 @@ func onFlyAdminDrops(ctx context.Context, pool *pgxpool.Pool, before int64) (fly
 func (r *Router) onFlyGramNativeAdmin(ctx context.Context, path string) (any, error) {
 	empty := &tg.HelpDeepLinkInfoEmpty{}
 	view, before, ok := flyAdminRequest(path)
+	draft, isPreview := parseFlyAdminDropPreview(path)
+	if isPreview {
+		view, ok = "drop_preview", true
+	}
 	if !ok || flyAdmin.owners[0] == 0 || flyAdmin.pool == nil || r.deps.Users == nil ||
 		r.deps.AccountFreeze == nil || r.deps.Limiter == nil {
 		return empty, nil
@@ -186,7 +190,22 @@ func (r *Router) onFlyGramNativeAdmin(ctx context.Context, path string) (any, er
 
 	var body []byte
 	if view == "status" {
-		body = []byte(`{"version":1,"view":"status","can_read_drops":true}`)
+		body = []byte(`{"version":1,"view":"status","can_read_drops":true,"can_preview_drops":true}`)
+	} else if isPreview {
+		if !draft.scheduleAllowed(time.Now()) {
+			return nil, inputRequestInvalidErr()
+		}
+		out, err := readFlyAdminDropPreview(ctx, flyAdmin.pool, draft)
+		if err == errFlyAdminPreviewUnavailable {
+			return nil, inputRequestInvalidErr()
+		}
+		if err != nil {
+			return nil, internalErr()
+		}
+		body, err = json.Marshal(out)
+		if err != nil {
+			return nil, internalErr()
+		}
 	} else {
 		out, err := onFlyAdminDrops(ctx, flyAdmin.pool, before)
 		if err != nil {

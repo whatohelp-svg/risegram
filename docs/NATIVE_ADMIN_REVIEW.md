@@ -32,7 +32,21 @@ not advertise these as public links or cache their responses across accounts.
   missing catalog preview must display an unavailable state rather than an
   unrelated picture. A richer collection preview and bot drafts are pending.
 
-The only SQL for the panel is a bounded SELECT against the existing native
+- `flygram.admin.v1/drop-preview/<gift_id>/<quantity>/<price>/<upgrade>/<starts_at>/<revision>`
+  reads the authenticated operator's proposed settings against one existing
+  visible native catalog gift. Price and quantity are integers from 1 through
+  2,147,483,647, matching web validation. Upgrade is 0 or 1 and is permitted
+  only with an eligible, non-exhausted published collectible revision.
+  Starts-at is 0 (immediate) or a strictly future UTC Unix timestamp in
+  seconds. Convert web-style UTC+5 input in the UI before calling.
+  Revision is 0 for the first preview; thereafter pass the exact response
+  revision (native catalog and collectible revision), which rejects stale
+  preview requests. Preview is an estimate, not approval or a publication
+  receipt; the API creates no server draft. It does not select from bot-only
+  draft assets or fetch media over a new URL. The status response advertises
+  this scoped operation with `can_preview_drops:true`.
+
+The only SQL for the panel is a bounded, read-only SELECT against the existing native
 catalog. This change includes no schema migrations or operations that mutate
 users, gifts, stock, balances, settings, or auth. It does not enable the
 panel on any running service.
@@ -50,7 +64,7 @@ command mode. Current sections from `admin.py:home_actions`:
 | Web actions | Android backend status / needed next |
 |---|---|
 | Users, analytics, logs, purchases, market | Pending dedicated per-resource read projections, redaction and auditing; no whole-table export |
-| Gifts, catalogue selection, exact preview, stock/price/schedule/upgrade preview, create drop, enable upgrade, stop/resume | Native publications read-only in this change. Drafts need a narrowly scoped authorized read projection from owner-side SQLite plus image permission. Writes need typed prepare/confirm actions bound to revision and actor. |
+| Gifts, catalogue selection, exact preview, stock/price/schedule/upgrade preview, create drop, enable upgrade, stop/resume | Native publications read-only in this change. Read-only form preview for existing visible native assets is implemented. Bot-only drafts need a narrowly scoped authorized read projection from owner-side SQLite plus image permission. Writes need typed prepare/confirm actions bound to revision and actor. |
 | Verifications, NFT usernames, bans, assign/remove SCAM/FAKE, SCAM reviews | Pending typed identity actions with consistent exact target checks, audit and explicit operator confirmation. |
 | Currency, mass compensation, post Stars | Pending idempotent, bound confirmation with balance/ledger invariants and audited receipts; not exposed. |
 | Restoration, recoverable deletion, permanent deletion, number moves, lookup by username | Pending strict target and permissions checks with separate irreversible-operation confirmation; not exposed. |
