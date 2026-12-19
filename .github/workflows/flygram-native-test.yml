@@ -1,0 +1,52 @@
+name: FlyGram 14.5 native acceptance
+on:
+  push:
+    branches: [codex/flygram-145]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: flygram_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: fixture
+        ports:
+          - 5432:5432
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: git submodule update --init server/mtproto
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/mtproto/go.mod
+          cache-dependency-path: server/mtproto/go.sum
+      - name: Reproduce pinned Docker patches and include integration tests
+        run: |
+          set -eu
+          sudo ln -s "$PWD/server/mtproto" /src
+          sed -n '/^COPY server\/patches\/patch_mtproto.py/,/^RUN go mod download/p' server/Dockerfile.mtproto | while read -r cmd args; do
+            case "$cmd" in
+              COPY) cp $args ;;
+              RUN) (cd /src && bash -ec "$args") ;;
+              *) exit 1 ;;
+            esac
+          done
+          cp server/patches/native*_test.go /src/internal/rpc/
+          for f in server/patches/fly*_test.go; do if [ -f "$f" ]; then cp "$f" /src/internal/store/postgres/; fi; done
+      - name: Build and exercise real PostgreSQL stores
+        working-directory: server/mtproto
+        env:
+          TELESRV_TEST_POSTGRES_DSN: postgres://postgres:fixture@localhost:5432/flygram_test?sslmode=disable
+          GOMEMLIMIT: 5GiB
+          CGO_ENABLED: '0'
+        run: |
+          go test -vet=off -p 2 ./internal/rpc ./internal/store/postgres -run 'TestFly|TestStarGiftLifecycleAggregatePostgres|TestTransferWalletGramMovesBothSides' -v
+          go build ./cmd/telesrv

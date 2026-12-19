@@ -2,7 +2,7 @@ name: FlyGram trade acceptance (isolated PostgreSQL)
 
 on:
   push:
-    branches: [dot/flygram-144-trade-ci]
+    branches: [codex/flygram-145]
     paths:
       - '.github/workflows/flygram-trade-acceptance.yml'
       - 'scripts/run_trade_acceptance.py'
