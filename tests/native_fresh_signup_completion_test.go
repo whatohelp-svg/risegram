@@ -4,6 +4,7 @@ import (
  "context"
  "errors"
  "os"
+ "strings"
  "testing"
  "time"
 
@@ -59,9 +60,9 @@ func TestFlyGramFreshVerifiedSignupCommit(t *testing.T) {
        t.Fatal("unexpected test native delivery")
     }
     if grant!=""{
-       exec("INSERT INTO flygram_relaunch.signup_grants VALUES ($1,$2,$3)",s.generation,grant,phone)
-       exec("INSERT INTO flygram_relaunch.signup_deliveries VALUES ($1,$2,$3,$4,$5)",
-         s.generation,issued.DeliveryID,grant,authKeyIDToInt64(from),issued.ExpiresAt)
+       if err:=s.RecordAcknowledgedDelivery(ctx,issued,grant,from);err!=nil{t.Fatal(err)}
+       if err:=s.RecordAcknowledgedDelivery(ctx,issued,grant,from);err!=nil{t.Fatal("exact persisted ack not idempotent")}
+       if err:=s.RecordAcknowledgedDelivery(ctx,issued,grant,[8]byte{123});err==nil{t.Fatal("delivery reassigned to unrelated key")}
     }
     if _,_,needs,err:=svc.SignIn(ctx,domain.Authorization{AuthKeyID:from},phone,hash,issued.Code);err!=nil||!needs{
        t.Fatalf("original OTP verification failed (code not printed): %v",err)
@@ -76,7 +77,7 @@ func TestFlyGramFreshVerifiedSignupCommit(t *testing.T) {
    t.Helper();var n int;if err:=pool.QueryRow(ctx,sql,args...).Scan(&n);err!=nil{t.Fatal(err)};return n
  }
  p:="79869997000"
- hash,issued:=prep(p,"qa-grant-1",a)
+ hash,issued:=prep(p,strings.Repeat("a",64),a)
  out,err:=signup(p,hash,a)
  if err!=nil||out.ID<=0{t.Fatalf("fresh real signup did not commit: %v",err)}
  if count("SELECT count(*) FROM authorizations WHERE user_id=$1 AND auth_key_id=$2",out.ID,authKeyIDToInt64(a))!=1||
@@ -87,14 +88,14 @@ func TestFlyGramFreshVerifiedSignupCommit(t *testing.T) {
       issued.DeliveryID);err!=nil||got.ID!=out.ID{t.Fatalf("idempotent resume failed: %v",err)}
  if _,err:=signup(p,hash,a);err==nil{t.Fatal("one-shot verification replay admitted")}
  p="79869997001"
- hash,_=prep(p,"qa-grant-2",a)
+ hash,_=prep(p,strings.Repeat("b",64),a)
  if _,err:=signup(p,hash,foreign);err==nil{t.Fatal("foreign native session bound")}
  if count("SELECT count(*) FROM users WHERE phone=$1",p)!=0{t.Fatal("failed proof leaked user")}
  p="79869997002"
  hash,_=prep(p,"",a)
  if _,err:=signup(p,hash,a);err==nil{t.Fatal("fresh range signup fell back without grant")}
  p="79869997003"
- hash,_=prep(p,"qa-grant-3",foreign)
+ hash,_=prep(p,strings.Repeat("c",64),foreign)
  exec("ALTER TABLE flygram_relaunch.signup_completions ADD CONSTRAINT fixture_rollback CHECK (phone<>'79869997003')")
  if _,err:=signup(p,hash,foreign);err==nil{t.Fatal("expected outbox constraint abort")}
  if count("SELECT count(*) FROM users WHERE phone=$1",p)!=0||
@@ -107,6 +108,12 @@ func TestFlyGramFreshVerifiedSignupCommit(t *testing.T) {
  if err!=nil||out.ID<=0||count("SELECT count(*) FROM flygram_relaunch.signup_completions")!=1{
    t.Fatal("original ordinary signup outside block changed")
  }
+ receipts,err:=s.PendingReceipts(ctx)
+ if err!=nil||len(receipts)!=1||receipts[0].Delivery!=issued.DeliveryID{t.Fatal("outbox relay saw an uncommitted or missing receipt")}
+ wrong:=receipts[0];wrong.User++
+ if err:=s.AckReceipt(ctx,wrong);err==nil{t.Fatal("mismatched ack changed receipt state")}
+ if err:=s.AckReceipt(ctx,receipts[0]);err!=nil{t.Fatalf("receipt ack: %v",err)}
+ if rows,err:=s.PendingReceipts(ctx);err!=nil||len(rows)!=0{t.Fatal("acknowledged receipt remained pending")}
  if _,err=s.CommitVerifiedSignup(ctx,domain.Authorization{AuthKeyID:a},domain.User{Phone:p},issued.DeliveryID);
      errors.Is(err,context.DeadlineExceeded)||err==nil{t.Fatal("out-of-range commit not strictly denied")}
 }

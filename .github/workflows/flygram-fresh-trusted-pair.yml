@@ -1,0 +1,86 @@
+name: FlyGram trusted private delivery and completion
+on:
+  push:
+    branches: [dot/flygram-fresh-trusted-pair]
+permissions:
+  contents: read
+jobs:
+  pg18-auth-completion:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: fixture
+          POSTGRES_PASSWORD: fixture-only
+          POSTGRES_DB: flygram_fresh
+        options: --health-cmd "pg_isready -U fixture -d flygram_fresh" --health-interval 5s --health-timeout 4s --health-retries 20
+        ports:
+        - 5432:5432
+    env:
+      FLYGRAM_NATIVE_COMPLETION_QA_DSN: postgresql://fixture:fixture-only@127.0.0.1:5432/flygram_fresh?sslmode=disable
+      GOMAXPROCS: "2"
+      GOGC: "50"
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-go@v5
+      with:
+        go-version: "1.26.11"
+        cache: false
+    - run: |
+        git init "$RUNNER_TEMP/gramsrv"
+        git -C "$RUNNER_TEMP/gramsrv" fetch --depth=1 https://github.com/iamxvbaba/gramsrv.git 18511c2227b3cf4f4006ea3fc63ac10910f55530
+        git -C "$RUNNER_TEMP/gramsrv" checkout --detach FETCH_HEAD
+        cp server/patches/flygram_fresh_signup_auth.go "$RUNNER_TEMP/gramsrv/internal/app/auth/flygram_fresh_signup.go"
+        cp server/patches/flygram_fresh_signup_postgres.go "$RUNNER_TEMP/gramsrv/internal/store/postgres/flygram_fresh_signup.go"
+        cp server/patches/flygram_fresh_signup_boot.go "$RUNNER_TEMP/gramsrv/cmd/telesrv/flygram_fresh_signup.go"
+        cp server/patches/flygram_fresh_ordinary_pipe.go "$RUNNER_TEMP/gramsrv/cmd/telesrv/flygram_fresh_ordinary_pipe.go"
+        cp server/patches/flygram_fresh_ack_store.go "$RUNNER_TEMP/gramsrv/internal/store/postgres/flygram_fresh_ack_store.go"
+        cp server/patches/flygram_fresh_v1_mac.go "$RUNNER_TEMP/gramsrv/internal/otpdelivery/webhook/flygram_fresh_v1_mac.go"
+        cp tests/native_fresh_trusted_pipe_test.go "$RUNNER_TEMP/gramsrv/cmd/telesrv/flygram_fresh_trusted_pipe_test.go"
+        cp tests/native_fresh_signup_completion_test.go "$RUNNER_TEMP/gramsrv/internal/store/postgres/flygram_fresh_signup_test.go"
+        python server/patches/flygram_fresh_signup_overlay.py "$RUNNER_TEMP/gramsrv"
+        export FLYGRAM_NATIVE_COMPLETION_QA_DDL="$PWD/server/patches/flygram_fresh_signup_receipts.sql"
+        cd "$RUNNER_TEMP/gramsrv"
+        go test ./internal/store/postgres -run '^TestFlyGramFreshVerifiedSignupCommit$' -count=1 -v -timeout=4m
+        go test ./cmd/telesrv -run '^TestTrustedFreshAckAndControlEnvelope
+ -v
+        go build -o "$RUNNER_TEMP/flygram-native-completion-qa" ./cmd/telesrv
+  python-private-bridge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: fixture
+          POSTGRES_PASSWORD: fixture-only
+          POSTGRES_DB: flygram_fence_qa
+        options: --health-cmd "pg_isready -U fixture -d flygram_fence_qa" --health-interval 5s --health-timeout 4s --health-retries 20
+        ports:
+        - 5432:5432
+    env:
+      FLYGRAM_QA_PG_DSN: postgresql://fixture:fixture-only@127.0.0.1:5432/flygram_fence_qa?sslmode=disable
+      GOMAXPROCS: "2"
+      GOGC: "50"
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+    - uses: actions/setup-go@v5
+      with:
+        go-version: "1.26.11"
+        cache: false
+    - run: pip install 'psycopg[binary]==3.2.12' aiohttp==3.12.15 aiogram==3.22.0
+    - run: |
+        git init "$RUNNER_TEMP/gramsrv"
+        git -C "$RUNNER_TEMP/gramsrv" fetch --depth=1 https://github.com/iamxvbaba/gramsrv.git 18511c2227b3cf4f4006ea3fc63ac10910f55530
+        git -C "$RUNNER_TEMP/gramsrv" checkout --detach FETCH_HEAD
+        mkdir -p "$RUNNER_TEMP/gramsrv/cmd/flygram-fence-qa"
+        cp tests/number_fence_fixture/main.go "$RUNNER_TEMP/gramsrv/cmd/flygram-fence-qa/"
+        (cd "$RUNNER_TEMP/gramsrv" && go run ./cmd/flygram-fence-qa)
+    - run: PYTHONPATH=. python -m unittest discover -s tests -p 'test_fresh_*.py' -v

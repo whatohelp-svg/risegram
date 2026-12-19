@@ -42,5 +42,14 @@ s=change(s,anchor,"""	if err := validateFreshCompletionBoot(ctx,cfg.PostgresDSN,
 anchor="\tauthService := auth.NewService(userStore, authzStore, codeStore, authKeyGetBatchStore, tempAuthKeyStore, cfg.DevAuthCode,"
 s=change(s,anchor,"""	freshSignup, err := freshCompletionStore(ctx,pool)
 	if err != nil {return err}
+	freshPipe, err := newNativeFreshBridge(pool,freshSignup,phoneCodeSender,
+		os.Getenv("FLYGRAM_FRESH_ORDINARY_OTP_URL"),os.Getenv("FLYGRAM_FRESH_ORDINARY_OTP_KEY"))
+	if err != nil {return err}
+	authPhoneSender := phoneCodeSender
+	if freshPipe != nil {authPhoneSender=freshPipe}
 """+anchor+"\n\tauth.WithFlyGramFreshSignupCommitter(freshSignup),")
+s=change(s,"\tauth.WithPhoneCodeDelivery(phoneCodeSender, cfg.PhoneCodeLength),",
+ "\tauth.WithPhoneCodeDelivery(authPhoneSender, cfg.PhoneCodeLength),")
+s=change(s,'\t\tOnServing: func(_ net.Addr) {\n\t\t\tlogger.Info("telesrv server ready",',
+ '\t\tOnServing: func(_ net.Addr) {\n\t\t\tfreshPipe.ListenReady(ctx)\n\t\t\tlogger.Info("telesrv server ready",')
 main.write_text(s)

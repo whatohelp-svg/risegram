@@ -1699,7 +1699,7 @@ async def start_api(bot, ready) -> web.AppRunner | None:
     if os.getenv("FLYGRAM_FRESH_START_ENABLED") == "1":
         from fresh_ordinary_runtime import install_if_enabled
         if not await install_if_enabled(app, old_path=config.DB_PATH, verify=_miniapp_telegram_id,
-                                        terms=terms_policy.RECEIPT_REVISION):
+                                        terms=terms_policy.RECEIPT_REVISION,bot=bot):
             log.warning("Fresh ordinary signup unmounted: dual authorization prerequisites not proved")
     app.add_routes([web.get(path, h_platform_portal) for path in PORTAL_FILES])
     web_dist = Path(__file__).with_name("web-dist")

@@ -189,6 +189,8 @@ def mount(app, *, origin, seals, journal, verify, clock=time.time):
         except (KeyError,ValueError,TypeError,sqlite3.Error,psycopg.Error,OSError):
             return answer(403,ok=False)
     async def page(_):
+        if not await seals.valid():
+            return web.Response(status=503,headers=CACHE)
         return web.Response(text=FORM,content_type="text/html",headers=CACHE | {
             "Content-Security-Policy":"default-src 'none'; script-src 'self' https://telegram.org; connect-src 'self'; form-action 'none'; base-uri 'none'"})
     async def script(_):
@@ -199,12 +201,11 @@ def mount(app, *, origin, seals, journal, verify, clock=time.time):
     app[READY_KEY]=FreshLauncherProof(origin,seals.valid,private_invite)
 
 
-async def install_if_enabled(app, *, old_path, verify, terms, env=None):
+async def install_if_enabled(app, *, old_path, verify, terms, bot=None, env=None):
     env=os.environ if env is None else env
     if env.get("FLYGRAM_FRESH_START_ENABLED")!="1" or env.get("FLYGRAM_CLEAN_RELAUNCH_BOOT")=="1":
         return False
-    bridge=app.get(NATIVE_BRIDGE_KEY)
-    if not isinstance(bridge,FreshNativeRegistrationBridge):
+    if bot is None:
         return False
     try:
         block=NumberBlock(env["FLYGRAM_FRESH_REALM_GENERATION"],env["FLYGRAM_FRESH_BLOCK_LOW"],env["FLYGRAM_FRESH_BLOCK_HIGH"])
@@ -213,10 +214,14 @@ async def install_if_enabled(app, *, old_path, verify, terms, env=None):
         dsn=env["FLYGRAM_OLD_NATIVE_SEAL_RO_DSN"]
         params=conninfo_to_dict(dsn)
         native_db=env["FLYGRAM_OLD_NATIVE_SEAL_DATABASE"]
+        key=env["FLYGRAM_FRESH_ORDINARY_OTP_KEY"]
+        registered_bot=int(env["FLYGRAM_FRESH_ORDINARY_BOT_ID"])
         old_path=Path(old_path).resolve(strict=True)
         if (not HOST.fullmatch(host) or not journal_dir.is_absolute() or
                 journal_dir.resolve(strict=True)!=journal_dir or params.get("sslmode")!="verify-full"
-                or not native_db or native_db=="flygram_fresh" or params.get("dbname")!=native_db):
+                or not native_db or native_db=="flygram_fresh" or params.get("dbname")!=native_db
+                or len(key.encode())<32 or key!=key.strip() or key==env.get("MTPROTO_OTP_SECRET","").strip()
+                or registered_bot<=0 or bot.id!=registered_bot):
             return False
         journal_path=journal_dir/"flygram-fresh-ordinary.sqlite3"
         if journal_path==old_path or (journal_path.exists() and journal_path.samefile(old_path)):
@@ -232,11 +237,20 @@ async def install_if_enabled(app, *, old_path, verify, terms, env=None):
         async def remote():
             return await asyncio.to_thread(read_pg)
 
-        pair=OldSealPair(block,old_path,native_db=native_db,read_native=remote,bridge=bridge)
-        if not await pair.valid():
+        old_pair=OldSealPair(block,old_path,native_db=native_db,read_native=remote)
+        if not await old_pair.valid():
+            return False
+        current=await bot.get_me(request_timeout=4)
+        if current.id!=registered_bot or (current.username or "").lower()!="flygramauthbot":
             return False
         journal=FreshEnrollment(journal_path,block,terms)
-        mount(app,origin="https://"+host,seals=pair,journal=journal,verify=verify)
+        from fresh_ordinary_bridge import PrivateFreshBridge
+        bridge=PrivateFreshBridge(journal,bot,key.encode())
+        public_gate=OldSealPair(block,old_path,native_db=native_db,read_native=remote,
+                                bridge=FreshNativeRegistrationBridge(bridge.verify))
+        bridge.mount(app,old_pair)
+        mount(app,origin="https://"+host,seals=public_gate,journal=journal,verify=verify)
         return True
-    except (OSError,KeyError,ValueError,sqlite3.Error,psycopg.Error,TypeError):
+    except Exception:
+        # A fresh bridge misconfiguration never halts the incumbent bot.
         return False

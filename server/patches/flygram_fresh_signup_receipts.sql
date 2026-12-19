@@ -22,6 +22,7 @@ CREATE TABLE flygram_relaunch.signup_completions(
  grant_id text NOT NULL, delivery_id text NOT NULL,
  native_user_id bigint NOT NULL UNIQUE CHECK(native_user_id>0),
  phone text NOT NULL, auth_key_id bigint NOT NULL, completed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ relayed_at timestamptz,
  PRIMARY KEY(generation,grant_id), UNIQUE(generation,delivery_id), UNIQUE(generation,phone),
  FOREIGN KEY(generation,grant_id,delivery_id) REFERENCES flygram_relaunch.signup_deliveries(generation,grant_id,delivery_id)
 );
