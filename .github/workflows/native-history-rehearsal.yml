@@ -46,7 +46,7 @@ jobs:
         run: |
           set -eu
           test "$(git -C upstream rev-parse HEAD)" = "18511c2227b3cf4f4006ea3fc63ac10910f55530"
-          cp rehearsals/native_history_reset/history_rehearsal_test.go upstream/internal/store/postgres/flygram_history_rehearsal_test_test.go
+          cp rehearsals/native_history_reset/history_rehearsal_test.go upstream/internal/store/postgres/flygram_history_rehearsal_test.go
       - name: Verify history rules against fresh synthetic PostgreSQL
         working-directory: upstream
         env:
@@ -54,5 +54,7 @@ jobs:
         shell: bash
         run: |
           set -eu
-          go test ./internal/store/postgres -run '^(TestFlyGramSyntheticHistoryReset|TestChannelStoreDeleteHistoryForEveryoneBatchesHugeMaxID)$' -count=1 -timeout=6m
+          go test -v ./internal/store/postgres -run '^TestFlyGramSyntheticHistoryReset -count=1 -timeout=6m
+          go test -v ./internal/rpc -run '^TestChannelsDeleteHistoryForEveryoneDrainsBatchesAndKeepsDialogVisible$' -count=1 -timeout=4m
+ -count=1 -timeout=6m
           go test ./internal/rpc -run '^TestChannelsDeleteHistoryForEveryoneDrainsBatchesAndKeepsDialogVisible$' -count=1 -timeout=4m

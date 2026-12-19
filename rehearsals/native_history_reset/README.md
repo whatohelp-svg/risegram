@@ -15,8 +15,9 @@ It tests unauthorized clear rejection, a distinct non-kept native soft-delete,
 both-sided private mailbox revoke after an earlier one-sided clear, two durable
 same-account authorization bindings, an untouched ordinary gift and its protected
 service-conversation reference, exact pre-existing Stars receipts and balance,
-and pre-existing audit rows. Upstream tests cover more than one delete batch and
-RPC fanout. Durable authorization rows are tested, not current Android device
+and pre-existing audit rows. It seeds 1,002 messages via native send, asserts a
+bounded first page and multiple delete batches; a separate pinned RPC test covers
+fanout. Durable authorization rows are tested, not current Android device
 sessions. The synthetic test is not a full patched application or a live-client
 smoke test.
 

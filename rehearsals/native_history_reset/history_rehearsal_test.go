@@ -20,7 +20,7 @@ func TestFlyGramSyntheticHistoryReset(t *testing.T) {
 		t.Fatal("requires the isolated history rehearsal PostgreSQL service")
 	}
 	pool := testPool(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 	suffix := randomSuffix(t)
 	// The entire dedicated localhost database is discarded by the CI runner.
@@ -38,10 +38,11 @@ func TestFlyGramSyntheticHistoryReset(t *testing.T) {
 		aliases   []string
 		members   []domain.ChannelMember
 		beforePts int
+		messageCount int
 		auditMaxID int64
 		auditBefore string
 	}
-	makeKept := func(name string, aliases []string, broadcast bool) kept {
+	makeKept := func(name string, aliases []string, broadcast bool, messageCount int) kept {
 		t.Helper()
 		created, err := channels.CreateChannel(ctx, domain.CreateChannelRequest{
 			CreatorUserID: owner.ID, Title: name, Broadcast: broadcast, Megagroup: !broadcast,
@@ -50,7 +51,7 @@ func TestFlyGramSyntheticHistoryReset(t *testing.T) {
 		if err != nil {
 			t.Fatalf("create kept fixture: %v", err)
 		}
-		k := kept{id: created.Channel.ID, access: created.Channel.AccessHash, aliases: aliases}
+		k := kept{id: created.Channel.ID, access: created.Channel.AccessHash, aliases: aliases, messageCount: messageCount}
 		if _, err := channels.UpdateUsername(ctx, domain.UpdateChannelUsernameRequest{
 			UserID: owner.ID, ChannelID: k.id, Username: aliases[0],
 		}); err != nil {
@@ -68,7 +69,7 @@ func TestFlyGramSyntheticHistoryReset(t *testing.T) {
 		}); err != nil {
 			t.Fatalf("assign fixture moderator: %v", err)
 		}
-		for i := 0; i < 3; i++ {
+		for i := 0; i < messageCount; i++ {
 			if _, err := channels.SendChannelMessage(ctx, domain.SendChannelMessageRequest{
 				UserID: owner.ID, ChannelID: k.id, RandomID: int64(301 + i), Message: "old fixture history", Date: when + 2 + i,
 			}); err != nil {
@@ -90,8 +91,8 @@ FROM channel_admin_log_events a WHERE a.channel_id=$1`, k.id).Scan(&k.auditMaxID
 		}
 		return k
 	}
-	group := makeKept("Kept fictional supergroup", []string{"fixturechat" + suffix, "fixturegroup" + suffix}, false)
-	broadcast := makeKept("Kept fictional broadcast", []string{"fixturenews" + suffix}, true)
+	group := makeKept("Kept fictional supergroup", []string{"fixturechat" + suffix, "fixturegroup" + suffix}, false, domain.MaxDeleteHistoryBatch+2)
+	broadcast := makeKept("Kept fictional broadcast", []string{"fixturenews" + suffix}, true, 3)
 	if group.id == broadcast.id {
 		t.Fatal("retained fixtures must have distinct peer IDs")
 	}
@@ -119,7 +120,31 @@ FROM channel_admin_log_events a WHERE a.channel_id=$1`, k.id).Scan(&k.auditMaxID
 	if err != nil {
 		t.Fatalf("seed protected gift-linked message: %v", err)
 	}
-	revisionID, giftID := ratingTestCatalogRevision(t, pool)
+	// Use the same native catalog creation as upstream but omit its individual
+	// teardown: catalog/revision references are cyclic and the whole synthetic
+	// database is already destroyed by CI.
+	docID := time.Now().UnixNano() & 0x7fffffffffffffff
+	entry, err := NewStarGiftStore(pool).CreateCatalogRevision(ctx, domain.StarGiftCatalogWrite{
+		Stars: 50, ConvertStars: 50, Enabled: true,
+		Document: domain.Document{
+			ID: docID, AccessHash: docID + 1, MimeType: "application/x-tgsticker", Size: 4, DCID: 2,
+			Attributes: []domain.DocumentAttribute{{Kind: domain.DocAttrSticker}},
+		},
+		Blob: postgresTestBlob("doc:"+fmt.Sprint(docID), "history-protected-gift", 4, "application/x-tgsticker"),
+		Animation: domain.StarGiftAnimation{
+			JSON: []byte(`{"v":"5.7","w":512,"h":512,"fr":30,"ip":0,"op":30,"layers":[{}]}`),
+			SHA256: make([]byte, 32), SourceFormat: domain.StarGiftAnimationTGS, Width: 512, Height: 512,
+		},
+		Actor: "test", CommandID: "history-protected-gift-" + suffix,
+	})
+	if err != nil {
+		t.Fatalf("create fixture catalog revision: %v", err)
+	}
+	giftID := entry.Gift.ID
+	var revisionID int64
+	if err := pool.QueryRow(ctx, `SELECT id FROM star_gift_catalog_revisions WHERE gift_id=$1 ORDER BY revision DESC LIMIT 1`, giftID).Scan(&revisionID); err != nil {
+		t.Fatalf("lookup fixture catalog revision: %v", err)
+	}
 	giftRef := domain.SavedStarGiftRef{
 		Owner: domain.Peer{Type: domain.PeerTypeUser, ID: owner.ID}, MsgID: protected.RecipientMessage.ID,
 	}
@@ -149,13 +174,36 @@ VALUES ('user',$1,$2,$3,0,$4,'active',false) RETURNING id`, owner.ID, giftRef.Ms
 		}); !errors.Is(err, domain.ErrChannelAdminRequired) {
 			t.Fatalf("unprivileged clear not rejected: %v", err)
 		}
-		res, err := channels.DeleteChannelHistory(ctx, domain.DeleteChannelHistoryRequest{
-			UserID: owner.ID, ChannelID: k.id, ForEveryone: true, Date: when + 11,
-		})
-		if err != nil || res.Offset != 0 || len(res.DeletedIDs) < 3 || res.Channel.TopMessageID != 1 || res.Event.Pts <= k.beforePts {
-			t.Fatalf("fixture history did not clear through native API: offset=%d deleted=%d top=%d pts=%d err=%v",
-				res.Offset, len(res.DeletedIDs), res.Channel.TopMessageID, res.Event.Pts, err)
+		lastPTS, rounds, deleted := k.beforePts, 0, 0
+		for {
+			rounds++
+			if rounds > 5 {
+				t.Fatal("native channel clear did not converge")
+			}
+			res, err := channels.DeleteChannelHistory(ctx, domain.DeleteChannelHistoryRequest{
+				UserID: owner.ID, ChannelID: k.id, ForEveryone: true, Date: when + k.messageCount + 20 + rounds,
+			})
+			if err != nil || len(res.DeletedIDs) == 0 || res.Event.Pts <= lastPTS {
+				t.Fatalf("native history round %d: offset=%d deleted=%d pts=%d err=%v",
+					rounds, res.Offset, len(res.DeletedIDs), res.Event.Pts, err)
+			}
+			if rounds == 1 && k.messageCount > domain.MaxDeleteHistoryBatch &&
+				(res.Offset != 1 || len(res.DeletedIDs) != domain.MaxDeleteHistoryBatch) {
+				t.Fatalf("expected bounded first page: offset=%d deleted=%d", res.Offset, len(res.DeletedIDs))
+			}
+			deleted += len(res.DeletedIDs)
+			lastPTS = res.Event.Pts
+			if res.Offset == 0 {
+				if res.Channel.TopMessageID != 1 {
+					t.Fatalf("kept top after clear = %d, want genesis", res.Channel.TopMessageID)
+				}
+				break
+			}
 		}
+		if deleted < k.messageCount || (k.messageCount > domain.MaxDeleteHistoryBatch && rounds < 2) {
+			t.Fatalf("history coverage incomplete: sent=%d deleted=%d rounds=%d", k.messageCount, deleted, rounds)
+		}
+		t.Logf("cleared fixture peer: native sends=%d deleted=%d rounds=%d", k.messageCount, deleted, rounds)
 		for _, alias := range k.aliases {
 			resolved, found, err := channels.ResolvePublicChannelUsername(ctx, viewer.ID, alias)
 			if err != nil || !found || resolved.ID != k.id || resolved.AccessHash != k.access {
