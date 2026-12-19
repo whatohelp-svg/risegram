@@ -1,0 +1,17 @@
+name: Fresh owner Mini App synthetic proof
+on:
+  push:
+    branches: [dot/flygram-fresh-owner-miniapp-qa]
+permissions:
+  contents: read
+jobs:
+  loopback:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+    - run: pip install aiohttp==3.12.15
+    - run: PYTHONPATH=. python -m unittest discover -s tests -p test_fresh_owner_miniapp.py -v
