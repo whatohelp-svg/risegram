@@ -1,0 +1,31 @@
+name: Owned FlyGram fresh owner pilot overlay
+on:
+  push:
+    branches: [dot/flygram-fresh-owner-production-shaped]
+permissions:
+  contents: read
+jobs:
+  host-source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+    - run: pip install aiohttp==3.12.15 aiogram==3.22.0 'psycopg[binary]==3.2.12'
+    - run: PYTHONPATH=. python -m unittest discover -s tests -p 'test_fresh_owner_*.py' -v
+  native-overlay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    steps:
+    - uses: actions/checkout@v4
+    - run: docker build --target build-base -f server/Dockerfile.mtproto -t flygram-pilot-owned-overlay .
+    - run: |
+        docker run --rm --entrypoint /bin/sh -e GOGC=30 -e GOMEMLIMIT=2200MiB -e GOMAXPROCS=2 \
+          -v "$PWD/tests/native_fresh_owner_pilot_test.go:/fixture.go:ro" flygram-pilot-owned-overlay -ec '
+            cd /src
+            cp /fixture.go cmd/telesrv/flygram_fresh_owner_pilot_test.go
+            go test -p=1 -vet=off -v ./cmd/telesrv -run "^TestFreshPilotDefaultAndOwnerOnly$" -count=1 -timeout=8m
+            go build -p=1 -trimpath -o /tmp/telesrv ./cmd/telesrv
+          '
