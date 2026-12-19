@@ -1,0 +1,25 @@
+name: Same-bot drain synthetic readiness
+on:
+  push:
+    branches: [dot/flygram-old-payment-drain]
+    paths:
+      - 'bot.py'
+      - 'payment_drain.py'
+      - 'tests/test_payment_drain.py'
+      - 'tests/payment_drain_readiness_fixture.py'
+      - '.github/workflows/flygram-old-payment-drain.yml'
+permissions:
+  contents: read
+jobs:
+  synthetic-drain:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m py_compile bot.py payment_drain.py tests/test_payment_drain.py tests/payment_drain_readiness_fixture.py
+      - run: python -m unittest discover -s tests -p test_payment_drain.py -v

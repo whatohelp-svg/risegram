@@ -674,6 +674,9 @@ async def cb_profile(call: CallbackQuery, user: dict):
 
 
 async def send_stars_invoice(bot: Bot, chat_id: int, *, title: str, description: str, payload: str, stars: int, label: str):
+    from payment_drain import old_payment_drain_active
+    if old_payment_drain_active():
+        raise economy.WalletError("Новые счета временно недоступны.")
     import terms_policy
     # All callers pass an explicit local account ID, not a delivery chat.
     linked=await db.get_user(chat_id)
@@ -1571,6 +1574,9 @@ async def invoice_account(chat_id: int, payload: str):
 
 @router.pre_checkout_query()
 async def on_pre_checkout(q: PreCheckoutQuery, ledger_ready: asyncio.Event | None = None):
+    from payment_drain import old_payment_drain_active
+    if old_payment_drain_active():
+        return await q.answer(ok=False, error_message="Новые оплаты временно недоступны.")
     if ledger_ready is not None and not ledger_ready.is_set():
         return await q.answer(ok=False, error_message="Оплата временно недоступна. Попробуйте позже.")
     # На техработах оплату не принимаем: pre_checkout не проходит через GuardMiddleware, поэтому проверяем здесь.
