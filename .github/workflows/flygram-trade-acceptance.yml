@@ -1,0 +1,30 @@
+name: FlyGram trade acceptance (isolated PostgreSQL)
+
+on:
+  push:
+    branches: [dot/flygram-144-trade-ci]
+    paths:
+      - '.github/workflows/flygram-trade-acceptance.yml'
+      - 'scripts/run_trade_acceptance.py'
+      - 'tests/test_native_trades.py'
+      - 'native_trades.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  isolated-trade-fixtures:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install isolated fixture dependencies
+        run: python -m pip install 'pgserver==0.1.4' 'psycopg[binary]==3.3.10'
+      - name: Run rollback, concurrency and idempotency acceptance checks
+        run: python scripts/run_trade_acceptance.py
