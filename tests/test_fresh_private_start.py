@@ -96,7 +96,9 @@ class LauncherTests(unittest.IsolatedAsyncioTestCase):
         router.message.register(env["cmd_start"],F.text.startswith("/start"))
         router.pre_checkout_query.register(env["on_pre_checkout"])
         self.dp.include_router(router)
-        self.proof=FreshLauncherProof(ORIGIN,self.launch_ready.is_set)
+        async def synthetic_ticket(uid):
+            return ORIGIN+PATH+"#reg="+"a"*43
+        self.proof=FreshLauncherProof(ORIGIN,self.launch_ready.is_set,synthetic_ticket)
 
     async def feed(self,kind,inner,*,proof=True):
         raw={"update_id":len(self.ui)+1,kind:inner}
@@ -125,7 +127,7 @@ class LauncherTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.ui),1)
         import json
         button=json.loads(self.ui[0][1]["reply_markup"])["inline_keyboard"][0][0]
-        self.assertEqual(button["web_app"]["url"],ORIGIN+PATH)
+        self.assertEqual(button["web_app"]["url"],ORIGIN+PATH+"#reg="+"a"*43)
         self.launch_ready.clear()
         self.launcher.last.clear()
         await self.command(COMMAND)

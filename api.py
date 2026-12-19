@@ -14,6 +14,7 @@ import html
 import json
 import logging
 import math
+import os
 import secrets
 import sqlite3
 from urllib.parse import parse_qsl
@@ -1695,6 +1696,11 @@ async def start_api(bot, ready) -> web.AppRunner | None:
     app.router.add_post("/api/privacy/request-erasure", h_request_erasure)
     for path in PUBLIC_DOCUMENTS:
         app.router.add_get(path, terms_policy.page)
+    if os.getenv("FLYGRAM_FRESH_START_ENABLED") == "1":
+        from fresh_ordinary_runtime import install_if_enabled
+        if not await install_if_enabled(app, old_path=config.DB_PATH, verify=_miniapp_telegram_id,
+                                        terms=terms_policy.RECEIPT_REVISION):
+            log.warning("Fresh ordinary signup unmounted: dual authorization prerequisites not proved")
     app.add_routes([web.get(path, h_platform_portal) for path in PORTAL_FILES])
     web_dist = Path(__file__).with_name("web-dist")
     if web_dist.is_dir():

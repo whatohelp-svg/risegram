@@ -1,6 +1,7 @@
 """Opt-in private same-bot launcher. No poller, old DB or payment handling."""
 from dataclasses import dataclass
-from typing import Callable
+from typing import Awaitable, Callable
+import inspect
 import re
 import time
 from collections import OrderedDict
@@ -16,14 +17,15 @@ LIMIT = 4096
 class FreshLauncherProof:
     """Injected only by a mounted fresh grant endpoint after its readiness proof."""
     origin: str
-    ready: Callable[[], bool]
+    ready: Callable[[], bool | Awaitable[bool]]
+    invite: Callable[[int], Awaitable[str | None]] | None = None
 
 
 def verified_proof(app, env):
     if env.get("FLYGRAM_FRESH_START_ENABLED")!="1" or app is None:
         return None
     proof=app.get(READY_KEY)
-    if not isinstance(proof,FreshLauncherProof):
+    if not isinstance(proof,FreshLauncherProof) or proof.invite is None:
         return None
     local=env.get("RAILWAY_PUBLIC_DOMAIN","").strip().lower()
     if not re.fullmatch(r"[a-z0-9]+(?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9]+(?:[a-z0-9-]*[a-z0-9])?)+",local):
@@ -64,14 +66,23 @@ class FreshPrivateStart:
         self.last.move_to_end(user)
         if len(self.last)>LIMIT:
             self.last.popitem(last=False)
+        url = None
         try:
-            launchable = isinstance(proof,FreshLauncherProof) and proof.ready()
+            if isinstance(proof,FreshLauncherProof) and proof.invite is not None:
+                availability = proof.ready()
+                if inspect.isawaitable(availability):
+                    availability = await availability
+                if availability is True:
+                    candidate = await proof.invite(user)
+                    if (isinstance(candidate,str) and candidate.startswith(proof.origin+PATH+"#reg=")
+                            and candidate == proof.origin+PATH+"#reg="+candidate.rsplit("=",1)[-1]
+                            and re.fullmatch(r"[A-Za-z0-9_-]{43}",candidate.rsplit("=",1)[-1])):
+                        url=candidate
         except Exception:
-            launchable = False
-        if not launchable:
+            pass
+        if url is None:
             await event.answer("Новая регистрация FlyGram пока недоступна.")
             return True
-        url=proof.origin+PATH
         keyboard=InlineKeyboardMarkup(inline_keyboard=[[
             InlineKeyboardButton(text="Начать новую регистрацию FlyGram",
                                 web_app=WebAppInfo(url=url))

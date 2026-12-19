@@ -1,0 +1,44 @@
+name: FlyGram ordinary registration candidate integration
+on:
+  push:
+    branches: [dot/flygram-fresh-ordinary-combined]
+permissions:
+  contents: read
+jobs:
+  sqlite-and-postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: fixture
+          POSTGRES_PASSWORD: fixture-only
+          POSTGRES_DB: flygram_fence_qa
+        options: --health-cmd "pg_isready -U fixture -d flygram_fence_qa" --health-interval 5s --health-timeout 4s --health-retries 20
+        ports:
+        - 5432:5432
+    env:
+      FLYGRAM_QA_PG_DSN: postgresql://fixture:fixture-only@127.0.0.1:5432/flygram_fence_qa?sslmode=disable
+      GOMAXPROCS: "2"
+      GOGC: "50"
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+    - uses: actions/setup-go@v5
+      with:
+        go-version: "1.26.11"
+        cache: false
+    - run: pip install 'psycopg[binary]==3.2.12' aiohttp==3.12.15 aiogram==3.22.0
+    - run: |
+        git init "$RUNNER_TEMP/gramsrv"
+        git -C "$RUNNER_TEMP/gramsrv" fetch --depth=1 https://github.com/iamxvbaba/gramsrv.git 18511c2227b3cf4f4006ea3fc63ac10910f55530
+        git -C "$RUNNER_TEMP/gramsrv" checkout --detach FETCH_HEAD
+        mkdir -p "$RUNNER_TEMP/gramsrv/cmd/flygram-fence-qa"
+        cp tests/number_fence_fixture/main.go "$RUNNER_TEMP/gramsrv/cmd/flygram-fence-qa/"
+        (cd "$RUNNER_TEMP/gramsrv" && go run ./cmd/flygram-fence-qa)
+    - run: PYTHONPATH=. python -m unittest discover -s tests -p 'test_fresh_*.py' -v
