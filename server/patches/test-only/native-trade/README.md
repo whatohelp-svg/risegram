@@ -30,3 +30,12 @@ This establishes concurrency of final approvals for one fixture offer. It does
 not validate production actor extraction, creation/edit/cancellation API,
 offer expiry, approval proof binding, or interaction with competing native
 wallet and gift operations across different offers. Do not deploy this code.
+
+The proposal slice keeps immutable PostgreSQL draft rows (ownership occurrence
+and GRAM terms bound to a revision). It proves creation retries, edit and
+cancellation authorization, cancellation replay, stale/late refusal, and
+that only the immutable approved revision settles. The separate native-router
+checkpoint uses the pinned router's currentUserID and actual auth key/session
+context accessors, with synthetic transport contexts, to reject actor IDs in
+a request. No production actor-transport route or screen is wired, and the
+router test does not perform real MTProto authentication.

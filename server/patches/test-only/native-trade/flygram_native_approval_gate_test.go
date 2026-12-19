@@ -64,11 +64,11 @@ func flyGramFixtureApprove(pool *pgxpool.Pool, enabled bool, tradeID string, set
 		defer tx.Rollback(ctx)
 		var a, b int64
 		var rev int32
-		var aa, ba bool
+		var aa, ba, cancelled bool
 		var receipt string
 		err = tx.QueryRow(ctx,
-			"SELECT actor_a,actor_b,revision,approved_a,approved_b,receipt FROM flygram_native_trade_gate_fixture WHERE id=$1 AND $2 IN (actor_a,actor_b) FOR UPDATE",
-			tradeID, actor).Scan(&a, &b, &rev, &aa, &ba, &receipt)
+			"SELECT actor_a,actor_b,revision,approved_a,approved_b,receipt,cancelled FROM flygram_native_trade_gate_fixture WHERE id=$1 AND $2 IN (actor_a,actor_b) FOR UPDATE",
+			tradeID, actor).Scan(&a, &b, &rev, &aa, &ba, &receipt, &cancelled)
 		if errors.Is(err, pgx.ErrNoRows) {
 			w.WriteHeader(http.StatusNotFound)
 			return
@@ -77,7 +77,7 @@ func flyGramFixtureApprove(pool *pgxpool.Pool, enabled bool, tradeID string, set
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
-		if rev != body.Revision {
+		if cancelled || rev != body.Revision {
 			w.WriteHeader(http.StatusConflict)
 			return
 		}
@@ -115,15 +115,33 @@ func flyGramNativeApprovalGateFixture(t *testing.T, ctx context.Context, pool *p
 	t.Helper()
 	origin, target := giftReq.ActorUserID, giftReq.To.ID
 	tradeID := "gate-" + giftReq.CommandKey
-	if _, err := pool.Exec(ctx, "CREATE TABLE flygram_native_trade_gate_fixture (id text PRIMARY KEY, actor_a bigint NOT NULL, actor_b bigint NOT NULL, revision int NOT NULL, approved_a bool NOT NULL DEFAULT false, approved_b bool NOT NULL DEFAULT false, receipt text NOT NULL DEFAULT '')"); err != nil {
+	if err := installFlyGramFixtureDrafts(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _, _ = pool.Exec(context.Background(), "DROP TABLE IF EXISTS flygram_native_trade_gate_fixture") })
-	if _, err := pool.Exec(ctx, "INSERT INTO flygram_native_trade_gate_fixture(id,actor_a,actor_b,revision) VALUES($1,$2,$3,1)", tradeID, origin, target); err != nil {
-		t.Fatal(err)
-	}
-
+	t.Cleanup(func() { _, _ = pool.Exec(context.Background(), "DROP TABLE IF EXISTS flygram_native_trade_draft_fixture,flygram_native_trade_gate_fixture") })
 	const gramUnits int64 = 7
+	oldDraft := flyGramNativeDraft{uniqueID, int64(giftReq.Ref.MsgID), gramUnits-1}
+	newDraft := flyGramNativeDraft{uniqueID, int64(giftReq.Ref.MsgID), gramUnits}
+	for range 2 {
+		if err := createFlyGramFixtureProposal(ctx, pool, tradeID, origin, target, oldDraft); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := createFlyGramFixtureProposal(ctx, pool, tradeID, origin, target, newDraft); !errors.Is(err, errFlyGramFixtureConflict) {
+		t.Fatalf("changed terms reused a proposal-creation identity: %v", err)
+	}
+	if err := changeFlyGramFixtureProposal(ctx, pool, tradeID, target+1000000, 1, &newDraft); !errors.Is(err, errFlyGramFixtureMissing) {
+		t.Fatalf("nonparticipant changed offer: %v", err)
+	}
+	cancelledID := "cancelled-" + tradeID
+	if err := createFlyGramFixtureProposal(ctx, pool, cancelledID, origin, target, oldDraft); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := changeFlyGramFixtureProposal(ctx, pool, cancelledID, target, 1, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
 	f := newAuthorizedWalletTransferStore(t, pool, NewMessageStore(pool))
 	walletReq, err := f.prepare(ctx, domain.WalletGramTransferRequest{
 		FromUserID: origin, ToUserID: target, AmountNanoton: gramUnits,
@@ -167,8 +185,9 @@ func flyGramNativeApprovalGateFixture(t *testing.T, ctx context.Context, pool *p
 	abort.Store(true)
 	settle := func(ctx context.Context, tx pgx.Tx, revision int) (string, error) {
 		calls.Add(1)
-		if revision != 2 {
-			return "", fmt.Errorf("fixture terms are only authorized for revision 2")
+		terms, err := loadFlyGramFixtureDraft(ctx, tx, tradeID, int32(revision))
+		if err != nil || terms != newDraft || revision != 2 {
+			return "", fmt.Errorf("fixture settlement intent is not the approved immutable revision: %v", err)
 		}
 		messages := NewMessageStore(tx)
 		gs := *lifecycle
@@ -218,11 +237,19 @@ func flyGramNativeApprovalGateFixture(t *testing.T, ctx context.Context, pool *p
 	}
 	expect(post(flyGramFixtureApprove(pool, false, tradeID, settle), origin, "{\"revision\":1}"), http.StatusNotFound)
 	expect(post(on, 0, "{\"revision\":1}"), http.StatusUnauthorized)
+	expect(post(flyGramFixtureApprove(pool, true, cancelledID, settle), origin, "{\"revision\":1}"), http.StatusConflict)
 	expect(post(on, target+1000000, "{\"revision\":1}"), http.StatusNotFound)
 	expect(post(on, origin, "{\"revision\":1,\"actor\":999}"), http.StatusBadRequest)
 	expect(post(on, origin, "{\"revision\":1}"), http.StatusAccepted)
-	if _, err := pool.Exec(ctx, "UPDATE flygram_native_trade_gate_fixture SET revision=2,approved_a=false,approved_b=false WHERE id=$1", tradeID); err != nil {
+	if err := changeFlyGramFixtureProposal(ctx, pool, tradeID, target, 1, &newDraft); err != nil {
 		t.Fatal(err)
+	}
+	if err := changeFlyGramFixtureProposal(ctx, pool, tradeID, origin, 1, nil); !errors.Is(err, errFlyGramFixtureConflict) {
+		t.Fatalf("late cancel accepted a stale revision: %v", err)
+	}
+	var oldAmount, revisionRows int64
+	if err := pool.QueryRow(ctx, "SELECT (SELECT gram_units FROM flygram_native_trade_draft_fixture WHERE id=$1 AND revision=1),(SELECT count(*) FROM flygram_native_trade_draft_fixture WHERE id=$1)", tradeID).Scan(&oldAmount, &revisionRows); err != nil || oldAmount != oldDraft.gramUnits || revisionRows != 2 {
+		t.Fatalf("edit overwrote the old revision or inserted extra rows: %d %d %v", oldAmount, revisionRows, err)
 	}
 	expect(post(on, target, "{\"revision\":1}"), http.StatusConflict)
 	expect(post(on, target, "{\"revision\":2}"), http.StatusAccepted)
@@ -276,6 +303,9 @@ func flyGramNativeApprovalGateFixture(t *testing.T, ctx context.Context, pool *p
 	if first.Body.String() == "" || first.Body.String() != second.Body.String() || calls.Load() != 2 {
 		t.Fatalf("duplicate did not replay original receipt once: %q %q calls=%d", first.Body.String(), second.Body.String(), calls.Load())
 	}
+	if err := changeFlyGramFixtureProposal(ctx, pool, tradeID, target, 2, nil); !errors.Is(err, errFlyGramFixtureConflict) {
+		t.Fatalf("late cancellation accepted a completed trade: %v", err)
+	}
 	after := snapshot()
 	if after[0] != target || after[1] != target || after[2] <= 0 ||
 		after[3] != before[3]-gramUnits || after[4] != before[4]+gramUnits ||
@@ -287,5 +317,5 @@ func flyGramNativeApprovalGateFixture(t *testing.T, ctx context.Context, pool *p
 	if err != nil || !found || gift.ID != savedID {
 		t.Fatalf("committed owner-side ref not found: %+v %v %v", gift, found, err)
 	}
-	t.Log("fixture approval entry point denied disabled/stale/untrusted requests, rolled back a failed final approval, then committed gift, GRAM and a single replayable receipt under simultaneous approval calls")
+	t.Log("fixture immutable create/edit/cancel preserved revision history and denied stale or cancelled approval; native gift, GRAM and receipt rolled back on failure and committed once under simultaneous approvals")
 }

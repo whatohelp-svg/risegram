@@ -33,5 +33,6 @@ text = fixture.read_text(encoding="utf-8")
 if text.count(anchor) != 1:
     raise RuntimeError("pinned native fixture checkpoint changed")
 fixture.write_text(text.replace(anchor, hook + anchor, 1), encoding="utf-8")
-for name in ("flygram_native_trade_fixture_test.go", "flygram_native_approval_gate_test.go"):
+for name in ("flygram_native_trade_fixture_test.go", "flygram_native_approval_gate_test.go", "flygram_native_draft_fixture_test.go"):
     shutil.copyfile(here / name, dest / name)
+shutil.copyfile(here / "flygram_native_trade_actor_test.go", root / "internal/rpc/flygram_native_trade_actor_test.go")
