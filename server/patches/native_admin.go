@@ -11,10 +11,17 @@ import (
 	"github.com/iamxvbaba/td/tg"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.uber.org/zap"
+	"telesrv/internal/domain"
 )
 
 const flyAdminPrefix = "flygram.admin.v1/"
 const flyAdminPageSize = 20
+
+const (
+	flyAdminPreviewMaxFileRef = 512
+	flyAdminPreviewMaxDCID    = 65535
+	flyAdminPreviewMIME       = "application/x-tgsticker"
+)
 
 var flyAdmin struct {
 	owners [2]int64
@@ -83,13 +90,37 @@ func flyAdminRequest(path string) (view string, before int64, ok bool) {
 }
 
 type flyAdminDrop struct {
-	GiftID      string `json:"gift_id"`
-	Title       string `json:"title"`
-	Price       int64  `json:"price_stars"`
-	Supply      int64  `json:"supply_total"`
-	Remaining   int64  `json:"remaining"`
-	Enabled     bool   `json:"enabled"`
-	PreviewGift string `json:"preview_gift_id,omitempty"`
+	GiftID          string                   `json:"gift_id"`
+	Title           string                   `json:"title"`
+	Price           int64                    `json:"price_stars"`
+	Supply          int64                    `json:"supply_total"`
+	Remaining       int64                    `json:"remaining"`
+	Enabled         bool                     `json:"enabled"`
+	PreviewGift     string                   `json:"preview_gift_id,omitempty"`
+	PreviewDocument *flyAdminPreviewDocument `json:"preview_document,omitempty"`
+}
+
+// []byte marshals as standard padded Base64. Keep the document ID/access
+// hash as decimal strings so an Android JSON number cannot truncate them.
+type flyAdminPreviewDocument struct {
+	ID            string `json:"id"`
+	AccessHash    string `json:"access_hash"`
+	FileReference []byte `json:"file_reference"`
+	DCID          int64  `json:"dc_id"`
+	Size          int64  `json:"size"`
+	MimeType      string `json:"mime_type"`
+}
+
+func flyAdminDropDocument(id, accessHash, dcID, size int64, ref []byte, mime string) *flyAdminPreviewDocument {
+	if id <= 0 || accessHash == 0 || len(ref) == 0 || len(ref) > flyAdminPreviewMaxFileRef ||
+		dcID < 1 || dcID > flyAdminPreviewMaxDCID || size < 1 || size > domain.MaxStarGiftTGSBytes ||
+		mime != flyAdminPreviewMIME {
+		return nil
+	}
+	return &flyAdminPreviewDocument{
+		ID: strconv.FormatInt(id, 10), AccessHash: strconv.FormatInt(accessHash, 10),
+		FileReference: ref, DCID: dcID, Size: size, MimeType: mime,
+	}
 }
 
 type flyAdminDropList struct {
@@ -100,14 +131,30 @@ type flyAdminDropList struct {
 }
 
 // Native publication only. The bot's SQLite drafts and generic native gifts
-// are different records. Never manufacture native previews for missing art.
+// are different records. Only this owner-gated list returns animation refs
+// for paused/sold-out drops. Match the exact active revision's document body
+// index. An indexed record does not guarantee that storage has the bytes.
 const flyAdminDropQuery = `
 SELECT c.gift_id, LEFT(r.title, 160), r.stars, r.availability_total,
        c.availability_remains, c.enabled,
-       c.enabled AND NOT r.sold_out AND d.id IS NOT NULL
+       c.enabled AND NOT r.sold_out AND d.id IS NOT NULL,
+       COALESCE(art.id, 0), COALESCE(art.access_hash, 0), art.file_reference,
+       COALESCE(art.dc_id, 0), COALESCE(art.size, 0), COALESCE(art.mime_type, '')
 FROM star_gift_catalog c
 JOIN star_gift_catalog_revisions r ON r.id = c.active_revision_id
 LEFT JOIN documents d ON d.id = r.document_id
+LEFT JOIN LATERAL (
+    SELECT d.id, d.access_hash, d.file_reference, d.dc_id, d.size, d.mime_type
+    FROM file_blobs b
+    WHERE r.gift_id = c.gift_id
+      AND d.id > 0 AND d.access_hash <> 0 AND d.dc_id BETWEEN 1 AND $4
+      AND d.size BETWEEN 1 AND $5 AND octet_length(d.file_reference) BETWEEN 1 AND $3
+      AND d.mime_type = $6
+      AND b.location_key = 'doc:' || d.id::text
+      AND b.object_key <> '' AND b.backend <> ''
+      AND b.size = d.size AND b.mime_type = d.mime_type
+      AND octet_length(b.sha256) = 32 AND b.sha256 = r.animation_sha256
+) art ON true
 WHERE ($1::bigint = 0 OR c.gift_id < $1)
   AND EXISTS (
       SELECT 1 FROM star_gift_catalog_revisions origin
@@ -119,7 +166,8 @@ LIMIT $2`
 
 func onFlyAdminDrops(ctx context.Context, pool *pgxpool.Pool, before int64) (flyAdminDropList, error) {
 	out := flyAdminDropList{Version: 1, View: "drops", Items: make([]flyAdminDrop, 0, flyAdminPageSize)}
-	rows, err := pool.Query(ctx, flyAdminDropQuery, before, flyAdminPageSize+1)
+	rows, err := pool.Query(ctx, flyAdminDropQuery, before, flyAdminPageSize+1,
+		flyAdminPreviewMaxFileRef, flyAdminPreviewMaxDCID, domain.MaxStarGiftTGSBytes, flyAdminPreviewMIME)
 	if err != nil {
 		return out, err
 	}
@@ -129,10 +177,13 @@ func onFlyAdminDrops(ctx context.Context, pool *pgxpool.Pool, before int64) (fly
 			out.NextBefore = out.Items[len(out.Items)-1].GiftID
 			break
 		}
-		var id int64
+		var id, docID, accessHash, dcID, size int64
 		var item flyAdminDrop
 		var preview bool
-		err = rows.Scan(&id, &item.Title, &item.Price, &item.Supply, &item.Remaining, &item.Enabled, &preview)
+		var ref []byte
+		var mime string
+		err = rows.Scan(&id, &item.Title, &item.Price, &item.Supply, &item.Remaining, &item.Enabled, &preview,
+			&docID, &accessHash, &ref, &dcID, &size, &mime)
 		if err != nil {
 			return out, err
 		}
@@ -140,6 +191,7 @@ func onFlyAdminDrops(ctx context.Context, pool *pgxpool.Pool, before int64) (fly
 		if preview {
 			item.PreviewGift = item.GiftID
 		}
+		item.PreviewDocument = flyAdminDropDocument(docID, accessHash, dcID, size, ref, mime)
 		out.Items = append(out.Items, item)
 	}
 	return out, rows.Err()
