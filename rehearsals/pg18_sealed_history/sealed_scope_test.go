@@ -71,9 +71,9 @@ func TestFlyGramSealedHistoryReplayPG18(t *testing.T) {
 		});err!=nil {t.Fatal(err)}
 		return r.Channel.ID
 	}
-	group,news:=channel("chat",false),channel("rise_gram",true)
+	group,news:=channel("group",false),channel("rise_gram",true)
 	if _,made,err:=names.MintCollectibleUsername(ctx,
-		mintRequest("group",domain.Peer{Type:domain.PeerTypeChannel,ID:group},""));err!=nil||!made {
+		mintRequest("chat",domain.Peer{Type:domain.PeerTypeChannel,ID:group},""));err!=nil||!made {
 		t.Fatalf("fixture second alias not attached: made=%v err=%v",made,err)
 	}
 
