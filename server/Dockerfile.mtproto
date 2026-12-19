@@ -54,6 +54,9 @@ COPY server/patches/owner_gift_permit.go /src/internal/rpc/risegram_owner_gift_p
 RUN gofmt -w /src/internal/rpc/risegram_owner_gift_permit.go
 COPY server/patches/gift_value_preferences.go /src/internal/rpc/risegram_gift_value_preferences.go
 RUN gofmt -w /src/internal/rpc/risegram_gift_value_preferences.go
+COPY server/patches/native_admin.go /src/internal/rpc/flygram_native_admin.go
+COPY server/patches/native_admin.py /tmp/flygram_native_admin.py
+RUN python3 /tmp/flygram_native_admin.py && gofmt -w /src/internal/rpc/flygram_native_admin.go
 RUN go mod download
 ENV CGO_ENABLED=0
 
