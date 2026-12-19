@@ -54,7 +54,5 @@ jobs:
         shell: bash
         run: |
           set -eu
-          go test -v ./internal/store/postgres -run '^TestFlyGramSyntheticHistoryReset -count=1 -timeout=6m
+          go test -v ./internal/store/postgres -run '^TestFlyGramSyntheticHistoryReset$' -count=1 -timeout=6m
           go test -v ./internal/rpc -run '^TestChannelsDeleteHistoryForEveryoneDrainsBatchesAndKeepsDialogVisible$' -count=1 -timeout=4m
- -count=1 -timeout=6m
-          go test ./internal/rpc -run '^TestChannelsDeleteHistoryForEveryoneDrainsBatchesAndKeepsDialogVisible$' -count=1 -timeout=4m
