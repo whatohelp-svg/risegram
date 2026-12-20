@@ -17,7 +17,7 @@ EXPECTED_PG="risegram_live"
 # Only an independently reviewed one-line commit after explicit approval may
 # set the already-verified fresh realm generation here. Never source this
 # from Railway staged variables. No startup removal mode.
-ARMED_STARTUP_GENERATION=None
+ARMED_STARTUP_GENERATION="af5a1206bf6d4e20b99248b8a4bfcc92"
 MARKER="FLYGRAM_SQLITE_SEAL_V1"
 
 def block(generation,idx=INDEX):
