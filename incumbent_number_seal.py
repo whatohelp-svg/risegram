@@ -1,5 +1,4 @@
-"""Exact incumbent plan for source-bound bin 999. Default startup is read-only."""
-import argparse
+"""Startup verification only. No write path, config knobs or retry."""
 import asyncio
 from contextlib import closing
 import json
@@ -9,158 +8,102 @@ import sqlite3
 import sys
 import time
 
-import fresh_number_fence as fence
-from startup_sqlite_number_audit import EXPECTED_DB,_configured_path,audit
+from fresh_number_fence import FENCE,SQLITE_TABLES,catalog_digest,sqlite_guard_rows
+from startup_sqlite_number_audit import EXPECTED_DB,_configured_path
 
 INDEX=999
-EXPECTED_PG="risegram_live"
-# Only an independently reviewed one-line commit after explicit approval may
-# set the already-verified fresh realm generation here. Never source this
-# from Railway staged variables. No startup removal mode.
-ARMED_STARTUP_GENERATION="af5a1206bf6d4e20b99248b8a4bfcc92"
-MARKER="FLYGRAM_SQLITE_SEAL_V1"
+EXPECTED_GENERATION="af5a1206bf6d4e20b99248b8a4bfcc92"
+MARKER="FLYGRAM_SQLITE_SEAL_VERIFY_V1"
+STATES=("exact","missing","mismatch")
 
-def block(generation,idx=INDEX):
-    return fence.NumberBlock(generation,"7986"+f"{idx*10000:07d}","7986"+f"{idx*10000+9999:07d}")
-
-def sqlite_seal(raw,generation,mode,*,expected=EXPECTED_DB,root=Path("/data"),unissued=False):
+def verify(raw,*,expected=EXPECTED_DB,root=Path("/data"),generation=EXPECTED_GENERATION):
     if raw!=expected:
-        raise ValueError("unverified SQLite scope")
+        raise ValueError
     p=_configured_path(raw,root)
-    identity=p.stat()
-    expected_block=block(generation)
-    mode_flag="ro" if mode=="verify" else "rw"
-    with closing(sqlite3.connect(p.as_uri()+"?mode="+mode_flag,uri=True,timeout=0.35)) as c:
-        actual=c.execute("PRAGMA database_list").fetchall()
-        stat=p.stat()
-        if actual!=[(0,"main",str(p))] or (stat.st_dev,stat.st_ino)!=(identity.st_dev,identity.st_ino):
-            raise ValueError("unverified opened file")
-        stop=time.monotonic()+2.5
-        c.set_progress_handler(lambda:int(time.monotonic()>stop),1000)
-        if mode=="apply":
-            fence.install_sqlite(c,expected_block)
-        elif mode=="remove":
-            if not _sqlite_verified(c,expected_block):
-                raise ValueError("not exact SQLite seal")
-            fence.uninstall_sqlite(c,expected_block,never_issued=unissued)
-            return True
+    first=p.stat()
+    lo="7986"+f"{INDEX*10000:07d}"
+    hi="7986"+f"{INDEX*10000+9999:07d}"
+    deadline=time.monotonic()+2.5
+    def within(value):
+        digits="".join(ch for ch in str(value or "") if "0"<=ch<="9")
+        return len(digits)==11 and lo<=digits<=hi
+    with closing(sqlite3.connect(p.as_uri()+"?mode=ro",uri=True,timeout=0.35)) as c:
         c.execute("PRAGMA query_only=ON")
-        return _sqlite_verified(c,expected_block)
+        c.execute("PRAGMA trusted_schema=OFF")
+        c.create_function("v_reserved_match",1,within,deterministic=True)
+        c.set_progress_handler(lambda:int(time.monotonic()>deadline),1000)
+        c.execute("BEGIN")
+        identity=c.execute("PRAGMA database_list").fetchall()
+        final=p.stat()
+        if identity!=[(0,"main",str(p))] or (first.st_dev,first.st_ino)!=(final.st_dev,final.st_ino):
+            raise ValueError
+        tables={r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        names={f"{FENCE}_{table}_{suffix}" for table in SQLITE_TABLES for suffix in ("ins","upd")}
+        guards=sqlite_guard_rows(c)
+        if FENCE not in tables and not guards:
+            state="missing"
+        elif FENCE not in tables or {name for name,_ in guards}!=names:
+            state="mismatch"
+        else:
+            columns=[r[1] for r in c.execute(f"PRAGMA table_info({FENCE})")]
+            state="mismatch"
+            if columns==["generation","low","high","digest"]:
+                marker=c.execute(f"SELECT generation,low,high,digest FROM {FENCE}").fetchall()
+                if marker==[(generation,lo,hi,catalog_digest(guards))]:
+                    state="exact"
+        counts=[]
+        for table,(columns,kind) in SQLITE_TABLES.items():
+            if table not in tables:
+                raise ValueError
+            shape={r[1]:r[2].upper() for r in c.execute(f"PRAGMA table_info({table})")}
+            fields=(*columns,*((kind,) if kind else ()))
+            if any(shape.get(field)!="TEXT" for field in fields):
+                raise ValueError
+            condition="("+" OR ".join(f"v_reserved_match({field})" for field in columns)+")"
+            if kind:
+                condition=f"lower({kind})='number' AND "+condition
+            counts.append(c.execute(f"SELECT count(*) FROM {table} WHERE {condition}").fetchone()[0])
+        if state=="exact" and any(counts):
+            state="mismatch"
+        return {"block_index":INDEX,"status":state,"overlap_counts":counts}
 
-def _sqlite_verified(c,b):
-    catalog=fence.sqlite_guard_rows(c)
-    exact={f"{fence.FENCE}_{t}_{k}" for t in fence.SQLITE_TABLES for k in ("ins","upd")}
-    return {name for name,_ in catalog}==exact and c.execute(
-        f"SELECT generation,low,high,digest FROM {fence.FENCE}").fetchall()==[
-        (b.generation,b.low,b.high,fence.catalog_digest(catalog))]
-
-def _pg_verified(c,b):
-    catalog=fence.postgres_guard_rows(c)
-    return {name for name,_ in catalog}==set(fence.PG_TABLES) and c.execute(
-        f"SELECT generation,low,high,digest FROM public.{fence.FENCE}").fetchall()==[
-        (b.generation,b.low,b.high,fence.catalog_digest(catalog))]
-
-def pg_operation(dsn,host,generation,mode,*,unissued=False):
-    import psycopg
-    from psycopg import sql
-    from psycopg.conninfo import conninfo_to_dict
-    b=block(generation)
-    cfg=conninfo_to_dict(dsn)
-    if (not host or "," in host or cfg.get("host")!=host or cfg.get("hostaddr") or
-        "-pooler" in host or cfg.get("dbname")!=EXPECTED_PG or cfg.get("sslmode")!="verify-full"):
-        raise ValueError("unverified native scope")
-    with psycopg.connect(dsn,autocommit=True,connect_timeout=4) as c:
-        actual=c.execute("SELECT current_database(),pg_is_in_recovery()").fetchone()
-        if actual!=(EXPECTED_PG,False):
-            raise ValueError("unverified native primary")
-        if mode=="preflight":
-            counts=[]
-            with c.transaction():
-                c.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-                c.execute("SET LOCAL statement_timeout='3s'")
-                for table in fence.PG_TABLES:
-                    q=sql.SQL("""SELECT count(*) FROM {}
-                    CROSS JOIN (SELECT '7986'||lpad((%s*10000)::text,7,'0') AS a,
-                                       '7986'||lpad((%s*10000+9999)::text,7,'0') AS b) block
-                    WHERE length(regexp_replace(coalesce(phone,''),'[^0-9]','','g'))=11
-                    AND regexp_replace(coalesce(phone,''),'[^0-9]','','g') BETWEEN block.a AND block.b""").format(
-                        sql.Identifier("public",table))
-                    counts.append(c.execute(q,(INDEX,INDEX)).fetchone()[0])
-            return {"block_index":INDEX,"mode":"preflight","overlap_counts":counts}
-        if mode=="apply":
-            fence.install_postgres(c,b,bin_index=INDEX)
-        if mode=="remove":
-            if not _pg_verified(c,b):
-                raise ValueError("not exact native seal")
-            fence.uninstall_postgres(c,b,never_issued=unissued)
-            return {"block_index":INDEX,"mode":"remove","status":"completed"}
-        if not _pg_verified(c,b):
-            raise ValueError("seal not proved")
-        return {"block_index":INDEX,"mode":mode,"status":"verified"}
+def _sanitize(raw):
+    if len(raw)>3072:
+        raise ValueError
+    obj=json.loads(raw)
+    if (type(obj) is not dict or set(obj)!={"block_index","status","overlap_counts"}
+        or obj["block_index"]!=INDEX or obj["status"] not in STATES
+        or type(obj["overlap_counts"]) is not list or len(obj["overlap_counts"])!=len(SQLITE_TABLES)
+        or any(type(n) is not int or n<0 for n in obj["overlap_counts"])):
+        raise ValueError
+    return obj
 
 async def run_once(configured,log):
     if configured!=EXPECTED_DB or (os.getenv("DB_PATH") or "").strip()!=EXPECTED_DB:
-        log.info("%s skipped",MARKER)
+        log.info("%s unavailable",MARKER)
         return
-    process=None
+    child=None
     try:
-        process=await asyncio.create_subprocess_exec(sys.executable,str(Path(__file__).resolve()),"startup",
-                   stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.DEVNULL)
-        raw,_=await asyncio.wait_for(process.communicate(),4)
-        if process.returncode!=0 or len(raw)>4096:
-            raise ValueError("startup child failed")
-        payload=json.loads(raw)
-        if ARMED_STARTUP_GENERATION is None:
-            from startup_sqlite_number_audit import _validate_result
-            _validate_result(raw)
-            payload={"block_index":INDEX,"mode":"preflight",
-                     "overlap_counts":list(payload["candidates"][0]["overlap_row_counts"].values())}
-        elif payload!={"block_index":INDEX,"mode":"apply","status":"verified"}:
-            raise ValueError("unknown write outcome")
-        log.info("%s %s",MARKER,json.dumps(payload,separators=(",",":")))
+        child=await asyncio.create_subprocess_exec(sys.executable,str(Path(__file__).resolve()),
+            stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.DEVNULL)
+        data,_=await asyncio.wait_for(child.communicate(),timeout=4)
+        if child.returncode!=0:
+            raise ValueError
+        log.info("%s %s",MARKER,json.dumps(_sanitize(data),separators=(",",":")))
     except Exception:
-        log.info("%s unavailable; verify before retry",MARKER)
+        log.info("%s unavailable",MARKER)
     finally:
-        if process is not None and process.returncode is None:
-            try:process.kill()
+        if child is not None and child.returncode is None:
+            try:child.kill()
             except ProcessLookupError:pass
-            try:await asyncio.wait_for(process.wait(),0.5)
+            try:await asyncio.wait_for(child.wait(),0.5)
             except (TimeoutError,ProcessLookupError):pass
 
-def main():
-    p=argparse.ArgumentParser()
-    p.add_argument("storage",choices=("startup","postgres","sqlite"))
-    p.add_argument("--mode",choices=("preflight","apply","verify","remove"))
-    p.add_argument("--generation")
-    p.add_argument("--expected-host")
-    p.add_argument("--attest-unissued",action="store_true")
-    args=p.parse_args()
-    try:
-        raw=(os.getenv("DB_PATH") or "").strip()
-        if args.storage=="startup":
-            if args.mode is not None or args.generation is not None:
-                raise ValueError("startup cannot accept override")
-            if ARMED_STARTUP_GENERATION is None:
-                output=audit(raw)
-            elif sqlite_seal(raw,ARMED_STARTUP_GENERATION,"apply"):
-                output={"block_index":INDEX,"mode":"apply","status":"verified"}
-            else:raise ValueError("unknown seal outcome")
-        elif args.storage=="sqlite":
-            if args.mode=="preflight":
-                output=audit(raw)
-            elif args.mode in ("apply","verify","remove") and args.generation and sqlite_seal(
-                raw,args.generation,args.mode,unissued=args.attest_unissued):
-                output={"block_index":INDEX,"mode":args.mode,"status":"verified"}
-            else:raise ValueError("unknown seal outcome")
-        else:
-            if not args.mode or not args.generation:
-                raise ValueError("missing approved scope")
-            output=pg_operation(os.environ["FLYGRAM_APPROVED_OLD_NATIVE_DSN"],args.expected_host,
-                                args.generation,args.mode,unissued=args.attest_unissued)
-        print(json.dumps(output,separators=(",",":")))
-    except Exception:
-        print('{"block_index":999,"status":"unavailable_verify_before_retry"}')
-        raise SystemExit(1) from None
-
 if __name__=="__main__":
-    main()
+    try:
+        if len(sys.argv)!=1:
+            raise ValueError
+        output=verify((os.getenv("DB_PATH") or "").strip())
+        print(json.dumps(output,separators=(",",":")))
+    except (OSError,ValueError,sqlite3.Error):
+        raise SystemExit(1) from None
