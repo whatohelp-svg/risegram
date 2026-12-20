@@ -1,0 +1,15 @@
+name: Source-bound incumbent startup audit
+on:
+  push:
+    branches: [dot/flygram-incumbent-startup-audit-only]
+permissions:
+  contents: read
+jobs:
+  exact-a96-fixture:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+    - run: PYTHONPATH=. python -m unittest discover -s tests -p test_startup_sqlite_number_audit.py -v
