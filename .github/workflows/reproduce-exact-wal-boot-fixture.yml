@@ -1,0 +1,25 @@
+name: Exact archived SQLite launcher reproduction (synthetic only)
+on:
+  push:
+    branches: [dot/flygram-verify-launcher-diagnostic-test-only]
+permissions:
+  contents: read
+jobs:
+  exact-archived:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.11", "3.12", "3.13"]
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+    - uses: actions/setup-python@v5
+      with:
+        python-version: ${{ matrix.python }}
+    - run: |
+        git worktree add --detach "$RUNNER_TEMP/audit" 867b7d960aa16389fbf0a90514261566c188aa29
+        git worktree add --detach "$RUNNER_TEMP/arm" b38ed65e0b23d9b723bec7338cc5b9c3dea6caae
+        git worktree add --detach "$RUNNER_TEMP/verify" 106d8c1445d7879e61e906a1d5a77315fe29304b
+        sudo install -d -o "$(id -u)" -g "$(id -g)" /data
+        python tests/reproduce_exact_wal_boot_fixture.py "$RUNNER_TEMP"
