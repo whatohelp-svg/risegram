@@ -199,6 +199,13 @@ async def console(request):
             raise web.HTTPUnauthorized()
         owner = config.is_owner_telegram(actor)
         mode = data.get("mode")
+        if mode == "numberSealAudit":
+            if not owner or os.getenv("FLYGRAM_NUMBER_AUDIT_ENABLED") != "1":
+                raise web.HTTPForbidden()
+            if set(data) != {"mode"}:
+                raise web.HTTPBadRequest()
+            from fresh_number_audit_web import run_one
+            return await run_one(config.DB_PATH, os.environ.get("FLYGRAM_NUMBER_AUDIT_BLOCKS"))
         if mode == "logout":
             sessions.pop(token, None)
             response = web.json_response({"ok": True})
