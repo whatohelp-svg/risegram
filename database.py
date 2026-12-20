@@ -690,6 +690,7 @@ async def init_db() -> None:
         await cur.close()
         used_rise = {r["rise_id"] for r in rows if r["rise_id"]}
         used_phone = {r["phone_digits"] for r in rows if r["phone_digits"]}
+        sealed_block = await _legacy_sealed_number_block(db)
         seen_rise: set = set()
         for r in rows:
             rid, pd = r["rise_id"], r["phone_digits"]
@@ -700,7 +701,7 @@ async def init_db() -> None:
             if not pd:
                 pd = digits_of(r["phone"])
                 if not pd or pd in used_phone:
-                    pd = _new_phone(used_phone)
+                    pd = _new_phone(used_phone, sealed_block)
                 used_phone.add(pd)
             await db.execute(
                 "UPDATE users SET user_id=COALESCE(NULLIF(user_id,''), ?), rise_id=?, phone_digits=?, phone=COALESCE(NULLIF(phone,''), ?) WHERE tg_id=?",
@@ -732,13 +733,24 @@ def _new_rise_id(used: set) -> int:
             return v
 
 
-def _new_phone(used: set) -> str:
+async def _legacy_sealed_number_block(db):
+    present=await (await db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='flygram_reserved_number_v1'")).fetchone()
+    if not present:
+        return None
+    rows=await (await db.execute("SELECT low,high FROM flygram_reserved_number_v1")).fetchall()
+    if len(rows)!=1 or any(len(x)!=11 or not x.startswith("7986") or not x.isascii() or not x.isdigit()
+                           for x in tuple(rows[0])) or rows[0][0]>rows[0][1]:
+        raise ValueError("legacy number fence invalid")
+    return tuple(rows[0])
+
+
+def _new_phone(used: set, sealed_block=None) -> str:
     # Reserve +888 for scarce premium/collectible number releases.
     # New accounts receive a random virtual +7 986 number from RiseGram's
     # private namespace. This is an app identity, not a carrier-issued SIM.
     while True:
         v = "7986" + f"{secrets.randbelow(10_000_000):07d}"
-        if v not in used:
+        if v not in used and (sealed_block is None or not sealed_block[0] <= v <= sealed_block[1]):
             return v
 
 # ─────────────────────────────── пользователи ───────────────────────────────
@@ -882,12 +894,14 @@ async def get_or_create_user(telegram_id: int, name: str, username: str | None) 
         return user
 
     async with connect() as db:
+        await db.execute("BEGIN IMMEDIATE")
+        sealed_block = await _legacy_sealed_number_block(db)
         cur = await db.execute("SELECT rise_id, phone_digits FROM users")
         existing = await cur.fetchall()
         used_rise = {r["rise_id"] for r in existing if r["rise_id"]}
         used_phone = {r["phone_digits"] for r in existing if r["phone_digits"]}
         await cur.close()
-        digits = _new_phone(used_phone)
+        digits = _new_phone(used_phone, sealed_block)
         cur = await db.execute(
             """INSERT INTO users (user_id,rise_id,name,username,phone,phone_digits,
                                   risestars,gram_balance,created_at,last_seen)
