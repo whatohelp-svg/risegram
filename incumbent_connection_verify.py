@@ -40,7 +40,7 @@ async def _rows(db,sql,params=()):
         await cursor.close()
 
 
-async def _verified_view(db,identity):
+async def _verified_view(db,identity,canonical=None):
     if db.in_transaction:
         raise ValueError("incumbent transaction is not ours")
     path,dev,ino=identity
@@ -75,7 +75,7 @@ async def _verified_view(db,identity):
         snapshot=True
 
         tables={r[0] for r in await _rows(db,"SELECT name FROM sqlite_master WHERE type='table'")}
-        guards=await _rows(db,"SELECT name,sql FROM sqlite_master WHERE type='trigger' AND name LIKE ?",(FENCE+"_%",))
+        guards=await _rows(db,"SELECT name,sql FROM sqlite_master WHERE type='trigger' AND name GLOB ? ORDER BY name",(FENCE+"_*",))
         names={f"{FENCE}_{t}_{k}" for t in SQLITE_TABLES for k in ("ins","upd")}
         state="mismatch"
         if FENCE not in tables and not guards:
@@ -86,6 +86,12 @@ async def _verified_view(db,identity):
               db,f"SELECT generation,low,high,digest FROM {FENCE}")==[
                 (EXPECTED_GENERATION,lo,hi,catalog_digest(guards))]:
                 state="exact"
+
+        if canonical is not None:
+            registry,expected_guards=canonical
+            exact_registry=await _rows(db,"SELECT type,sql FROM sqlite_master WHERE name=?",(FENCE,))
+            if exact_registry != [("table",registry)] or guards != expected_guards:
+                state="mismatch"
 
         counts=[]
         for table,(columns,kind) in SQLITE_TABLES.items():
@@ -115,6 +121,10 @@ async def _verified_view(db,identity):
 async def before_close(db,identity,log):
     global _attempts,_running,_done
     if identity is None or _running or _done or _attempts>=2 or db.in_transaction:
+        return
+    from incumbent_connection_apply import ENABLED, before_close as apply
+    if ENABLED:
+        await apply(db,identity,log)
         return
     _running=True
     _attempts+=1
