@@ -91,7 +91,10 @@ class OldSealPair:
 
 
 class FreshEnrollment:
-    def __init__(self,path,block,terms):
+    def __init__(self,path,block,terms,*,canary_actor):
+        if type(canary_actor) is not int or not 0<canary_actor<2**63:
+            raise ValueError("explicit verified canary actor required")
+        self.canary_actor=canary_actor
         if path.is_symlink():raise ValueError("unexpected journal symlink")
         self.path,self.block,self.terms=path,block,terms
         self.identity=(block.generation,block.low,block.high,terms)
@@ -104,6 +107,9 @@ class FreshEnrollment:
             CREATE TABLE IF NOT EXISTS grant (actor INTEGER PRIMARY KEY, number TEXT NOT NULL UNIQUE,
               launch_digest TEXT NOT NULL UNIQUE, terms TEXT NOT NULL, accepted INTEGER NOT NULL);
             """)
+            c.execute("BEGIN IMMEDIATE")
+            c.execute("CREATE TABLE IF NOT EXISTS canary_actor(slot INTEGER PRIMARY KEY CHECK(slot=1), actor INTEGER NOT NULL)")
+            c.execute("INSERT OR IGNORE INTO canary_actor VALUES (1,?)",(self.canary_actor,))
             c.execute("INSERT OR IGNORE INTO realm VALUES (1,?,?,?,?)",self.identity)
             self.check(c)
 
@@ -112,10 +118,16 @@ class FreshEnrollment:
         return sqlite3.connect(self.path,timeout=2)
 
     def check(self,c):
+        if c.execute("SELECT actor FROM canary_actor WHERE slot=1").fetchone()!=(self.canary_actor,):
+            raise ValueError("fresh journal actor scope mismatch")
+        if c.execute("SELECT 1 FROM grant WHERE actor!=? LIMIT 1",(self.canary_actor,)).fetchone():
+            raise ValueError("fresh journal contains non-canary grant")
         if c.execute("SELECT gen,low,high,terms FROM realm WHERE slot=1").fetchone()!=self.identity:
             raise ValueError("fresh journal realm mismatch")
 
     def invite(self,actor,now):
+        if type(actor) is not int or actor!=self.canary_actor:
+            return None
         nonce=secrets.token_urlsafe(32)
         with closing(self.conn()) as c,c:
             c.execute("BEGIN IMMEDIATE")
@@ -127,6 +139,8 @@ class FreshEnrollment:
         return nonce
 
     def accept(self,actor,nonce,launch,now):
+        if type(actor) is not int or actor!=self.canary_actor:
+            return None
         with closing(self.conn()) as c,c:
             c.execute("BEGIN IMMEDIATE")
             self.check(c)
@@ -154,10 +168,10 @@ class FreshEnrollment:
 
 def mount(app, *, origin, seals, journal, verify, clock=time.time):
     async def private_invite(uid):
-        if not 0<uid<2**63 or not await seals.valid():
+        if type(uid) is not int or uid!=journal.canary_actor or not await seals.valid():
             return None
         nonce=await asyncio.to_thread(journal.invite,uid,int(clock()))
-        return origin+PATH+"#reg="+nonce
+        return origin+PATH+"#reg="+nonce if nonce else None
 
     async def registration(request):
         def answer(status,**data):return web.json_response(data,status=status,headers=CACHE)
@@ -175,7 +189,7 @@ def mount(app, *, origin, seals, journal, verify, clock=time.time):
                 return answer(403,ok=False)
             raw=data["init_data"]
             uid=verify(raw)
-            if type(uid) is not int or not 0<uid<2**63:
+            if type(uid) is not int or uid!=journal.canary_actor:
                 return answer(403,ok=False)
             fields=parse_qs(raw,strict_parsing=True,max_num_fields=64)
             now=clock()
@@ -201,11 +215,20 @@ def mount(app, *, origin, seals, journal, verify, clock=time.time):
     app[READY_KEY]=FreshLauncherProof(origin,seals.valid,private_invite)
 
 
+def configured_canary(env):
+    raw=env.get("FLYGRAM_FRESH_CANARY_TELEGRAM_ID","")
+    if not re.fullmatch(r"[1-9][0-9]{0,18}",raw):
+        return None
+    actor=int(raw)
+    return actor if actor<2**63 else None
+
+
 async def install_if_enabled(app, *, old_path, verify, terms, bot=None, env=None):
     env=os.environ if env is None else env
     if env.get("FLYGRAM_FRESH_START_ENABLED")!="1" or env.get("FLYGRAM_CLEAN_RELAUNCH_BOOT")=="1":
         return False
-    if bot is None:
+    canary_actor=configured_canary(env)
+    if bot is None or canary_actor is None:
         return False
     try:
         block=NumberBlock(env["FLYGRAM_FRESH_REALM_GENERATION"],env["FLYGRAM_FRESH_BLOCK_LOW"],env["FLYGRAM_FRESH_BLOCK_HIGH"])
@@ -243,7 +266,7 @@ async def install_if_enabled(app, *, old_path, verify, terms, bot=None, env=None
         current=await bot.get_me(request_timeout=4)
         if current.id!=registered_bot or (current.username or "").lower()!="flygramauthbot":
             return False
-        journal=FreshEnrollment(journal_path,block,terms)
+        journal=FreshEnrollment(journal_path,block,terms,canary_actor=canary_actor)
         from fresh_ordinary_bridge import PrivateFreshBridge
         bridge=PrivateFreshBridge(journal,bot,key.encode())
         public_gate=OldSealPair(block,old_path,native_db=native_db,read_native=remote,

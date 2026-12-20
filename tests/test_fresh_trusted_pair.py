@@ -41,7 +41,7 @@ class PairingTests(unittest.IsolatedAsyncioTestCase):
                           pg.execute(f"SELECT generation,low,high,digest FROM public.{FENCE}").fetchall(),
                           postgres_guard_rows(pg))
                     old_pair=OldSealPair(BLOCK,old_path,native_db="flygram_fence_qa",read_native=native_seal)
-                    journal=FreshEnrollment(Path(tmp)/"fixture-fresh.sqlite3",BLOCK,"exact-terms-fixture")
+                    journal=FreshEnrollment(Path(tmp)/"fixture-fresh.sqlite3",BLOCK,"exact-terms-fixture",canary_actor=101)
                     bot=SimpleNamespace(send_message=AsyncMock(return_value=SimpleNamespace(
                         chat=SimpleNamespace(id=101,type="private"),message_id=17)))
                     now=[time.time()]
@@ -75,6 +75,14 @@ class PairingTests(unittest.IsolatedAsyncioTestCase):
                         expiration=datetime.fromtimestamp(clock()+90,timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
                         delivery={"purpose":"login_sms","channel":"sms","recipient":"+"+BLOCK.low,
                                   "delivery_id":"synthetic-1","code":"000987","expires_at":expiration,"expires_in":90}
+                        self.assertIsNone(await app[READY_KEY].invite(102))
+                        phone2="+"+BLOCK.low
+                        bot.send_message.side_effect=TimeoutError
+                        delivery2={**delivery,"delivery_id":"synthetic-2","recipient":phone2}
+                        hdr2={"Idempotency-Key":"synthetic-2"}
+                        self.assertEqual((await native("/native-delivery",delivery2,headers=hdr2)).status,503)
+                        self.assertEqual((await native("/native-delivery",delivery2,headers=hdr2)).status,409)
+                        bot.send_message.side_effect=None
                         headers={"Idempotency-Key":"synthetic-1"}
                         self.assertEqual((await native("/native-delivery",delivery,key=b"wrong-test-key",headers=headers)).status,403)
                         a=await native("/native-delivery",delivery,headers=headers)
@@ -93,18 +101,6 @@ class PairingTests(unittest.IsolatedAsyncioTestCase):
                         self.assertEqual((await native("/completion",receipt)).status,200)
                         self.assertEqual((await native("/completion",{**receipt,"native_user_id":7})).status,409)
 
-                        # Next private user still needs a true acknowledgement; an ambiguous
-                        # send may not create a tuple, be replayed, or acquire a completion.
-                        invitation2=await app[READY_KEY].invite(102)
-                        r=await http.post(PATH,headers={"Origin":ORIGIN},json={"init_data":sign(102),
-                            "nonce":invitation2.split("#reg=")[1],"consent":True})
-                        self.assertEqual(r.status,200)
-                        phone2=(await r.json())["phone"]
-                        bot.send_message.side_effect=TimeoutError
-                        delivery2={**delivery,"delivery_id":"synthetic-2","recipient":phone2}
-                        hdr2={"Idempotency-Key":"synthetic-2"}
-                        self.assertEqual((await native("/native-delivery",delivery2,headers=hdr2)).status,503)
-                        self.assertEqual((await native("/native-delivery",delivery2,headers=hdr2)).status,409)
                         self.assertEqual(bot.send_message.await_count,2)
                         now[0]+=40
                         self.assertFalse(await app[READY_KEY].ready())

@@ -17,7 +17,7 @@ import psycopg
 
 from fresh_number_fence import NumberBlock,FENCE,install_sqlite,install_postgres,uninstall_postgres,postgres_guard_rows
 from fresh_private_start import PATH,READY_KEY,verified_proof
-from fresh_ordinary_runtime import FreshEnrollment,OldSealPair,mount,install_if_enabled
+from fresh_ordinary_runtime import FreshEnrollment,OldSealPair,mount,install_if_enabled,configured_canary
 from test_fresh_number_fence import sqlite_schema
 
 BLOCK=NumberBlock("a"*32,"79869998000","79869998002")
@@ -69,7 +69,7 @@ class CompositionTests(unittest.IsolatedAsyncioTestCase):
                 install_postgres(pg,BLOCK)
                 try:
                     self.assertTrue(await proof.valid())
-                    journal=FreshEnrollment(Path(folder)/"new.sqlite3",BLOCK,"qa-exact-current-terms")
+                    journal=FreshEnrollment(Path(folder)/"new.sqlite3",BLOCK,"qa-exact-current-terms",canary_actor=101)
                     app=web.Application()
                     mount(app,origin=ORIGIN,seals=proof,journal=journal,verify=verification())
                     proof_obj=verified_proof(app,{"FLYGRAM_FRESH_START_ENABLED":"1",
@@ -83,7 +83,8 @@ class CompositionTests(unittest.IsolatedAsyncioTestCase):
                             return await http.post(PATH,headers={"Origin":ORIGIN},json={
                                 "nonce":token,"consent":yes,"init_data":sign(uid)})
                         self.assertEqual((await attempt(101,False)).status,403)
-                        self.assertEqual((await attempt(102)).status,409)
+                        self.assertIsNone(await proof_obj.invite(102))
+                        self.assertEqual((await attempt(102)).status,403)
                         accepted=await attempt(101)
                         self.assertEqual(await accepted.json(),{"ok":True,"phone":"+"+BLOCK.low})
                         self.assertEqual((await attempt(101)).status,409)
@@ -93,8 +94,29 @@ class CompositionTests(unittest.IsolatedAsyncioTestCase):
                         old.execute(f"DROP TRIGGER {FENCE}_users_ins")
                         old.commit()
                         self.assertFalse(await proof_obj.ready())
-                        self.assertIsNone(await proof_obj.invite(102))
+                        self.assertIsNone(await proof_obj.invite(101))
                         self.assertEqual((await attempt(101)).status,503)
                 finally:
                     # No native number was issued in this fixture. All rows are disposed afterwards.
                     uninstall_postgres(pg,BLOCK,never_issued=True)
+
+    async def test_missing_actor_and_noncanonical_id_fail_before_mount(self):
+        from unittest.mock import AsyncMock
+        for raw in ("", "0", "-101", "0101", " 101", "9223372036854775808", "١٠١"):
+            env={"FLYGRAM_FRESH_START_ENABLED":"1","FLYGRAM_FRESH_CANARY_TELEGRAM_ID":raw}
+            self.assertIsNone(configured_canary(env))
+            app=web.Application()
+            bot=AsyncMock()
+            self.assertFalse(await install_if_enabled(app,old_path="never-opened",verify=verification(),
+                            terms="qa",bot=bot,env=env))
+            self.assertNotIn(READY_KEY,app)
+            bot.get_me.assert_not_called()
+        self.assertEqual(configured_canary({"FLYGRAM_FRESH_CANARY_TELEGRAM_ID":"101"}),101)
+
+    async def test_journal_cannot_rebind_to_different_actor_after_restart(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path=Path(folder)/"scope.sqlite3"
+            FreshEnrollment(path,BLOCK,"qa",canary_actor=101)
+            with self.assertRaises(ValueError):
+                FreshEnrollment(path,BLOCK,"qa",canary_actor=102)
+            self.assertIsNotNone(FreshEnrollment(path,BLOCK,"qa",canary_actor=101).invite(101,1))
