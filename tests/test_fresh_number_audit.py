@@ -45,7 +45,7 @@ class AuditTests(unittest.TestCase):
                 with self.assertRaises(ValueError):audit(str(symlink),BLOCKS,root=root)
 
     def test_invalid_plan_and_missing_schema_fail_closed(self):
-        with self.assertRaises(ValueError):plan('[["79869997000","79869998000"]]')
+        with self.assertRaises(ValueError):plan('[["79869900000","79869910000"]]')
         with tempfile.TemporaryDirectory() as tmp:
             p=Path(tmp)/"partial.db"
             with sqlite3.connect(p) as c:c.execute("CREATE TABLE wrong(x)")
