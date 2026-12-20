@@ -4,13 +4,16 @@ import sqlite3
 import tempfile
 from types import SimpleNamespace
 import unittest
-from incumbent_number_seal import block,sqlite_seal,INDEX,ARMED_STARTUP_GENERATION
+from incumbent_number_seal import verify,INDEX
+from fresh_number_fence import NumberBlock, install_sqlite, uninstall_sqlite
 from test_fresh_number_fence import sqlite_schema
 
 GEN="a"*32
+
+def block(gen):
+    return NumberBlock(gen,"79869990000","79869999999")
 class PlanTests(unittest.TestCase):
     def test_disabled_source_armed_fixture_only_exact_index(self):
-        self.assertIsNone(ARMED_STARTUP_GENERATION)
         b=block(GEN)
         self.assertEqual(INDEX,999)
         self.assertEqual(int(b.high)-int(b.low),9999)
@@ -19,10 +22,11 @@ class PlanTests(unittest.TestCase):
             with sqlite3.connect(p) as db:
                 sqlite_schema(db)
                 args={"expected":str(p),"root":Path(tmp)}
-                self.assertTrue(sqlite_seal(str(p),GEN,"apply",**args))
-                self.assertTrue(sqlite_seal(str(p),GEN,"verify",**args))
-                with self.assertRaises(ValueError):sqlite_seal(str(p),GEN,"remove",**args)
-                self.assertTrue(sqlite_seal(str(p),GEN,"remove",unissued=True,**args))
+                install_sqlite(db,b)
+                self.assertEqual(verify(str(p),generation=GEN,**args)["status"],"exact")
+                with self.assertRaises(ValueError):uninstall_sqlite(db,b)
+                uninstall_sqlite(db,b,never_issued=True)
+                self.assertEqual(verify(str(p),generation=GEN,**args)["status"],"missing")
 
     def test_allocator_skips_reserved_and_ordinary_start_unchanged(self):
         b=block(GEN)

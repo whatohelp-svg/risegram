@@ -103,8 +103,8 @@ class PostgresTests(unittest.TestCase):
             safe_out="79869989010"
             c.execute("UPDATE public.users SET phone=%s WHERE id=%s",(safe_out,identity))
             # The exact production-shaped plan uses index-only expressions.
-            from incumbent_number_seal import block,INDEX
-            live_plan=block("a"*32)
+            from incumbent_number_seal import INDEX
+            live_plan=NumberBlock("a"*32,"79869990000","79869999999")
             install_postgres(c,live_plan,bin_index=INDEX)
             self.assertEqual(writer.execute("SELECT id FROM public.users WHERE phone=%s",(safe_out,)).fetchone(),(identity,))
             writer.execute("UPDATE public.users SET last_seen_at=1 WHERE id=%s",(identity,))

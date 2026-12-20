@@ -13,3 +13,4 @@ jobs:
       with:
         python-version: "3.12"
     - run: PYTHONPATH=. python -m unittest discover -s tests -p test_incumbent_seal_verify_only.py -v
+    - run: PYTHONPATH=. python -m unittest discover -s tests -p test_incumbent_number_seal.py -v
