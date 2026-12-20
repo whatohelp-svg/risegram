@@ -93,13 +93,27 @@ def shown_username(user: dict | None) -> str:
 
 @contextlib.asynccontextmanager
 async def connect():
+    audit_identity = None
+    try:
+        from incumbent_connection_verify import capture, before_close
+        audit_identity = capture(DB_PATH)
+    except Exception:
+        pass
     db = await aiosqlite.connect(DB_PATH, timeout=30)
     db.row_factory = aiosqlite.Row
     await db.execute("PRAGMA busy_timeout=30000")
+    completed = False
     try:
         yield db
+        completed = True
     finally:
-        await db.close()
+        try:
+            if completed and audit_identity is not None:
+                await before_close(db, audit_identity, log)
+        except Exception:
+            pass
+        finally:
+            await db.close()
 
 
 def _d(row) -> dict | None:

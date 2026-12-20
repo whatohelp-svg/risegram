@@ -2461,18 +2461,9 @@ async def main():
     ready = asyncio.Event()
     runner = await start_api(bot, ready)
     native_services = asyncio.create_task(run_native_services(bot, ready))
-    sqlite_audit_task = None
-    try:
-        from incumbent_number_seal import run_once as run_sqlite_number_audit
-        sqlite_audit_task = asyncio.create_task(run_sqlite_number_audit(config.DB_PATH, log))
-    except Exception:
-        log.info("FLYGRAM_SQLITE_SEAL_V1 unavailable")
     try:
         await dp.start_polling(bot, ledger_ready=ready, allowed_updates=dp.resolve_used_update_types())
     finally:
-        if sqlite_audit_task is not None:
-            sqlite_audit_task.cancel()
-            await asyncio.gather(sqlite_audit_task, return_exceptions=True)
         native_services.cancel()
         await asyncio.gather(native_services, return_exceptions=True)
         if runner:
