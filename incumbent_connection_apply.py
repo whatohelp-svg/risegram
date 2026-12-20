@@ -10,7 +10,7 @@ from incumbent_connection_verify import (
 from fresh_number_fence import FENCE, SQLITE_TABLES, NumberBlock, _sqlite_where, catalog_digest
 
 # Arm only in a separate approved, reviewed one-line source commit.
-ENABLED = False
+ENABLED = True
 MARKER = "FLYGRAM_SQLITE_SEAL_APPLY_V3"
 _attempted = False
 
