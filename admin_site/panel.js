@@ -20,6 +20,7 @@ const modules = {
   localgifts: ['Подарки', 'Экономика', 'gift', 'steel', 'Коллекции, цены, тиражи и расписание новых дропов.'],
   mkt: ['Маркет', 'Экономика', 'store', 'bright', 'Лоты с коллекционными именами и номерами.'],
   buys: ['Покупки', 'Экономика', 'receipt', 'pearl', 'История платежей, статусы и управление возвратами.'],
+  compensation: ['Массовая компенсация', 'Экономика', 'gift', 'silver', 'Проверьте сумму и список получателей перед подтверждением.'],
   grant: ['Валюта', 'Экономика', 'wallet', 'light', 'Пополнения и списания GRAM и RiseStars.'],
   postmenu: ['Звёзды поста', 'Экономика', 'star', 'light', 'Управление административными звёздами на публикациях.'],
   scam: ['Жалобы', 'Модерация', 'shield-alert', 'steel', 'Проверьте обращения о SCAM и FAKE и примите решение по заявке.'],
@@ -433,6 +434,25 @@ function animateOperation() {
   });
 }
 
+// Only route to an entry returned by the authenticated navigation endpoint.
+// Never accept raw callbacks, command arguments or confirmation tokens in a URL.
+let entrySection = location.hash.slice(1);
+function openEntry() {
+  const key = entrySection;
+  entrySection = '';
+  if (!key) return;
+  history.replaceState(null, '', location.pathname + location.search);
+  if (key === 'overview') return;
+  if (key === 'command' && state.owner) {
+    el('cmd').closest('details').open = true;
+    el('cmd').elements.value.focus();
+    return;
+  }
+  const item = state.nav.find(entry => route(entry) === key);
+  if (item && Object.hasOwn(modules, key)) navigate(item, true);
+  else el('notice').textContent = 'Раздел недоступен для этой учётной записи.';
+}
+
 async function openPanel(mode, value, fromNavigation = false) {
   if (busy) return;
   busy = true;
@@ -464,6 +484,7 @@ async function openPanel(mode, value, fromNavigation = false) {
     }
     if (isSummary || old !== section) animateSurface(el('sectionHeading'));
     el('notice').textContent = state.notice || '';
+    if (mode === "overview" && entrySection) queueMicrotask(openEntry);
     if (old !== section && fromNavigation) {
       el('title').focus({preventScroll: true});
       if (matchMedia('(max-width: 730px)').matches) {

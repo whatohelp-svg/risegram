@@ -109,3 +109,14 @@ func TestFlyAdminGateFromConnectionPrincipal(t *testing.T) {
 	flyAdmin.owners = [2]int64{}
 	assertEmpty(ctx, path)
 }
+
+func TestFlyAdminPartnerNotGranted(t *testing.T) {
+	old, enabled := flyAdmin, flyTrades
+	defer func() { flyAdmin, flyTrades = old, enabled }()
+	flyAdmin.owners = [2]int64{101, 102}
+	flyAdmin.team = false
+	flyTrades = true
+	if !flyTestTrader(101) || !flyTestTrader(102) || flyTestTrader(103) || flyRole(context.Background(), 102, true) != 0 {
+		t.Fatal("trade pair must not grant access")
+	}
+}

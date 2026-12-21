@@ -19,21 +19,21 @@ const flyAdminPageSize = 20
 var flyAdmin struct {
 	owners [2]int64
 	pool   *pgxpool.Pool
- team bool
+	team   bool
 }
 
 // Initialization runs once before the server starts serving. This dedicated
 // allowlist is independent of bot, public web, and existing admin-service roles.
 func InitFlyGramNativeAdmin(pool *pgxpool.Pool) {
 	// A single verified ID within this realm. Never use Telegram IDs, names or the retired pair.
- flyAdmin.owners = parseFlyAdminOwners(os.Getenv("FLYGRAM_NATIVE_OWNER_ID"))
- flyAdmin.team = false
- if pool!=nil && flyAdmin.owners[0]>0 {
-    ctx,cancel:=context.WithTimeout(context.Background(),5*time.Second)
-    defer cancel()
-    _,err:=pool.Exec(ctx,flyTeamDDL)
-    flyAdmin.team=err==nil
- }
+	flyAdmin.owners = parseFlyAdminOwners(os.Getenv("FLYGRAM_NATIVE_OWNER_ID"))
+	flyAdmin.team = false
+	if pool != nil && flyAdmin.owners[0] > 0 {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_, err := pool.Exec(ctx, flyTeamDDL)
+		flyAdmin.team = err == nil
+	}
 	flyAdmin.pool = pool
 }
 
@@ -51,23 +51,35 @@ func flyAdminNumber(raw string) (int64, bool) {
 }
 
 func parseFlyAdminOwners(raw string) [2]int64 {
-	id,ok:=flyAdminNumber(strings.TrimSpace(raw))
- if !ok{return [2]int64{}}
- return [2]int64{id,0}
+	id, ok := flyAdminNumber(strings.TrimSpace(raw))
+	if !ok {
+		return [2]int64{}
+	}
+	return [2]int64{id, 0}
 }
 
 func flyAdminSlot(owners [2]int64, userID int64, authenticated bool) int {
- if authenticated && userID>0 && userID==owners[0] {return 1}
- return 0
+	if authenticated && userID > 0 && userID == owners[0] {
+		return 1
+	}
+	return 0
 }
 
 func flyRole(ctx context.Context, uid int64, authenticated bool) int {
- if !authenticated || uid<=0 || flyAdmin.owners[0]<=0 {return 0}
- if uid==flyAdmin.owners[0]{return 1}
- if !flyAdmin.team || flyAdmin.pool==nil{return 0}
- var ok bool
- if flyAdmin.pool.QueryRow(ctx,"SELECT EXISTS(SELECT 1 FROM fly_admin_team WHERE owner_id=$1 AND member_id=$2)",flyAdmin.owners[0],uid).Scan(&ok)==nil && ok {return 2}
- return 0
+	if !authenticated || uid <= 0 || flyAdmin.owners[0] <= 0 {
+		return 0
+	}
+	if uid == flyAdmin.owners[0] {
+		return 1
+	}
+	if !flyAdmin.team || flyAdmin.pool == nil {
+		return 0
+	}
+	var ok bool
+	if flyAdmin.pool.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM fly_admin_team WHERE owner_id=$1 AND member_id=$2)", flyAdmin.owners[0], uid).Scan(&ok) == nil && ok {
+		return 2
+	}
+	return 0
 }
 
 func flyAdminRequest(path string) (view string, before int64, ok bool) {
@@ -170,7 +182,7 @@ func (r *Router) onFlyGramNativeAdmin(ctx context.Context, path string) (any, er
 	if slot == 0 {
 		return empty, nil
 	}
-	allowed, retry, err := r.deps.Limiter.AllowN(ctx, "flygram-native-admin:"+strconv.FormatInt(userID,10), 1, 15, time.Minute)
+	allowed, retry, err := r.deps.Limiter.AllowN(ctx, "flygram-native-admin:"+strconv.FormatInt(userID, 10), 1, 15, time.Minute)
 	if err != nil {
 		return nil, internalErr()
 	}
@@ -195,7 +207,7 @@ func (r *Router) onFlyGramNativeAdmin(ctx context.Context, path string) (any, er
 	var body []byte
 	if view == "status" {
 		body, err = json.Marshal(flyReply{"version": 1, "view": "status", "can_read_drops": true, "can_preview_drops": true,
-			"is_owner":slot==1,"manage_team":slot==1 && flyAdmin.team,"can_write_drops": flyWrites, "can_test_trades": flyTrades && slot==1 && flyAdmin.owners[1]>0})
+			"is_owner": slot == 1, "manage_team": slot == 1 && flyAdmin.team, "can_write_drops": flyWrites, "can_test_trades": flyTestTrader(userID)})
 		if err != nil {
 			return nil, internalErr()
 		}

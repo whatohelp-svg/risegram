@@ -100,26 +100,28 @@ func TestFlyAdminWorkflowPostgres(t *testing.T) {
 		return out
 	}
 	a, b := flyAdmin.owners[0], flyAdmin.owners[1]
- flyAdmin.owners[1]=0
- if _,e=pool.Exec(ctx,flyTeamDDL);e!=nil{t.Fatal(e)}
- flyAdmin.team=true
- bid:=fmt.Sprint(b)
- call(b,"summary","",0,false)
- call(a,"summary","",0,true)
- call(a,"grant",fmt.Sprint(a),0,false)
- call(a,"lookup",bid,0,true)
- call(a,"grant",bid,0,true)
- call(a,"grant",bid,0,false)
- call(b,"summary","",0,true)
- call(b,"team","",0,false)
- call(b,"grant",bid,0,false)
- call(b,"revoke",bid,0,false)
- call(a,"team","",0,true)
- call(a,"revoke",bid,0,true)
- call(b,"summary","",0,false)
- call(b,"audit","",0,false)
- call(a,"access_log","",0,true)
- call(a,"grant",bid,0,true)
+	flyAdmin.owners[1] = 0
+	if _, e = pool.Exec(ctx, flyTeamDDL); e != nil {
+		t.Fatal(e)
+	}
+	flyAdmin.team = true
+	bid := fmt.Sprint(b)
+	call(b, "summary", "", 0, false)
+	call(a, "summary", "", 0, true)
+	call(a, "grant", fmt.Sprint(a), 0, false)
+	call(a, "lookup", bid, 0, true)
+	call(a, "grant", bid, 0, true)
+	call(a, "grant", bid, 0, false)
+	call(b, "summary", "", 0, true)
+	call(b, "team", "", 0, false)
+	call(b, "grant", bid, 0, false)
+	call(b, "revoke", bid, 0, false)
+	call(a, "team", "", 0, true)
+	call(a, "revoke", bid, 0, true)
+	call(b, "summary", "", 0, false)
+	call(b, "audit", "", 0, false)
+	call(a, "access_log", "", 0, true)
+	call(a, "grant", bid, 0, true)
 	if items := call(a, "catalog", "", 0, true)["items"].([]any); len(items) == 0 {
 		t.Fatal("empty picker")
 	}
