@@ -63,11 +63,16 @@
  
  	adminapp "telesrv/internal/admin"
  	"telesrv/internal/adminapi"
-@@ -1959,6 +1960,27 @@
+@@ -1959,6 +1960,32 @@
  		PresenceLastSeenBatchTimeout:   cfg.PresenceLastSeenBatchTimeout,
  		PresenceLastSeenDrainTimeout:   cfg.PresenceLastSeenDrainTimeout,
  	}, rpc.Deps{
 +		SignupChannels: func(ctx context.Context) ([]rpc.SignupChannel, error) {
++			// A new database must never resolve or reuse legacy configured pins.
++			// Keep this stop before the query and its missing-table fallback.
++			if os.Getenv("FLYGRAM_CLEAN_RELAUNCH_BOOT") == "1" {
++				return nil, nil
++			}
 +			rows, err := pool.Query(ctx, `SELECT alias, COALESCE(channel_id,0), is_group
 +				FROM risegram_signup_channels WHERE enabled ORDER BY alias LIMIT 12`)
 +			if err != nil {

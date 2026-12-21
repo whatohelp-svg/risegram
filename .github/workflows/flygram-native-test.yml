@@ -1,7 +1,7 @@
-name: FlyGram 14.5 native acceptance
+name: FlyGram 15.0 native acceptance
 on:
   push:
-    branches: [codex/flygram-145]
+    branches: [codex/flygram-150]
   workflow_dispatch:
 permissions:
   contents: read
@@ -32,7 +32,7 @@ jobs:
         run: |
           set -eu
           sudo ln -s "$PWD/server/mtproto" /src
-          sed -n '/^COPY server\/patches\/patch_mtproto.py/,/^RUN go mod download/p' server/Dockerfile.mtproto | while read -r cmd args; do
+          sed -n '/^COPY server\/patches\/bootstrap_seed_order.py/,/^RUN go mod download/p' server/Dockerfile.mtproto | while read -r cmd args; do
             case "$cmd" in
               COPY) cp $args ;;
               RUN) (cd /src && bash -ec "$args") ;;
@@ -48,6 +48,24 @@ jobs:
           GOMEMLIMIT: 5GiB
           CGO_ENABLED: '0'
         run: |
+          psql "$TELESRV_TEST_POSTGRES_DSN" -v ON_ERROR_STOP=1 -c "CREATE DATABASE flygram_fresh_test"
+          fresh=${TELESRV_TEST_POSTGRES_DSN/flygram_test/flygram_fresh_test}
+          psql "$fresh" -v ON_ERROR_STOP=1 -q <<'SQL'
+          CREATE SCHEMA flygram_relaunch;
+          CREATE TABLE flygram_relaunch.realm(singleton boolean,generation text);
+          INSERT INTO flygram_relaunch.realm VALUES(true,'test');
+          CREATE TABLE schema_migrations(version bigint primary key,dirty boolean not null);
+          INSERT INTO schema_migrations VALUES(1,true);
+          CREATE TABLE risegram_bot_receipts(id bigint);
+          CREATE TABLE risegram_bot_games(id bigint);
+          CREATE TABLE risegram_web_rounds(id bigint);
+          SQL
+          python3 ../../scripts/flygram_fresh_sql.py . > /tmp/clean.sql
+          sha256sum /tmp/clean.sql
+          psql "$fresh" -1 -v ON_ERROR_STOP=1 -q -f /tmp/clean.sql > /tmp/bootstrap.log
+          if psql "$fresh" -1 -v ON_ERROR_STOP=1 -q -f /tmp/clean.sql >/dev/null 2>/tmp/again; then exit 1; fi
+          grep 'unexpected initial state' /tmp/again
+          psql "$fresh" -c 'SELECT version, dirty, (SELECT count(*) FROM users) builtins FROM schema_migrations'
           python3 - <<'PY' | psql "$TELESRV_TEST_POSTGRES_DSN" -v ON_ERROR_STOP=1
           import ast, pathlib
           tree = ast.parse(pathlib.Path("../../native_trades.py").read_text())
