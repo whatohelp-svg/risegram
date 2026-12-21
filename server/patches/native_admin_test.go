@@ -11,14 +11,14 @@ import (
 	"telesrv/internal/domain"
 )
 
-func TestFlyAdminExactTwoOwners(t *testing.T) {
-	for _, raw := range []string{"", "101", "101,101", "101,102,103", "0,101", "-1,101", "101,+102", "101,0102", "101,9223372036854775808"} {
+func TestFlyAdminSingleOwner(t *testing.T) {
+	for _, raw := range []string{"", "101,102", "101,101", "101,102,103", "0,101", "-1,101", "101,+102", "101,0102", "101,9223372036854775808"} {
 		if got := parseFlyAdminOwners(raw); got != ([2]int64{}) {
 			t.Fatalf("%q configured invalid owners", raw)
 		}
 	}
-	owners := parseFlyAdminOwners(" 101, 102 ")
-	if flyAdminSlot(owners, 101, true) != 1 || flyAdminSlot(owners, 102, true) != 2 ||
+	owners := parseFlyAdminOwners(" 101 ")
+	if flyAdminSlot(owners, 101, true) != 1 || flyAdminSlot(owners, 102, true) != 0 ||
 		flyAdminSlot(owners, 101, false) != 0 || flyAdminSlot(owners, 103, true) != 0 {
 		t.Fatal("incorrect capability")
 	}

@@ -93,11 +93,11 @@ type flyReply = map[string]any
 var flyDenied = errors.New("action unavailable")
 
 func (r *Router) flyAction(ctx context.Context, raw string) (*tg.DataJSON, error) {
-	if len(raw) > 2048 || (!flyWrites && !flyTrades) {
+	if len(raw) > 2048 || (!flyWrites && !flyTrades && !flyAdmin.team) {
 		return nil, methodInvalidErr()
 	}
 	uid, ok, err := r.currentUserID(ctx)
-	if err != nil || flyAdminSlot(flyAdmin.owners, uid, ok) == 0 || r.deps.Limiter == nil {
+	if err != nil || flyRole(ctx,uid,ok)==0 || r.deps.Limiter == nil {
 		return nil, methodInvalidErr()
 	}
 	key, ok := AuthKeyIDFrom(ctx)
@@ -123,10 +123,14 @@ func (r *Router) flyAction(ctx context.Context, raw string) (*tg.DataJSON, error
 		return nil, internalErr()
 	}
 	defer tx.Rollback(ctx)
-	var data flyReply
-	switch c.Action {
+	if !flyActive(ctx,tx,uid) || !flyRoleLocked(ctx,tx,uid){return nil,methodInvalidErr()}
+ var data flyReply
+ switch c.Action {
+ case "summary","team","lookup","grant","revoke","access_log":
+    data,e=flyTeamAction(ctx,tx,uid,c)
+ 
 	case "trade", "approve", "reject", "trades":
-		if !flyTrades {
+		if !flyTrades || uid!=flyAdmin.owners[0] || flyAdmin.owners[1]<=0 {
 			return nil, methodInvalidErr()
 		}
 		var hash [32]byte
@@ -135,7 +139,7 @@ func (r *Router) flyAction(ctx context.Context, raw string) (*tg.DataJSON, error
 		}
 		data, e = postgres.FlyTrade(ctx, tx, flyAdmin.owners, uid, c.Action, c.Target, c.Version, key, sessionIDOrZero(ctx), hash, flyPayments)
 	default:
-		if !flyWrites || !flyActive(ctx, tx, uid) {
+		if !flyWrites {
 			return nil, methodInvalidErr()
 		}
 		data, e = dropAction(ctx, tx, uid, c)
@@ -252,7 +256,7 @@ func runDue(parent context.Context, p *pgxpool.Pool) {
 		return
 	}
 	state := "failed"
-	if flyAdminSlot(flyAdmin.owners, uid, true) > 0 && flyActive(ctx, tx, uid) {
+	if flyActive(ctx, tx, uid) && flyRoleLocked(ctx,tx,uid) {
 		d, _, err := verifiedDrop(ctx, tx, spec, true)
 		if err == nil {
 			sub, err := tx.Begin(ctx)
@@ -376,4 +380,75 @@ func flyCatalog(ctx context.Context, tx pgx.Tx, cursor string) (flyReply, error)
 	}
 	out["items"] = items
 	return out, rows.Err()
+}
+
+const flyTeamDDL = `
+CREATE TABLE IF NOT EXISTS fly_admin_team(
+ owner_id bigint NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ member_id bigint NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ PRIMARY KEY(owner_id,member_id),CHECK(owner_id<>member_id));
+CREATE TABLE IF NOT EXISTS fly_admin_events(
+ id bigserial PRIMARY KEY, owner_id bigint NOT NULL, member_id bigint NOT NULL,
+ granted boolean NOT NULL, at timestamptz NOT NULL DEFAULT now());
+CREATE INDEX IF NOT EXISTS fly_admin_events_owner ON fly_admin_events(owner_id,id DESC);
+`
+
+func flyRoleLocked(ctx context.Context,tx pgx.Tx,actor int64)bool{
+ if actor<=0 || flyAdmin.owners[0]<=0{return false}
+ if actor==flyAdmin.owners[0]{return true}
+ if !flyAdmin.team{return false}
+ var id int64
+ return tx.QueryRow(ctx,"SELECT member_id FROM fly_admin_team WHERE owner_id=$1 AND member_id=$2 FOR SHARE",flyAdmin.owners[0],actor).Scan(&id)==nil
+}
+
+func teamMember(id int64, username string)flyReply{
+ title:="ID "+strconv.FormatInt(id,10)
+ if username!=""{title="@"+username+" · "+title}
+ return flyReply{"id":strconv.FormatInt(id,10),"label":title}
+}
+var teamUsername=regexp.MustCompile(`^@?[A-Za-z0-9_]{1,64}$`)
+func flyTeamAction(ctx context.Context,tx pgx.Tx,actor int64,c flyCommand)(flyReply,error){
+ if c.Action=="summary"{
+  var people,channels,gifts int64
+  err:=tx.QueryRow(ctx,`SELECT (SELECT count(*) FROM users WHERE deleted_at IS NULL AND NOT is_bot AND NOT support AND id<>1250000019),(SELECT count(*) FROM channels),(SELECT count(*) FROM peer_star_gifts)`).Scan(&people,&channels,&gifts)
+  return flyReply{"message":fmt.Sprintf("Игроков — %d\nКаналов — %d\nПодарков — %d",people,channels,gifts)},err
+ }
+ if !flyAdmin.team || actor!=flyAdmin.owners[0]{return nil,flyDenied}
+ switch c.Action {
+ case "lookup":
+  if !teamUsername.MatchString(c.Target){return nil,flyDenied}
+  id,byID:=flyAdminNumber(c.Target)
+  var username string
+  var target int64
+  e:=tx.QueryRow(ctx,`SELECT id,username FROM users WHERE deleted_at IS NULL AND NOT is_bot AND NOT support AND id<>$1 AND id<>1250000019 AND (CASE WHEN $2::boolean THEN id=$3 ELSE lower(username)=lower($4) END)`,actor,byID,id,strings.TrimPrefix(c.Target,"@")).Scan(&target,&username)
+  if e!=nil{return nil,e}
+  return teamMember(target,username),nil
+ case "team":
+  rows,e:=tx.Query(ctx,`SELECT u.id,u.username FROM fly_admin_team a JOIN users u ON u.id=a.member_id WHERE owner_id=$1 ORDER BY u.id`,actor)
+  if e!=nil{return nil,e};defer rows.Close()
+  items:=[]flyReply{}
+  for rows.Next(){var id int64;var name string;if e=rows.Scan(&id,&name);e!=nil{return nil,e};items=append(items,teamMember(id,name))}
+  return flyReply{"items":items},rows.Err()
+ case "grant","revoke":
+  id,ok:=flyAdminNumber(c.Target)
+  if !ok || id==actor || id==1250000019{return nil,flyDenied}
+  grant:=c.Action=="grant"
+  if grant {
+   if !flyActive(ctx,tx,id){return nil,flyDenied}
+   tag,e:=tx.Exec(ctx,`INSERT INTO fly_admin_team(owner_id,member_id)
+   SELECT $1,id FROM users WHERE id=$2 AND NOT support AND NOT is_bot AND deleted_at IS NULL AND
+   (SELECT count(*) FROM fly_admin_team WHERE owner_id=$1)<32 ON CONFLICT DO NOTHING`,actor,id)
+   if e!=nil || tag.RowsAffected()!=1{return nil,flyDenied}
+  }else{
+   tag,e:=tx.Exec(ctx,`DELETE FROM fly_admin_team WHERE owner_id=$1 AND member_id=$2`,actor,id)
+   if e!=nil || tag.RowsAffected()!=1{return nil,flyDenied}
+  }
+  _,e:=tx.Exec(ctx,"INSERT INTO fly_admin_events(owner_id,member_id,granted) VALUES($1,$2,$3)",actor,id,grant)
+  return flyReply{"ok":true},e
+ case "access_log":
+  var log string
+  e:=tx.QueryRow(ctx,`SELECT coalesce(string_agg(to_char(at AT TIME ZONE 'UTC','DD.MM HH24:MI')||CASE WHEN granted THEN ' + ' ELSE ' − ' END||member_id::text,chr(10) ORDER BY id DESC),'Записей пока нет') FROM (SELECT * FROM fly_admin_events WHERE owner_id=$1 ORDER BY id DESC LIMIT 20) a`,actor).Scan(&log)
+  return flyReply{"message":"Изменения доступа · UTC\n"+log},e
+ }
+ return nil,flyDenied
 }
