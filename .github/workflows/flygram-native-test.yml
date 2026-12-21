@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 35
     services:
       postgres:
-        image: postgres:17
+        image: postgres:18
         env:
           POSTGRES_DB: flygram_test
           POSTGRES_USER: postgres
@@ -48,8 +48,8 @@ jobs:
           GOMEMLIMIT: 5GiB
           CGO_ENABLED: '0'
         run: |
-          psql "$TELESRV_TEST_POSTGRES_DSN" -v ON_ERROR_STOP=1 -c "CREATE DATABASE flygram_fresh_test"
-          fresh=${TELESRV_TEST_POSTGRES_DSN/flygram_test/flygram_fresh_test}
+          psql "$TELESRV_TEST_POSTGRES_DSN" -v ON_ERROR_STOP=1 -c "CREATE ROLE flygram_fixture_owner LOGIN PASSWORD 'fixture'" -c "CREATE DATABASE flygram_fresh_test OWNER flygram_fixture_owner"
+          fresh="postgres://flygram_fixture_owner:fixture@127.0.0.1:5432/flygram_fresh_test?sslmode=disable"
           psql "$fresh" -v ON_ERROR_STOP=1 -q <<'SQL'
           CREATE SCHEMA flygram_relaunch;
           CREATE TABLE flygram_relaunch.realm(singleton boolean,generation text);
@@ -76,4 +76,6 @@ jobs:
           PY
           python3 ../../scripts/test_login_welcome.py
           go test -vet=off -p 1 ./internal/rpc ./internal/store/postgres -run 'TestFly|TestAuthSendCode|TestAuthSignIn|TestAuthorizationStoreUpdateClientInfo|TestAccountGetTmpPasswordIssues|TestStarGiftLifecycleAggregatePostgres|TestTransferWalletGramMovesBothSides' -v
+          cp ../patches/fresh_bootstrap_test.go internal/store/postgres/
+          FLYGRAM_CLEAN_RELAUNCH_BOOT=1 TELESRV_TEST_POSTGRES_DSN="$fresh" go test -count=1 -vet=off -p 1 ./internal/store/postgres -run '^TestFlyGramFreshNativeSignupAndChannel$' -v
           go build ./cmd/telesrv

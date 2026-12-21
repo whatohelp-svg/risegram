@@ -1990,7 +1990,7 @@ async def ensure_owner() -> None:
             "INSERT OR IGNORE INTO admins (tg_id,username,added_at,added_by) VALUES (?,?,?,?)",
             (oid, config.OWNER_USERNAME, now(), oid),
         )
-        for nft_name in config.STARTER_NFT_USERNAMES:
+        for nft_name in (() if config.CLEAN_RELAUNCH_BOOT else config.STARTER_NFT_USERNAMES):
             if not (config.NFT_MIN_LEN <= len(nft_name) <= config.NFT_MAX_LEN) or not nft_name[0].isalpha():
                 continue
             cur = await db.execute(
