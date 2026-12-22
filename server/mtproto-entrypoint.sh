@@ -18,8 +18,8 @@ for key in TELESRV_PUBLIC_BASE_URL TELESRV_PUBLIC_WEB_BASE_URL TELESRV_BOT_API_P
   host="${value#https://}"
   host="${host%%/*}"
   case "$host" in
-    risegram-mtproto-risegram-3fd327c8.up.railway.app) target=flygram-mtproto.up.railway.app ;;
-    risegram.up.railway.app|risegram-risegram.up.railway.app|risegram-risegram-eefed8b4.up.railway.app) target=flygram.up.railway.app ;;
+    risegram-mtproto-risegram-3fd327c8.up.railway.app) target=flygram15-mtproto.up.railway.app ;;
+    risegram.up.railway.app|risegram-risegram.up.railway.app|risegram-risegram-eefed8b4.up.railway.app) target=flygram15.up.railway.app ;;
     *) continue ;;
   esac
   case "$value" in

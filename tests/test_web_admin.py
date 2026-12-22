@@ -72,14 +72,14 @@ class AdminWebsite(AioHTTPTestCase):
         self.assertEqual((await self.post("console", {"mode": "action", "value": "adm:maint"})).status, 503)
         self.assertEqual((await self.post("console", {"mode": "logout"})).status, 200)
 
-    async def test_panel_commands_for_second_owner_during_outage(self):
+    async def test_only_configured_owner_during_outage(self):
         from types import SimpleNamespace
         from aiogram.types import Message
         from bot import GuardMiddleware
 
         guard = GuardMiddleware()
         self.ready.clear()
-        actor = SimpleNamespace(id=7545864418, is_bot=False, username=None, full_name="User")
+        actor = SimpleNamespace(id=config.OWNER_TELEGRAM_ID, is_bot=False, username=None, full_name="User")
         event = AsyncMock(spec=Message)
         event.chat = SimpleNamespace(type="private")
         event.from_user = actor
@@ -95,8 +95,8 @@ class AdminWebsite(AioHTTPTestCase):
         linked = await panel.account(actor.id)
         await screen_user(event, linked["tg_id"], offline=True)
         self.assertIn("Регистрация", event.answer.await_args.args[0])
-        self.assertNotEqual((await panel.account(actor.id))["tg_id"], config.OWNER_ID)
-        actor.id += 1
+        self.assertEqual((await panel.account(actor.id))["tg_id"], config.OWNER_ID)
+        actor.id = 7545864418
         actor.username = "uglywav"
         event.text = "/owner"
         await guard(AsyncMock(), event, {"ledger_ready": self.ready})

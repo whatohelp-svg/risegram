@@ -30,7 +30,7 @@ OWNER_TELEGRAM_ID = _int("OWNER_TELEGRAM_ID", 7206852053)  # private bot deliver
 
 
 def is_owner_telegram(telegram_id: int) -> bool:
-    return telegram_id in (OWNER_TELEGRAM_ID, 7545864418)
+    return telegram_id == OWNER_TELEGRAM_ID
 
 
 OWNER_USERNAME = os.getenv("OWNER_USERNAME", "koyyzzback").strip().lstrip("@").lower()
@@ -49,7 +49,7 @@ WEBAPP_URL = os.getenv("WEBAPP_URL", "").strip()
 for _host in ("risegram", "risegram-risegram", "risegram-risegram-eefed8b4"):
     _origin = f"https://{_host}.up.railway.app"
     if WEBAPP_URL == _origin or WEBAPP_URL.startswith(_origin + "/"):
-        WEBAPP_URL = "https://flygram.up.railway.app" + WEBAPP_URL[len(_origin):]
+        WEBAPP_URL = "https://flygram15.up.railway.app" + WEBAPP_URL[len(_origin):]
 API_SECRET = os.getenv("API_SECRET", "").strip()
 PORT = _int("PORT", 8080)
 

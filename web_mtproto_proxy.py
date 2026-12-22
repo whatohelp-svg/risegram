@@ -3,7 +3,7 @@ import asyncio
 import os
 from aiohttp import ClientError, ClientSession, ClientTimeout, WSMsgType, web
 
-PUBLIC_ORIGIN = "https://flygram.up.railway.app"
+PUBLIC_ORIGIN = "https://flygram15.up.railway.app"
 PAGES_ORIGIN = "https://whatohelp-svg.github.io"
 UPSTREAM = "http://risegram-mtproto.railway.internal:2398/apiws"
 MAX_CONNECTIONS = 64

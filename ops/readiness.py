@@ -13,8 +13,8 @@ from pathlib import Path
 
 # Fixed public URLs: no credentials, redirects, arbitrary URL input or body output.
 ENDPOINTS = (
-    ("portal", "flygram.up.railway.app", "/"),
-    ("mtproto-http-health", "flygram-mtproto.up.railway.app", "/healthz"),
+    ("portal", "flygram15.up.railway.app", "/"),
+    ("mtproto-http-health", "flygram15-mtproto.up.railway.app", "/healthz"),
 )
 
 

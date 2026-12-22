@@ -15,8 +15,8 @@ RUN git config --global url.https://github.com/.insteadOf ssh://git@github.com/ 
     && npm ci --no-audit --no-fund \
     && npm run gramjs:tl
 RUN APP_NAME=FlyGram APP_TITLE=FlyGram \
-    BASE_URL=https://flygram.up.railway.app/web/ \
-    TELESRV_WEB_DC_HOST=flygram.up.railway.app TELESRV_WEB_DC_PORT=443 \
+    BASE_URL=https://flygram15.up.railway.app/web/ \
+    TELESRV_WEB_DC_HOST=flygram15.up.railway.app TELESRV_WEB_DC_PORT=443 \
     TELEGRAM_API_ID=100000 TELEGRAM_API_HASH=00000000000000000000000000000000 \
     npm run build:production
 

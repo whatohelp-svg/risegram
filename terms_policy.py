@@ -11,8 +11,8 @@ import database as db
 from ui import btn,kb,safe_send,esc
 
 VERSION="2026-12-14.1"
-URL="https://flygram.up.railway.app/terms"
-RULES_URL="https://flygram.up.railway.app/rules"
+URL="https://flygram15.up.railway.app/terms"
+RULES_URL="https://flygram15.up.railway.app/rules"
 RULES = (
     ("Аккаунт и безопасность", "Храните коды, пароли и данные сессии в секрете. Используйте свои аккаунты. "
      "О подозрительном входе или уязвимости сообщите в поддержку."),
@@ -71,7 +71,7 @@ PRIVACY = re.sub(r"^(\d+)\. ", lambda match: f"{int(match[1]) - 6}. ",
 DIGEST=hashlib.sha256(TEXT.encode()).hexdigest()
 PENDING={}
 LOCKS=[asyncio.Lock() for _ in range(128)]
-BASE="https://flygram.up.railway.app"
+BASE="https://flygram15.up.railway.app"
 PRIVACY_URL=BASE+"/privacy"
 PURCHASE_URL=BASE+"/purchase-terms"
 PURCHASE_VERSION="2026-11-24.1"

@@ -350,7 +350,7 @@ def main_kb():
         [btn("👥 Мои аккаунты", "accounts:list"), btn("💎 Донат", "donat:hub")],
         [btn("📱 Открыть приложение", web_app=local_miniapp_url(), style="primary")] if local_miniapp_url() else [webapp_button("primary")],
         [btn("🕒 Мои покупки", "menu:purchases"), btn("ℹ️ Как это работает", "menu:help")],
-        [btn("🆘 Поддержка", "menu:support"), btn("Правила проекта", url="https://flygram.up.railway.app/rules")],
+        [btn("🆘 Поддержка", "menu:support"), btn("Правила проекта", url="https://flygram15.up.railway.app/rules")],
         [btn("⚙️ Настройки", "menu:settings"), btn("✨ Ещё", "menu:more")],
     )
 
@@ -2071,7 +2071,7 @@ async def msg_transfer_amount(message: Message, state: FSMContext, user: dict):
 async def games_hub(event, user: dict):
     if not await need_feature(event, "games"):
         return
-    url = local_miniapp_url().removesuffix("/miniapp") or "https://flygram.up.railway.app"
+    url = local_miniapp_url().removesuffix("/miniapp") or "https://flygram15.up.railway.app"
     await show(
         event,
         "🎮 <b>Игровой зал</b>\n\nCrash Rocket и Хай-Лоу доступны на сайте FlyGram.",
@@ -2424,7 +2424,8 @@ async def main():
     dp.include_router(support_router)  # explicit owner/support staff ACL
     dp.include_router(admin_router)  # панель /admin и владелец /owner обрабатываются раньше общего меню
     dp.include_router(router)
-    dp.startup.register(on_startup)
+    if not config.CLEAN_RELAUNCH_BOOT:
+        dp.startup.register(on_startup)
     await db.init_db()
     await asyncio.to_thread(gift_drops.setup)
 
@@ -2477,9 +2478,8 @@ async def main():
         santa_task = asyncio.create_task(santa_service(), name="flygram-secret-santa")
     try:
         if config.CLEAN_RELAUNCH_BOOT:
-            # Keep HTTP/OTP transport, but do not consume an old bot token's
-            # queued payments or callbacks against the fresh SQLite file.
-            await asyncio.Future()
+            from clean_relaunch import start_fresh_bot
+            await start_fresh_bot(bot, dp, ready)
         else:
             await dp.start_polling(bot, ledger_ready=ready, allowed_updates=dp.resolve_used_update_types())
     finally:

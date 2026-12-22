@@ -1473,7 +1473,10 @@ async def h_profile_verification(request: web.Request):
 
 
 async def h_health(request: web.Request):
-    return web.json_response({"ok": True, "service": "risegram-api"})
+    from clean_relaunch import registration_state
+    return web.json_response({"ok": True, "service": "risegram-api",
+                              "registration": registration_state if config.CLEAN_RELAUNCH_BOOT else "normal"},
+                             headers={"Cache-Control":"no-store"})
 
 
 

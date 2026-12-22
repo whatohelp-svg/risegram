@@ -1,7 +1,7 @@
 name: FlyGram 15.0 native acceptance
 on:
   push:
-    branches: [codex/flygram-150]
+    branches: [codex/flygram-150, codex/flygram-150-network]
   workflow_dispatch:
 permissions:
   contents: read

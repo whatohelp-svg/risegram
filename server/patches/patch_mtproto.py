@@ -617,7 +617,7 @@ config_line = "\tconfig := tdesktop.BuildConfig(r.cfg.DC, r.cfg.IP, r.cfg.Port, 
 if help_text.count(config_line) != 1:
     raise SystemExit("RiseGram public profile link patch did not match help.getConfig")
 help_source.write_text(help_text.replace(
-    config_line, config_line + '\tconfig.MeURLPrefix = "https://flygram.up.railway.app/"\n', 1,
+    config_line, config_line + '\tconfig.MeURLPrefix = "https://flygram15.up.railway.app/"\n', 1,
 ))
 
 # Reuse packaged public gift assets when their exact content hash is requested

@@ -1,7 +1,7 @@
 const content = document.querySelector('#content');
 const status = document.querySelector('#status');
 const service = document.body.dataset.service;
-const production = 'https://flygram.up.railway.app';
+const production = 'https://flygram15.up.railway.app';
 const onPages = location.hostname.endsWith('.github.io');
 let token = sessionStorage.getItem('risegram-service-session');
 
