@@ -1,0 +1,33 @@
+name: Check FlyGram network from outside Railway
+on:
+  push:
+    branches: [codex/flygram-network-check]
+permissions: {}
+jobs:
+  connect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Check FlyGram 15 endpoints without a user session
+        run: |
+          python3 - <<'PY'
+          import socket, urllib.request, time
+          for attempt in range(6):
+              try:
+                  for url in ['https://flygram15.up.railway.app/health', 'https://flygram15-mtproto.up.railway.app/healthz']:
+                      with urllib.request.urlopen(url,timeout=8) as res:
+                          assert res.status == 200 and res.url==url
+                          print(url, res.status)
+                  with socket.create_connection(('tokaido.proxy.rlwy.net',10237),timeout=8) as sock:
+                      sock.settimeout(2)
+                      try:
+                          if not sock.recv(1):
+                              raise ConnectionError('Closed by proxy')
+                      except socket.timeout:
+                          pass
+                      print('FlyGram TCP proxy accepted connection')
+                  break
+              except OSError:
+                  if attempt == 5: raise
+                  time.sleep(8)
+          PY
