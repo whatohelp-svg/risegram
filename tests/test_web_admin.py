@@ -168,3 +168,18 @@ class AdminWebsite(AioHTTPTestCase):
             self.assertEqual((await submit("action", "adm:localgift:publish", 3)).status, 409)
             row = gift_drops.list_admin_drops()[0]
             self.assertEqual((row["price_stars"],row["supply"],row["starts_at"]), (75,10,"2099-06-29 05:00:00"))
+
+    async def test_native_mark_navigation_without_writes(self):
+        login = await self.post("login", {"code":panel.issue_code(config.OWNER_TELEGRAM_ID)})
+        self.cookie = f"{panel.COOKIE}={login.cookies[panel.COOKIE].value}"
+        state = await (await self.post("console", {"mode":"overview"})).json()
+        for action in ("adm:vermenu","adm:verpick:grant","adm:verinput:grant:developer",
+                       "adm:risks","adm:risk:group:SCAM:on","adm:riskclear","adm:risk:channel:FAKE:off"):
+            available = {b["action"] for b in state["nav"] + state["screen"]["buttons"]}
+            self.assertIn(action, available)
+            response = await self.post("console", {"mode":"action","value":action,"revision":state["revision"]})
+            self.assertEqual(response.status,200)
+            state = await response.json()
+            if action.startswith(("adm:verinput:","adm:risk:")):
+                self.assertTrue(state["input"])
+                state = await (await self.post("console", {"mode":"overview"})).json()

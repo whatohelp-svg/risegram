@@ -425,7 +425,7 @@ async def grant_channel_username(message: Message, *, menu_args=None):
                     verifiers = (await response.json())["rows"]
                 matches = [
                     v for v in verifiers
-                    if v["CompanyName"].strip().lower() == value and (revoking or v["Enabled"])
+                    if v["CompanyName"].strip().lower() == ("flygram" if config.CLEAN_RELAUNCH_BOOT and value=="risegram" else value) and (revoking or v["Enabled"])
                 ]
                 if len(matches) != 1:
                     await message.answer(f"Для {value} не настроен однозначный верификатор.")
@@ -1415,7 +1415,7 @@ async def on_input(message: Message, state: FSMContext, user: dict):
                 from issuer_marks import command
                 async with economy.transaction() as conn:
                     current=await (await conn.execute("""SELECT v.verifier_bot_id,b.company_name FROM custom_verifications v JOIN bot_verifier_settings b ON b.bot_id=v.verifier_bot_id WHERE v.peer_type='user' AND v.peer_id=%s""",(pid,))).fetchone()
-                    verifier=await (await conn.execute("SELECT bot_id FROM bot_verifier_settings WHERE lower(company_name)=%s AND enabled",(kind,))).fetchone()
+                    verifier=await (await conn.execute("SELECT bot_id FROM bot_verifier_settings WHERE lower(company_name)=%s AND enabled",("flygram" if config.CLEAN_RELAUNCH_BOOT and kind=="risegram" else kind,))).fetchone()
                 if kind!="official" and not verifier:
                     return await done("Верификатор не найден")
                 if kind!="official" and mode=="revoke" and (not current or current["verifier_bot_id"]!=verifier["bot_id"]):

@@ -127,6 +127,12 @@ async def mark(target,role,remove=False):
           "rg-role-"+role+"-"+str(pid)+"-"+str(time.time_ns()),{"verifier_bot_id":bid,"peer_type":peer,"peer_id":pid,**({} if remove else {"description":description})})
     return description
 
+FRESH_ISSUERS = {
+    "risegram": ("FlyGram", "Аккаунт верифицирован организацией «FlyGram»."),
+    "major": ("Major", "Аккаунт верифицирован организацией «Major»."),
+    "risegramclub": ("FlyGram Club", "Косметическая метка FlyGram Club, не официальная верификация."),
+}
+
 async def provision():
     fresh = config.CLEAN_RELAUNCH_BOOT
     failed = []
@@ -142,7 +148,8 @@ async def provision():
             raise ValueError("Native owner mismatch")
     async with ClientSession(headers={"Authorization":"Bearer "+config.MTPROTO_ADMIN_API_TOKEN},timeout=ClientTimeout(total=25)) as session:
         with tempfile.TemporaryDirectory() as tmp:
-            for role,(label,description) in ROLES.items():
+            catalog = {**ROLES, **FRESH_ISSUERS} if fresh else ROLES
+            for role,(label,description) in catalog.items():
                 try:
                     bot_name = ("fly_" if fresh else "rg_") + role + "_mark_bot"
                     prefix="rg-role-v1-"+role
@@ -163,7 +170,11 @@ async def provision():
                         bid=int(bot["bot_user_id"])
                     prefix="rg-role-v4-"+role
                     path=Path(tmp)/(role+".tgs")
-                    make_badge(role,path)
+                    if role in FRESH_ISSUERS:
+                        asset = "major" if role=="major" else "risegram"
+                        path = Path(__file__).parent / "data" / (asset+"-issuer.tgs")
+                    else:
+                        make_badge(role,path)
                     pack=await command(session,"/v1/stickers/create",prefix+"-pack",{"title":label+" Mark","short_name":"rg_"+role+"_rosette_v4","kind":"emoji","emoji":"☑️"},path)
                     if "document_id" not in pack:
                         pack=await command(session,"/v1/stickers/add",prefix+"-doc",{"set_id":str(pack["set_id"]),"emoji":"☑️"},path)
@@ -175,6 +186,8 @@ async def provision():
                     if not existing or int(existing["icon_document_id"])!=did:
                         await command(session,"/v1/botverification/verifiers/grant",prefix+"-verifier-"+str(fields.get("version",0)),fields)
                     if fresh:
+                        if role in FRESH_ISSUERS:
+                            await db.set_meta("native_issuer:"+role,str(bid))
                         await db.set_meta(meta_key,str(did))
                         LOG.info("FG_ROLE_READY %s",role)
                         continue
