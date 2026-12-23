@@ -2506,7 +2506,9 @@ async def run_native_services(bot, ready):
             retry_delay = min(2 * retry_delay, 120)
     ready.set()
     if config.CLEAN_RELAUNCH_BOOT:
-        # Initial cutover hold: leave all history-bound or mutating jobs off.
+        # Publish the role catalog only. No history imports or automatic grants.
+        from role_marks import bootstrap as publish_roles
+        await publish_roles()
         return
     from issuer_marks import bootstrap
     from native_drops import worker

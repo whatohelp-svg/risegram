@@ -27,6 +27,10 @@ ROLES={
     "hold":("Hold","Аккаунт верифицирован организацией «Hold»."),
 }
 
+if config.CLEAN_RELAUNCH_BOOT:
+    ROLES = {key: (name.replace("RiseGram", "FlyGram"), text)
+             for key, (name, text) in ROLES.items()}
+
 # Shared white rosette with genuine transparent negative-space glyphs.
 # Each glyph is drawn as a handful of broad closed contours for 14–20px use.
 GLYPHS={
@@ -124,9 +128,14 @@ async def mark(target,role,remove=False):
     return description
 
 async def provision():
+    fresh = config.CLEAN_RELAUNCH_BOOT
+    failed = []
     if not config.MTPROTO_ADMIN_API_TOKEN:
         return
     async with economy.transaction() as conn:
+        if fresh and not await (await conn.execute(
+                "SELECT 1 WHERE current_database()='flygram_fresh'")).fetchone():
+            raise ValueError("Unexpected role database")
         owner=await (await conn.execute("""SELECT u.id FROM users u JOIN peer_usernames p ON p.peer_id=u.id
             AND p.peer_type='user' WHERE u.id=%s AND p.username_lower='owner' AND p.active AND NOT u.is_bot AND u.deleted_at IS NULL""",(OWNER,))).fetchone()
         if not owner:
@@ -135,19 +144,22 @@ async def provision():
         with tempfile.TemporaryDirectory() as tmp:
             for role,(label,description) in ROLES.items():
                 try:
+                    bot_name = ("fly_" if fresh else "rg_") + role + "_mark_bot"
                     prefix="rg-role-v1-"+role
                     async with economy.transaction() as conn:
                         existing=await (await conn.execute("SELECT bot_id,icon_document_id,version FROM bot_verifier_settings WHERE company_name=%s AND enabled",(label,))).fetchone()
                         meta_key="native_role_rosette_v4:"+role
                         if existing and await db.get_meta(meta_key)==str(existing["icon_document_id"]):
                             continue
-                        bot=await (await conn.execute("SELECT u.id FROM users u JOIN bots b ON b.bot_user_id=u.id WHERE lower(u.username)=%s AND b.owner_user_id=%s AND u.deleted_at IS NULL",("rg_"+role+"_mark_bot",OWNER))).fetchone()
+                        bot=await (await conn.execute("SELECT u.id FROM users u JOIN bots b ON b.bot_user_id=u.id WHERE lower(u.username)=%s AND b.owner_user_id=%s AND u.deleted_at IS NULL",(bot_name,OWNER))).fetchone()
+                    if fresh and existing and (not bot or bot["id"] != existing["bot_id"]):
+                        raise ValueError("Unexpected issuer")
                     if existing:
                         bid=int(existing["bot_id"])
                     elif bot:
                         bid=int(bot["id"])
                     else:
-                        bot=await command(session,"/v1/bots/create",prefix+"-bot",{"owner_user_id":OWNER,"name":label,"username":"rg_"+role+"_mark_bot"})
+                        bot=await command(session,"/v1/bots/create",prefix+"-bot",{"owner_user_id":OWNER,"name":label,"username":bot_name})
                         bid=int(bot["bot_user_id"])
                     prefix="rg-role-v4-"+role
                     path=Path(tmp)/(role+".tgs")
@@ -162,6 +174,10 @@ async def provision():
                         fields["version"]=int(existing["version"])
                     if not existing or int(existing["icon_document_id"])!=did:
                         await command(session,"/v1/botverification/verifiers/grant",prefix+"-verifier-"+str(fields.get("version",0)),fields)
+                    if fresh:
+                        await db.set_meta(meta_key,str(did))
+                        LOG.info("FG_ROLE_READY %s",role)
+                        continue
                     # Preserve existing recipients, descriptions and permissions.
                     async with economy.transaction() as conn:
                         await conn.execute("""UPDATE custom_verifications SET icon_document_id=%s,updated_at=now(),version=version+1
@@ -169,7 +185,12 @@ async def provision():
                     await db.set_meta(meta_key,str(did))
                     LOG.info("RG_ROLE_READY %s",role)
                 except Exception as exc:
+                    failed.append(role)
                     LOG.warning("RG_ROLE_FAILED %s %s",role,str(exc)[:160])
+    if fresh:
+        if failed:
+            raise ValueError("Unpublished roles: " + ", ".join(failed))
+        return
     if not await db.get_meta("native_owner_developer_mark_v1"):
         await mark("@owner","developer")
         await db.set_meta("native_owner_developer_mark_v1","1")

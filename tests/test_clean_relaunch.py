@@ -56,7 +56,7 @@ class CleanRelaunchTest(unittest.IsolatedAsyncioTestCase):
                 await fn()
         fake_bot.main.assert_awaited_once()
 
-    async def test_clean_native_services_leave_only_ledger_readiness(self):
+    async def test_clean_native_services_publish_only_role_catalog_after_readiness(self):
         prepare = AsyncMock()
         fake_config = types.SimpleNamespace(CLEAN_RELAUNCH_BOOT=True)
         def unexpected_schedule(coroutine, **kwargs):
@@ -68,7 +68,10 @@ class CleanRelaunchTest(unittest.IsolatedAsyncioTestCase):
             "config": fake_config,
         })
         ready = asyncio.Event()
-        await fn(object(), ready)
+        publish = AsyncMock()
+        with patch.dict("sys.modules", {"role_marks": types.SimpleNamespace(bootstrap=publish)}):
+            await fn(object(), ready)
+        publish.assert_awaited_once()
         prepare.assert_awaited_once()
         self.assertTrue(ready.is_set())
 
