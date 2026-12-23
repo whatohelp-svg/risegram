@@ -44,7 +44,7 @@ replace(main, '''if os.Getenv("FLYGRAM_CLEAN_RELAUNCH_BOOT") == "1" {
 # App-issued virtual phone logins are independent of the collectible registry.
 account = "internal/domain/account.go"
 replace(account, 'MinLoginPhoneDigits = 4', 'MinLoginPhoneDigits = 3')
-replace(account, 'MaxLoginPhoneDigits = 32', 'MaxLoginPhoneDigits = 15')
+replace(account, 'import (', 'import (\n "os"')
 replace(account, 'if len(digits) >= MinCollectiblePhoneLength &&', 'if len(digits) >= MinLoginPhoneDigits &&')
 replace(account, 'digits := PhoneDigits(phone)\n\tif digits == "" {', '''digits := PhoneDigits(phone)
-	if len(digits) < MinLoginPhoneDigits || len(digits) > MaxLoginPhoneDigits {''')
+	if len(digits) < MinLoginPhoneDigits || (len(digits) > 15 && os.Getenv("FLYGRAM_CLEAN_RELAUNCH_BOOT") == "1") {''')
