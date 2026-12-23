@@ -30,6 +30,21 @@ class IdentityMigrationTests(unittest.IsolatedAsyncioTestCase):
         except FileNotFoundError:
             pass
 
+    async def test_short_virtual_number_grants(self):
+        import account_recovery
+        linked = await db.get_or_create_user(900000001, "Fixture", "fixture")
+        for number in ("12", "012", "42777", "1234567890123456"):
+            self.assertFalse(await db.grant_number_to_user(linked["tg_id"], number))
+            with self.assertRaises(account_recovery.RecoveryError):
+                account_recovery.parse_phone(number)
+        for number in ("123", "888", "8888", "12345", "888123", "888123456789012"):
+            self.assertEqual(account_recovery.parse_phone("+" + number), number)
+            self.assertTrue(await db.grant_number_to_user(linked["tg_id"], number))
+            target = await db.fetchone("SELECT tg_id FROM users WHERE phone_digits=?", (number,))
+            self.assertIsNotNone(target)
+            self.assertEqual(await db.telegram_chat_id(target["tg_id"]), 900000001)
+        self.assertEqual((await db.get_by_telegram(900000001))["tg_id"], linked["tg_id"])
+
     async def test_telegram_is_only_a_delivery_link(self):
         owner = await db.get_by_telegram(config.OWNER_TELEGRAM_ID)
         self.assertIsNotNone(owner)

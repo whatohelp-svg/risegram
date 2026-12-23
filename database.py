@@ -42,6 +42,11 @@ def digits_of(s: str | None) -> str:
     return "".join(ch for ch in (s or "") if ch.isdigit())
 
 
+def valid_login_digits(d: str) -> bool:
+    return (3 <= len(d) <= 15 and d.isascii() and d.isdigit()
+            and not d.startswith("0") and d != "42777")
+
+
 def fmt_number(d: str) -> str:
     """Красивый вид виртуального номера RiseGram по цифрам."""
     d = digits_of(d)
@@ -56,7 +61,7 @@ def fmt_number(d: str) -> str:
         if len(rest) == 8 and rest[0] == "0":
             return f"+888 0{rest[1:4]} {rest[4:]}"
         groups = [rest[i:i + 4] for i in range(0, len(rest), 4)]
-        return "+888 " + " ".join(groups)
+        return ("+888 " + " ".join(groups)).rstrip()
     if d.startswith("7") and len(d) == 11:
         return f"+7 {d[1:4]} {d[4:7]}-{d[7:9]}-{d[9:11]}"
     if d.startswith("1") and len(d) == 11:
@@ -815,7 +820,7 @@ async def activate_number_account(chat_id: int, source_id: int, item_id: int, *,
         if not owner or not item:
             return None
         digits = digits_of(item["value"])
-        if not 7 <= len(digits) <= 15:
+        if not valid_login_digits(digits):
             return None
         occupied = await (await conn.execute("SELECT tg_id FROM users WHERE phone_digits=?", (digits,))).fetchone()
         if occupied:
@@ -1634,6 +1639,8 @@ async def set_nft_username_active(tg_id: int, item_id: int, active: bool) -> tup
 async def grant_number_to_user(tg_id: int, digits: str, price: int = 0, make_active: bool = True) -> bool:
     """Grant a number without replacing the existing login (legacy make_active is ignored)."""
     digits = digits_of(digits)
+    if not valid_login_digits(digits):
+        return False
     user = await get_user(tg_id)
     if not user:
         return False

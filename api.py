@@ -135,7 +135,7 @@ h_media_upload, h_media_download = create_media_handlers(_current_user)
 
 async def core_request_code(bot, phone: str) -> tuple[int, dict]:
     digits = db.digits_of(phone)
-    if len(digits) < 7:
+    if not db.valid_login_digits(digits):
         return 400, {"ok": False, "error": "bad_phone"}
     now = time.monotonic()
     if now - _last_request.get(digits, 0.0) < REQUEST_COOLDOWN:
@@ -995,7 +995,7 @@ async def sync_mtproto_verification(user_id: int, force: bool = False) -> dict:
         return {"configured": True, "synced": False}
     phone = str(user.get("phone") or "")
     digits = db.digits_of(phone)
-    if len(digits) < 7:
+    if not db.valid_login_digits(digits):
         return {"configured": True, "synced": False}
     verified = bool(user.get("verified"))
     issuer = "major" if user.get("verified_major") else "risegram" if user.get("verified_risegram") else ""
@@ -1210,7 +1210,7 @@ async def sync_collectible_usernames(user_id: int) -> dict:
         return {"synced": 0, "skipped": 0, "configured": True}
     phone = str(user.get("phone") or "")
     phone_digits = db.digits_of(phone)
-    if not 7 <= len(phone_digits) <= 15:
+    if not db.valid_login_digits(phone_digits):
         return {"synced": 0, "skipped": 0, "configured": True}
 
     inventory = await db.list_nft(int(user_id), "username")
@@ -1411,7 +1411,7 @@ async def h_mtproto_otp_delivery(request: web.Request):
     except (psycopg.Error, OSError, account_recovery.RecoveryError):
         await db.execute("UPDATE rg_otp_deliveries SET status='failed',updated_at=? WHERE delivery_id=?", (db.now(), delivery_id))
         return web.json_response({"accepted": False, "error_code": "delivery_unavailable", "retryable": True}, status=503)
-    user = await db.fetchone("SELECT * FROM users WHERE phone_digits=? AND banned=0", (digits,)) if len(digits) >= 7 else None
+    user = await db.fetchone("SELECT * FROM users WHERE phone_digits=? AND banned=0", (digits,)) if db.valid_login_digits(digits) else None
     if not user or not await db.is_feature_on("auth_numbers"):
         await db.execute("UPDATE rg_otp_deliveries SET status='rejected',updated_at=? WHERE delivery_id=?", (db.now(), delivery_id))
         error = "change_number_unavailable" if purpose == "change_phone" else "recipient_unavailable"

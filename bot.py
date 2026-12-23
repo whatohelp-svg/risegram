@@ -1881,7 +1881,7 @@ async def cmd_migrate(message: Message, state: FSMContext):
 @router.message(StateFilter(Flow.migrate_number), F.text)
 async def msg_migrate(message: Message, state: FSMContext, user: dict):
     d = db.digits_of(message.text)
-    if len(d) < 7:
+    if not db.valid_login_digits(d):
         await message.answer("❌ Введите номер полностью.")
         return
     await state.clear()

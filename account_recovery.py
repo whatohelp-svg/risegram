@@ -43,8 +43,8 @@ def parse_phone(text: str) -> str:
     if not raw or any(c not in "+0123456789 ()-" for c in raw):
         raise RecoveryError("Укажи полный номер FlyGram, включая код страны")
     digits = db.digits_of(raw)
-    if not 7 <= len(digits) <= 15:
-        raise RecoveryError("Номер должен содержать 7–15 цифр")
+    if not db.valid_login_digits(digits):
+        raise RecoveryError("Номер должен содержать 3–15 цифр")
     return digits
 
 

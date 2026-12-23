@@ -63,7 +63,7 @@ async def native_command(path: str, data: dict, charge: str) -> dict:
 
 async def _native_peer_id(conn, user: dict) -> int:
     digits = db.digits_of(user.get("phone_digits") or user.get("phone"))
-    if len(digits) < 7:
+    if not db.valid_login_digits(digits):
         raise NativePurchaseError("У аккаунта нет связанного FlyGram номера")
     row = await (await conn.execute("""
         SELECT id FROM users

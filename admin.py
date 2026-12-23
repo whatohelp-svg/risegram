@@ -1594,8 +1594,10 @@ async def on_input(message: Message, state: FSMContext, user: dict):
     # ── действия над игроком ──
     if act == "unum":
         d = db.digits_of(text)
-        if len(d) < 7 or len(d) > 15:
-            return await again("❌ Номер должен содержать 7–15 цифр:")
+        if d == "42777" or d.startswith("0"):
+            return await again("❌ Служебный номер или номер с начальным нулём недоступен.")
+        if not db.valid_login_digits(d):
+            return await again("❌ Номер должен содержать 3–15 цифр:")
         if await db.number_taken(d):
             return await again("❌ Номер занят другим игроком:")
         ok = await db.grant_number_to_user(data["uid"], d, 0, True)
@@ -1636,21 +1638,21 @@ async def on_input(message: Message, state: FSMContext, user: dict):
                 continue
             # «8881234 8880001» через пробел — это разные номера; «+888 0123 4567» с пробелами — один
             parts_ = chunk.split()
-            cands = parts_ if all(len(db.digits_of(p)) >= 7 for p in parts_) else [chunk]
+            cands = parts_ if all(db.digits_of(p).startswith("888") for p in parts_) else [chunk]
             for c in cands:
                 d = db.digits_of(c)
                 if d and d not in nums:
                     nums.append(d)
         nums = nums[:30]
         if not nums:
-            return await again("❌ Пришлите номера +888 (цифры, 7–15):")
+            return await again("❌ Пришлите номера +888 (цифры, 3–15):")
         uid = data["uid"]
         if not await db.get_user(uid):
             return await done("❌ Игрок не найден.")
         given, skipped = [], []
         for d in nums:
-            if not d.startswith("888") or not 7 <= len(d) <= 15:
-                skipped.append(f"{d} — не +888 или длина не 7–15")
+            if not d.startswith("888") or not db.valid_login_digits(d):
+                skipped.append(f"{d} — не +888 или длина не 3–15")
             elif await db.number_taken(d):
                 skipped.append(f"{db.fmt_number(d)} — занят")
             elif await db.grant_number_to_user(uid, d, 0):
@@ -1775,8 +1777,10 @@ async def on_input(message: Message, state: FSMContext, user: dict):
         return await done("✅ Добавлен.", kb([btn("🧪 Тестеры", "adm:testers")], home_row()))
     if act == "legacy_add":
         d = db.digits_of(text)
-        if len(d) < 7 or len(d) > 15:
-            return await again("❌ Номер 7–15 цифр:")
+        if d == "42777" or d.startswith("0"):
+            return await again("❌ Служебный номер или номер с начальным нулём недоступен.")
+        if not db.valid_login_digits(d):
+            return await again("❌ Номер 3–15 цифр:")
         if await db.number_taken(d):
             return await again("❌ Этот номер уже занят или добавлен:")
         await db.add_legacy_number(d)
