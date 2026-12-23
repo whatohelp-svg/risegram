@@ -36,6 +36,8 @@ COPY server/patches/money.patch /tmp/money.patch
 RUN git apply /tmp/money.patch
 COPY server/patches/signup-channels.patch /tmp/signup-channels.patch
 RUN git apply /tmp/signup-channels.patch
+COPY server/patches/community.py /tmp/community.py
+RUN python3 /tmp/community.py && gofmt -w cmd/telesrv/main.go internal/domain/system.go
 COPY server/patches/virtual-phone-change.patch /tmp/virtual-phone-change.patch
 RUN git apply /tmp/virtual-phone-change.patch
 COPY server/patches/gram-exchange.patch /tmp/gram-exchange.patch

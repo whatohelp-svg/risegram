@@ -75,9 +75,31 @@ func TestFlyGramFreshNativeSignupAndChannel(t *testing.T) {
  channels:=NewChannelStore(pool)
  result,err:=channels.CreateChannel(ctx,domain.CreateChannelRequest{CreatorUserID:user.ID,Title:"Fresh fixture",Broadcast:true,Date:1797609600})
  if err!=nil||result.Channel.ID<=0{t.Fatalf("new channel missing: %v",err)}
- const alias="fresh_bootstrap_fixture"
+ const alias="flygram"
  updated,err:=channels.UpdateUsername(ctx,domain.UpdateChannelUsernameRequest{UserID:user.ID,ChannelID:result.Channel.ID,Username:alias})
  if err!=nil||updated.ID!=result.Channel.ID{t.Fatalf("public alias update failed: %v",err)}
  channel,found,err:=channels.ResolvePublicChannelUsername(ctx,0,alias)
  if err!=nil||!found||channel.ID!=result.Channel.ID||!channel.Broadcast{t.Fatalf("public broadcast lookup failed: %v",err)}
+
+ if domain.OfficialSystemUser().Username!="" { t.Fatal("service username visible") }
+ for _,digits:=range []string{"123","888","8881","888123456789012"} {
+    if domain.NormalizePhone(digits)!=digits {t.Fatalf("rejected %s",digits)}
+ }
+ for _,digits:=range []string{"12","8881234567890123"} {
+    if domain.NormalizePhone(digits)!="" {t.Fatalf("accepted %s",digits)}
+ }
+ group,err:=channels.CreateChannel(ctx,domain.CreateChannelRequest{CreatorUserID:user.ID,Title:"chat",Megagroup:true,Date:1797609601})
+ if err!=nil||group.Channel.ID!=2||result.Channel.ID!=1{t.Fatalf("fixture channel IDs: %d %d err=%v",result.Channel.ID,group.Channel.ID,err)}
+ if _,err=pool.Exec(ctx,"UPDATE users SET username='risegram' WHERE id=777000");err!=nil{t.Fatal(err)}
+ script,err:=os.ReadFile("/tmp/community15.sql")
+ if err!=nil {t.Fatal(err)}
+ if _,err=pool.Exec(ctx,string(script));err!=nil{t.Fatal(err)}
+ for handle,id:=range map[string]int64{"flygram":1,"devblog":1,"group":2,"chat":2}{
+    peer,ok,e:=channels.ResolvePublicChannelUsername(ctx,user.ID,handle)
+    if e!=nil||!ok||peer.ID!=id{t.Fatalf("alias %s: %v %v",handle,ok,e)}
+ }
+ for _,id:=range []int64{1,2}{
+    boosts,e:=countActiveBoostsForPeer(ctx,pool,domain.Peer{Type:domain.PeerTypeChannel,ID:id},1797609602)
+    if e!=nil||boosts!=domain.MaxDefaultPremiumBoostLevel{t.Fatalf("boosts %d %v",boosts,e)}
+ }
 }
