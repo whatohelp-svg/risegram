@@ -33,7 +33,7 @@ async def fresh_crafts(session, slug):
         return []
 
 
-async def pool_material(session, slug):
+async def pool_material(session, slug, *, archived=False):
     title = NAMES[slug]
     local = ROOT / (title + ".zip")
     # A local archived pool may predate the crafted-only models. Refresh it
@@ -41,7 +41,7 @@ async def pool_material(session, slug):
     # The Hoarse Horse snapshot includes the verified craft tiers and animations.
     # Keep that release consistent even if the live feed changes mid-publication.
     bundled = slug == "hoarsehorse" and local.exists()
-    crafts = [] if bundled else await fresh_crafts(session, slug)
+    crafts = [] if bundled or archived else await fresh_crafts(session, slug)
     if local.exists():
         with zipfile.ZipFile(local) as archive:
             catalog = json.loads(archive.read("catalog.json"))
