@@ -288,10 +288,11 @@ func winterSanta(ctx context.Context, tx pgx.Tx, uid int64, op string, in winter
 	out["state"] = state
 	out["ends"] = end
 	if recipient > 0 {
-		var label string
-		if err = tx.QueryRow(ctx, `SELECT concat(first_name,' ',last_name,case when username<>'' then ' @'||username else '' end) FROM users WHERE id=$1`, recipient).Scan(&label); err != nil {
+		var label, username string
+		if err = tx.QueryRow(ctx, `SELECT concat(first_name,' ',last_name,case when username<>'' then ' @'||username else '' end), coalesce(username,'') FROM users WHERE id=$1`, recipient).Scan(&label, &username); err != nil {
 			return nil, err
 		}
+		out["username"] = username
 		out["recipient"] = winterNum(recipient)
 		out["label"] = strings.TrimSpace(label) + fmt.Sprintf(" · ID %d", recipient)
 	}

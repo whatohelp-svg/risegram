@@ -85,7 +85,7 @@ func TestFlyNativeTradeRollbackAndReplay(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	upgrades := NewStarGiftUpgradeStore(pool, messages, WithStarGiftLifecyclePolicy(domain.StarGiftLifecyclePolicy{TransferStars: 0, OfferMinStars: 1, CraftChancePermille: 500}))
+	upgrades := NewStarGiftUpgradeStore(pool, messages, WithStarGiftLifecyclePolicy(domain.StarGiftLifecyclePolicy{TransferStars: 25, OfferMinStars: 1, CraftChancePermille: 500}))
 	up, e := upgrades.UpgradeStarGift(ctx, domain.StarGiftUpgradeRequest{UserID: owner.ID, Ref: domain.SavedStarGiftRef{Owner: ownerPeer, MsgID: bought.Saved.MsgID}, RequirePrepaid: true, CommandKey: "up-" + suffix, Date: now})
 	if e != nil {
 		t.Fatal(e)
