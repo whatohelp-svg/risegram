@@ -985,7 +985,7 @@ async def self_profile(user):
 
 
 async def sync_mtproto_verification(user_id: int, force: bool = False) -> dict:
-    """Mirror the FlyGram bot's verified flag onto its native MTProto peer."""
+    """Sync issuer marks. Official FlyGram verification belongs to native administration."""
     base = str(getattr(config, "MTPROTO_ADMIN_API_URL", "") or "").rstrip("/")
     token = str(getattr(config, "MTPROTO_ADMIN_API_TOKEN", "") or "")
     if not base or not token or int(user_id) <= 0:
@@ -1035,26 +1035,31 @@ async def sync_mtproto_verification(user_id: int, force: bool = False) -> dict:
                         return {"configured": True, "synced": False, "identity_conflict": True}
                     await conn.execute("INSERT OR IGNORE INTO verified_peer_links(peer_id,account_id,phone_digits) VALUES(?,?,?)", (native_id,user_id,digits))
                     await conn.commit()
-                payload = {
-                    "command_id": f"risegram-verified-{int(user_id)}-{time.time_ns()}",
-                    "actor": "risegram-bot",
-                    "reason": "Synchronize FlyGram account verification with native MTProto",
-                    "dry_run": False,
-                    "user_id": int(resolved["user_id"]),
-                    "verified": verified,
-                }
-                async with session.post(f"{base}/v1/accounts/set-verified", json=payload) as response:
-                    result = await response.json(content_type=None)
-                    if response.status != 200 or result.get("error"):
-                        log.warning("MTProto verification update returned HTTP %s", response.status)
-                        _verification_sync_last[int(user_id)] = time.monotonic() - 270
-                        return {"configured": True, "synced": False, "http_status": response.status}
+                # SQLite verified is the OR of the two issuer marks. It carries
+                # no authority to grant or revoke a FlyGram blue check.
+                if not config.CLEAN_RELAUNCH_BOOT:
+                    payload = {
+                        "command_id": f"risegram-verified-{int(user_id)}-{time.time_ns()}",
+                        "actor": "risegram-bot",
+                        "reason": "Synchronize FlyGram account verification with native MTProto",
+                        "dry_run": False,
+                        "user_id": int(resolved["user_id"]),
+                        "verified": verified,
+                    }
+                    async with session.post(f"{base}/v1/accounts/set-verified", json=payload) as response:
+                        result = await response.json(content_type=None)
+                        if response.status != 200 or result.get("error"):
+                            log.warning("MTProto verification update returned HTTP %s", response.status)
+                            _verification_sync_last[int(user_id)] = time.monotonic() - 270
+                            return {"configured": True, "synced": False, "http_status": response.status}
                 native_peer = int(resolved["user_id"])
                 # Do not replace explicit staff/Hold marks with old local flags.
                 import native_economy
                 async with native_economy.transaction() as ledger:
                     current_mark=await (await ledger.execute("""SELECT b.company_name FROM custom_verifications v JOIN bot_verifier_settings b ON b.bot_id=v.verifier_bot_id WHERE v.peer_type='user' AND v.peer_id=%s""",(native_peer,))).fetchone()
                 if current_mark and current_mark["company_name"].replace("FlyGram ", "RiseGram ") in ("RiseGram Developer","RiseGram Tester","RiseGram Moderator","RiseGram Media","RiseGram Admin","RiseGram Head Admin","RiseGram Support","Hold"):
+                    _verification_sync_state[int(user_id)] = fingerprint
+                    _verification_sync_last[int(user_id)] = time.monotonic()
                     return {"configured":True,"synced":True,"role_preserved":True}
                 mark_key = f"native_profile_mark:{native_peer}"
                 old = await db.get_meta(mark_key)
