@@ -102,6 +102,15 @@ class AdminWebsite(AioHTTPTestCase):
         await guard(AsyncMock(), event, {"ledger_ready": self.ready})
         self.assertIn("доступна владельцам", event.answer.await_args.args[0])
 
+        with patch.object(config, "COOWNER_TELEGRAM_ID", actor.id):
+            await guard(AsyncMock(), event, {"state": AsyncMock(), "ledger_ready": self.ready})
+            self.assertIn("GOD MODE", event.answer.await_args.args[0])
+            self.assertNotEqual((await panel.account(actor.id))["tg_id"], config.OWNER_ID)
+            self.assertEqual((await panel.account(config.OWNER_TELEGRAM_ID))["tg_id"], config.OWNER_ID)
+            self.assertFalse(config.is_owner_telegram(actor.id + 1))
+        with self.assertRaises(web.HTTPForbidden):
+            await panel.account(actor.id)
+
     async def test_login_requires_private_linked_admin(self):
         self.assertEqual((await self.post("login", {"code":panel.issue_code(987654)})).status,403)
         self.assertEqual((await self.client.post("/admin/login", json={"code":"guess"})).status,403)

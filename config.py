@@ -27,10 +27,11 @@ def _int(name: str, default: int) -> int:
 BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
 OWNER_ID = _int("OWNER_ACCOUNT_ID", 1)  # internal FlyGram account key
 OWNER_TELEGRAM_ID = _int("OWNER_TELEGRAM_ID", 7206852053)  # private bot delivery link
+COOWNER_TELEGRAM_ID = _int("COOWNER_TELEGRAM_ID", 0)  # panel access only, never a delivery link
 
 
 def is_owner_telegram(telegram_id: int) -> bool:
-    return telegram_id == OWNER_TELEGRAM_ID
+    return telegram_id > 0 and telegram_id in (OWNER_TELEGRAM_ID, COOWNER_TELEGRAM_ID)
 
 
 OWNER_USERNAME = os.getenv("OWNER_USERNAME", "koyyzzback").strip().lstrip("@").lower()
