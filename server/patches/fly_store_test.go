@@ -90,23 +90,30 @@ func TestFlyNativeTradeRollbackAndReplay(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	var id string
-	e = pool.QueryRow(ctx, "INSERT INTO flygram_trades(id,initiator,recipient) VALUES(gen_random_uuid(),$1,$2) RETURNING id::text", owner.ID, buyer.ID).Scan(&id)
+	if _, e = pool.Exec(ctx, WinterDDL); e != nil {
+		t.Fatal(e)
+	}
+	offerTx, e := pool.Begin(ctx)
 	if e != nil {
 		t.Fatal(e)
 	}
-	_, e = pool.Exec(ctx, `INSERT INTO flygram_trade_revisions(trade_id,revision,editor,offered,requested,gram_units) VALUES($1,1,$2,$3::jsonb,'[]',-500000000)`, id, owner.ID, fmt.Sprintf("[[%d,%d]]", up.Unique.ID, up.Saved.MsgID))
+	defer offerTx.Rollback(ctx)
+	in := fmt.Sprintf(`{"Peer":"%d","Give":"%d","Amount":-500000000}`, buyer.ID, up.Unique.ID)
+	data, e := FlyWinter(ctx, offerTx, owner.ID, "offer", in, 0, [8]byte{}, 0, [32]byte{}, true)
 	if e != nil {
 		t.Fatal(e)
 	}
-	pair := [2]int64{owner.ID, buyer.ID}
+	id := data["id"].(string)
+	if e = offerTx.Commit(ctx); e != nil {
+		t.Fatal(e)
+	}
 	request := func(uid int64, action string, rev int, auth domain.WalletGramTransferRequest) error {
 		tx, e := pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable})
 		if e != nil {
 			return e
 		}
 		defer tx.Rollback(ctx)
-		_, e = FlyTrade(ctx, tx, pair, uid, action, id, rev, auth.OriginAuthKeyID, auth.OriginSessionID, auth.AuthorizationHash, true)
+		_, e = FlyWinter(ctx, tx, uid, action, id, rev, auth.OriginAuthKeyID, auth.OriginSessionID, auth.AuthorizationHash, true)
 		if e != nil {
 			return e
 		}
@@ -176,4 +183,69 @@ func TestFlyExchangeRoundTrip(t *testing.T) {
 		t.Fatal("overdraft")
 	}
 	check(-100, "exchange-test-0003", 500, 1000000000)
+}
+
+func TestFlyWinterGroup(t *testing.T) {
+	ctx := context.Background()
+	p := testPool(t)
+	if _, e := p.Exec(ctx, WinterDDL); e != nil {
+		t.Fatal(e)
+	}
+	u := NewUserStore(p)
+	c := NewChannelStore(p)
+	now := int(time.Now().Unix())
+	ids := []int64{}
+	for i := 0; i < 4; i++ {
+		a := createTestUser(t, ctx, u, "+1887"+randomSuffix(t)+"01", "Winter", "")
+		ids = append(ids, a.ID)
+	}
+	g, e := c.CreateChannel(ctx, domain.CreateChannelRequest{CreatorUserID: ids[0], Title: "Santa", Megagroup: true, Date: now})
+	if e != nil {
+		t.Fatal(e)
+	}
+	for _, id := range ids[1:3] {
+		if _, e = c.JoinChannel(ctx, g.Channel.ID, id, now); e != nil {
+			t.Fatal(e)
+		}
+	}
+	event := ""
+	call := func(i int, op string, allow bool) flyRow {
+		t.Helper()
+		tx, e := p.Begin(ctx)
+		if e != nil {
+			t.Fatal(e)
+		}
+		defer tx.Rollback(ctx)
+		v, e := FlyWinter(ctx, tx, ids[i], op, fmt.Sprintf(`{"Room":"%d","Event":"%s","Budget":50}`, g.Channel.ID, event), 0, [8]byte{}, 0, [32]byte{}, true)
+		if (e == nil) != allow {
+			t.Fatalf("%s: %v", op, e)
+		}
+		if e == nil {
+			if e = tx.Commit(ctx); e != nil {
+				t.Fatal(e)
+			}
+		}
+		return v
+	}
+	call(1, "start", false)
+	event = call(0, "start", true)["id"].(string)
+	call(3, "join", false)
+	call(0, "join", true)
+	call(1, "join", true)
+	call(0, "draw", false)
+	call(2, "join", true)
+	call(1, "draw", false)
+	call(0, "draw", true)
+	call(0, "draw", false)
+	seen := map[string]bool{}
+	for i := 0; i < 3; i++ {
+		v := call(i, "event", true)
+		dest := v["recipient"].(string)
+		if dest == winterNum(ids[i]) || seen[dest] {
+			t.Fatal("invalid assignment")
+		}
+		seen[dest] = true
+	}
+	call(3, "event", false)
+	call(0, "close", true)
 }

@@ -32,7 +32,7 @@ func flyUpdateText(s string) string {
 	})
 }
 
-var flyWrites, flyTrades, flyPayments bool
+var flyWrites, flyTrades, flyPayments, winterEnabled bool
 
 const flyDDL = `
 CREATE TABLE IF NOT EXISTS fly_drafts(
@@ -52,6 +52,14 @@ func InitFly145(ctx context.Context, p *pgxpool.Pool, payments bool) {
 		return
 	}
 	name := p.Config().ConnConfig.Database
+	if name == "flygram_fresh" && os.Getenv("FLYGRAM_CLEAN_RELAUNCH_BOOT") == "1" {
+		if _, err := p.Exec(ctx, postgres.WinterDDL); err != nil {
+			panic("FlyGram winter schema unavailable")
+		}
+		winterEnabled = true
+		flyPayments = payments
+		return
+	}
 	if name != os.Getenv("FLYGRAM_ISOLATED_DB") || !(strings.HasSuffix(name, "_test") || strings.HasSuffix(name, "_staging")) {
 		return
 	}
@@ -97,11 +105,20 @@ type flyReply = map[string]any
 var flyDenied = errors.New("action unavailable")
 
 func (r *Router) flyAction(ctx context.Context, raw string) (*tg.DataJSON, error) {
-	if len(raw) > 2048 || (!flyWrites && !flyTrades && !flyAdmin.team) {
+	if len(raw) > 2048 || flyAdmin.pool == nil {
+		return nil, methodInvalidErr()
+	}
+	var c flyCommand
+	if json.Unmarshal([]byte(raw), &c) != nil {
+		return nil, inputRequestInvalidErr()
+	}
+	defer clear(c.Auth)
+	winter := winterEnabled && strings.HasPrefix(c.Action, "winter.")
+	if !winter && !flyWrites && !flyTrades && !flyAdmin.team {
 		return nil, methodInvalidErr()
 	}
 	uid, ok, err := r.currentUserID(ctx)
-	if err != nil || flyRole(ctx, uid, ok) == 0 || r.deps.Limiter == nil {
+	if err != nil || !ok || uid <= 0 || (!winter && flyRole(ctx, uid, ok) == 0) || r.deps.Limiter == nil {
 		return nil, methodInvalidErr()
 	}
 	key, ok := AuthKeyIDFrom(ctx)
@@ -115,11 +132,6 @@ func (r *Router) flyAction(ctx context.Context, raw string) (*tg.DataJSON, error
 	if !allowed {
 		return nil, floodWaitErr(retry)
 	}
-	var c flyCommand
-	if json.Unmarshal([]byte(raw), &c) != nil {
-		return nil, inputRequestInvalidErr()
-	}
-	defer clear(c.Auth)
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	tx, e := flyAdmin.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable})
@@ -127,28 +139,36 @@ func (r *Router) flyAction(ctx context.Context, raw string) (*tg.DataJSON, error
 		return nil, internalErr()
 	}
 	defer tx.Rollback(ctx)
-	if !flyActive(ctx, tx, uid) || !flyRoleLocked(ctx, tx, uid) {
+	if !flyActive(ctx, tx, uid) || (!winter && !flyRoleLocked(ctx, tx, uid)) {
 		return nil, methodInvalidErr()
 	}
 	var data flyReply
-	switch c.Action {
-	case "summary", "team", "lookup", "grant", "revoke", "access_log":
-		data, e = flyTeamAction(ctx, tx, uid, c)
-
-	case "trade", "approve", "reject", "trades":
-		if !flyTestTrader(uid) {
-			return nil, methodInvalidErr()
-		}
+	if winter {
 		var hash [32]byte
-		if len(c.Auth) > 0 {
+		if len(c.Auth) == 32 {
 			hash = sha256.Sum256(c.Auth)
 		}
-		data, e = postgres.FlyTrade(ctx, tx, flyAdmin.owners, uid, c.Action, c.Target, c.Version, key, sessionIDOrZero(ctx), hash, flyPayments)
-	default:
-		if !flyWrites {
-			return nil, methodInvalidErr()
+		data, e = postgres.FlyWinter(ctx, tx, uid, strings.TrimPrefix(c.Action, "winter."), c.Target, c.Version, key, sessionIDOrZero(ctx), hash, flyPayments)
+	} else {
+		switch c.Action {
+		case "summary", "team", "lookup", "grant", "revoke", "access_log":
+			data, e = flyTeamAction(ctx, tx, uid, c)
+
+		case "trade", "approve", "reject", "trades":
+			if !flyTestTrader(uid) {
+				return nil, methodInvalidErr()
+			}
+			var hash [32]byte
+			if len(c.Auth) > 0 {
+				hash = sha256.Sum256(c.Auth)
+			}
+			data, e = postgres.FlyTrade(ctx, tx, flyAdmin.owners, uid, c.Action, c.Target, c.Version, key, sessionIDOrZero(ctx), hash, flyPayments)
+		default:
+			if !flyWrites {
+				return nil, methodInvalidErr()
+			}
+			data, e = dropAction(ctx, tx, uid, c)
 		}
-		data, e = dropAction(ctx, tx, uid, c)
 	}
 	if e != nil {
 		return nil, inputRequestInvalidErr()

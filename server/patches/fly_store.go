@@ -102,7 +102,7 @@ type flyRow = map[string]any
 
 func flyTradeList(ctx context.Context, tx pgx.Tx, uid int64, cursor string) (flyRow, error) {
 	rows, e := tx.Query(ctx, `SELECT id::text,revision,state,CASE WHEN initiator=$1 THEN recipient ELSE initiator END
- FROM flygram_trades WHERE (initiator=$1 OR recipient=$1) AND ($2::text='' OR id<NULLIF($2,'')::uuid) ORDER BY id DESC LIMIT 16`, uid, cursor)
+ FROM flygram_trades WHERE (initiator=$1 OR recipient=$1) AND ($2::text='' OR (updated_at,id)<(SELECT updated_at,id FROM flygram_trades WHERE id=NULLIF($2,'')::uuid AND (initiator=$1 OR recipient=$1))) ORDER BY updated_at DESC,id DESC LIMIT 16`, uid, cursor)
 	if e != nil {
 		return nil, e
 	}
@@ -209,17 +209,24 @@ func FlyTrade(ctx context.Context, tx pgx.Tx, pair [2]int64, uid int64, action, 
 			return nil, errFlyInvalid
 		}
 		for _, v := range refs {
-			if len(v) != 2 || v[0] <= 0 || seen[v[0]] || v[1] < 1 || v[1] > math.MaxInt32 {
+			if (len(v) != 2 && len(v) != 3) || v[0] <= 0 || seen[v[0]] || v[1] < 1 || v[1] > math.MaxInt32 {
 				return nil, errFlyInvalid
 			}
 			seen[v[0]] = true
 			ref := domain.SavedStarGiftRef{Owner: peer[i], MsgID: int(v[1])}
+			var fee int64
+			if len(v) == 3 {
+				fee = v[2]
+			}
 			saved, gift, e := lockTransferableStarGift(ctx, tx, peer[i].ID, ref, now)
-			if e != nil || saved.MsgID != ref.MsgID || gift.ID != v[0] || saved.TransferStars != 0 || gift.ResellAmount != nil || ensureNoStarGiftMarketConflict(ctx, tx, gift.ID) != nil {
+			if e != nil || saved.MsgID != ref.MsgID || gift.ID != v[0] || fee < 0 || saved.TransferStars != fee || gift.ResellAmount != nil || ensureNoStarGiftMarketConflict(ctx, tx, gift.ID) != nil {
 				return nil, errFlyInvalid
 			}
 			lines[i] = append(lines[i], fmt.Sprintf("%s #%d · %s (%d‰) · %s · %s · ID %d", gift.Title, gift.Num, gift.Model.Name, gift.Model.RarityPermille, gift.Pattern.Name, gift.Backdrop.Name, gift.ID))
-			moves = append(moves, move{domain.StarGiftTransferRequest{ActorUserID: peer[i].ID, Ref: ref, To: peer[1-i], Date: now, CommandKey: fmt.Sprintf("%s:%d", prefix, gift.ID)}, gift.ID})
+			if fee > 0 {
+				lines[i] = append(lines[i], fmt.Sprintf("Комиссия отправителя: %d ⭐", fee))
+			}
+			moves = append(moves, move{domain.StarGiftTransferRequest{ChargeStars: fee, ActorUserID: peer[i].ID, Ref: ref, To: peer[1-i], Date: now, CommandKey: fmt.Sprintf("%s:%d", prefix, gift.ID)}, gift.ID})
 		}
 		if amount > 0 && peer[i].ID == payer {
 			lines[i] = append(lines[i], fmt.Sprintf("%d.%09d GRAM", amount/1000000000, amount%1000000000))
