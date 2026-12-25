@@ -62,6 +62,23 @@ class NativeBotGatewayTests(unittest.IsolatedAsyncioTestCase):
         r = await self.client.get(base + "files/photos/photo.jpg", headers=headers)
         self.assertEqual(await r.read(), b"native-file-bytes")
 
+    async def test_sdk_appending_token_to_versioned_base(self):
+        for prefix in ("/api/bot/v1/", "/api/bot/v1//"):
+            path = prefix + "bot" + self.token + "/getUpdates"
+            request = {"timeout": 20, "offset": 123}
+            r = await self.client.post(path, json=request, allow_redirects=False)
+            self.assertEqual(r.status, 200)
+            forwarded = (await r.json())["result"]
+            self.assertEqual(forwarded["path"], "/bot" + self.token + "/getUpdates")
+            self.assertEqual(json.loads(forwarded["payload"]), request)
+            r = await self.client.get(path + "?timeout=0")
+            self.assertEqual((await r.json())["result"]["query"], {"timeout":"0"})
+            r = await self.client.get(prefix + "file/bot" + self.token + "/photos/photo.jpg")
+            self.assertEqual(await r.read(), b"native-file-bytes")
+            r = await self.client.post(prefix + "botbad/getUpdates", json=request)
+            self.assertEqual(r.status, 401)
+            self.assertFalse((await r.json())["ok"])
+
     async def test_bearer_required(self):
         for headers in ({}, {"Authorization": "Basic " + self.token}, {"Authorization": "Bearer bad"}):
             r = await self.client.get("/api/bot/v1/getMe", headers=headers)

@@ -109,12 +109,19 @@ async def guide(request):
 
 
 def routes():
-    return [
+    endpoints = [
         web.get("/bot-api", guide),
         web.get("/api/bot/v1/{method}", method),
         web.post("/api/bot/v1/{method}", method),
         web.get("/api/bot/v1/files/{file_path:.*}", file_download),
-        web.get("/bot{token}/{method}", method),
-        web.post("/bot{token}/{method}", method),
-        web.get("/file/bot{token}/{file_path:.*}", file_download),
     ]
+    # Some Telegram SDKs append /bot<TOKEN> even when configured with
+    # our Bearer API prefix. Accept either slash count without redirecting
+    # a credential-bearing URL or changing the method, body or query.
+    for base in ("", "/api/bot/v1", "/api/bot/v1/"):
+        endpoints.extend([
+            web.get(base + "/bot{token}/{method}", method),
+            web.post(base + "/bot{token}/{method}", method),
+            web.get(base + "/file/bot{token}/{file_path:.*}", file_download),
+        ])
+    return endpoints

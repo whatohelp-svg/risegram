@@ -19,8 +19,7 @@ func TestFlyBotFatherWebApp(t *testing.T) {
     reg := memory.NewCollectibleUsernameStore()
     users.AttachUsernameRegistry(reg)
     peer := domain.Peer{Type:domain.PeerTypeUser,ID:bot.ID}
-    if _,_,err:=reg.MintCollectibleUsername(ctx,domain.MintCollectibleUsernameRequest{Username:"marketalias",Owner:peer});err!=nil{t.Fatal(err)}
-    if _,err:=reg.SetUsernameActive(ctx,peer,"marketalias",true);err!=nil{t.Fatal(err)}
+    if _,_,err:=reg.MintCollectibleUsername(ctx,domain.MintCollectibleUsernameRequest{Username:"marketalias",Owner:peer,Currency:domain.CollectibleCurrencyStars});err!=nil{t.Fatal(err)}
     for _, id := range []int64{other.ID,owner.ID} {
         svc.handleBotFather(ctx,id,"/newapp")
         svc.handleBotFather(ctx,id,"@marketalias")
