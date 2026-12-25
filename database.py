@@ -147,6 +147,10 @@ async def execute(sql: str, params: Iterable[Any] = ()) -> int:
 # ─────────────────────────────── схема ──────────────────────────────────────
 
 SCHEMA = [
+    """CREATE TABLE IF NOT EXISTS owner_web_sessions (
+        digest TEXT PRIMARY KEY, actor INTEGER NOT NULL, account_id INTEGER NOT NULL,
+        browser TEXT NOT NULL, expires INTEGER NOT NULL
+    )""",
     """CREATE TABLE IF NOT EXISTS telegram_subaccounts (
         tg_id INTEGER PRIMARY KEY, telegram_chat_id INTEGER NOT NULL, linked_at TEXT NOT NULL,
         FOREIGN KEY(tg_id) REFERENCES users(tg_id) ON DELETE CASCADE)""",

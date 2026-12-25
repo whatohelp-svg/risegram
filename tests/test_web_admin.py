@@ -192,3 +192,70 @@ class AdminWebsite(AioHTTPTestCase):
             if action.startswith(("adm:verinput:","adm:risk:")):
                 self.assertTrue(state["input"])
                 state = await (await self.post("console", {"mode":"overview"})).json()
+
+    async def test_trusted_owner_restart_and_revocation(self):
+        actor = config.OWNER_TELEGRAM_ID
+        response = await self.post("login", {"code": panel.issue_code(actor), "remember": True})
+        cookie = response.cookies[panel.COOKIE]
+        self.assertEqual(int(cookie["max-age"]), 30 * 86400)
+        self.cookie = f"{panel.COOKIE}={cookie.value}"
+        panel.sessions.pop(cookie.value)
+        self.assertEqual((await self.post("console", {"mode":"current"})).status, 200)
+        await panel.revoke(actor)
+        self.assertEqual((await self.post("console", {"mode":"current"})).status, 401)
+
+    async def test_direct_gift_preview_and_double_submit(self):
+        import gift_drops
+        import direct_gifts
+        with patch.object(config, "DB_PATH", db.DB_PATH), \
+             patch("support_console.resolve", AsyncMock(return_value=456)), \
+             patch("support_console.native_label", AsyncMock(return_value="@test")), \
+             patch.object(direct_gifts, "grant", AsyncMock()) as grant:
+            gift_drops.setup()
+            response = await self.post("login", {"code":panel.issue_code(config.OWNER_TELEGRAM_ID)})
+            self.cookie = f"{panel.COOKIE}={response.cookies[panel.COOKIE].value}"
+            async def step(mode, text, revision):
+                r = await self.post("console", dict(mode=mode,value=text,revision=revision))
+                self.assertEqual(r.status, 200)
+                return (await r.json())["screen"]
+            gifts = await step("action", "adm:localgifts:0", 0)
+            gid = next(g["id"] for g in gifts["gifts"] if g["id"] in direct_gifts.native_drops.ASSETS
+                       and direct_gifts.native_drops.ASSETS[g["id"]][1])
+            await step("action", "adm:localgift:pick:"+gid, 1)
+            await step("action", "adm:localgift:give", 2)
+            screen = await step("input", "@test", 3)
+            grant.assert_not_awaited()
+            confirm = screen["buttons"][0]["action"]
+            self.assertTrue(confirm.startswith("adm:localgift:deliver:"))
+            await step("action", confirm, 4)
+            self.assertEqual((await self.post("console", dict(mode="action",value=confirm,revision=4))).status,409)
+            grant.assert_awaited_once()
+            self.assertEqual(grant.await_args.args[0]["recipient"],456)
+            self.assertEqual(gift_drops.count_admin_drops(),0)
+
+    async def test_regular_admin_not_remembered(self):
+        actor = 8123481
+        u = await db.get_or_create_user(actor, "Test", "tester")
+        await db.add_admin(u["tg_id"], "tester", config.OWNER_ID)
+        response = await self.post("login", {"code":panel.issue_code(actor),"remember":True})
+        self.assertEqual(int(response.cookies[panel.COOKIE]["max-age"]),3600)
+        self.assertEqual(await db.scalar("SELECT COUNT(*) FROM owner_web_sessions"),0)
+
+    async def test_webadmin_during_pending_fsm_skips_wallet(self):
+        from types import SimpleNamespace
+        from aiogram.types import Message
+        from bot import GuardMiddleware
+
+        event = AsyncMock(spec=Message)
+        event.chat = SimpleNamespace(type="private")
+        event.from_user = SimpleNamespace(id=config.OWNER_TELEGRAM_ID, is_bot=False, username=None, full_name="Test")
+        event.successful_payment = None
+        event.text = "/webadmin"
+        event.answer = AsyncMock()
+        state = AsyncMock()
+        with patch("bot.native_wallet", AsyncMock()) as wallet:
+            await GuardMiddleware()(AsyncMock(), event, {"state":state, "ledger_ready":self.ready})
+        state.clear.assert_awaited_once()
+        wallet.assert_not_awaited()
+        self.assertTrue(event.answer.await_args.kwargs["protect_content"])
+        self.assertIn("Код входа", event.answer.await_args.args[0])

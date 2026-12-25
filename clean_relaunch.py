@@ -40,9 +40,9 @@ async def start_fresh_bot(bot, dispatcher, ready):
         log.warning("Fresh registration held (%s)", type(exc).__name__)
         await asyncio.Future()
         return
-    if info.url or info.pending_update_count != 0:
+    if info.url:
         registration_state = "held"
-        log.warning("Fresh registration held for webhook or pending updates")
+        log.warning("Fresh registration held for webhook")
         await asyncio.Future()
         return
     log.info("Fresh registration polling enabled")

@@ -26,6 +26,18 @@ log = logging.getLogger("risegram.native_drops")
 _MISSING_ASSET_WARNED = set()
 
 
+async def original(session, slug):
+    from collectible_pools import NAMES, ROOT
+    if slug.startswith("standard-") and slug in ASSETS:
+        return (ROOT.parent / "standard" / (slug[9:] + ".tgs")).read_bytes()
+    archive = ROOT / (NAMES.get(slug, "") + ".zip")
+    if archive.is_file():
+        with zipfile.ZipFile(archive) as package:
+            if "Original.tgs" in package.namelist():
+                return package.read("Original.tgs")
+    return await asset(session, ASSETS[slug][0])
+
+
 async def asset(session, path):
     if path == "originals/5956308547863052791/Original.tgs":
         with zipfile.ZipFile(Path(__file__).parent / "data/pools/Hoarse Horse.zip") as package:
@@ -98,7 +110,7 @@ async def publish(session, assets, row):
         return
 
     if "id" not in state:
-        art = await asset(assets, ASSETS[row["gift_id"]][0])
+        art = await original(assets, row["gift_id"])
         result = await apply_command(session, key, "/v1/gifts/import", "create", {
             "title": row["title"], "stars": row["price_stars"], "convert_stars": 0,
             "availability_total": stock, "limited": True, "enabled": False, "sort_order": -row["id"],
@@ -139,7 +151,7 @@ async def publish(session, assets, row):
     # Receipts issued before a collectible pool was published retain the old
     # message action. Repair only active, unconverted user gifts for these
     # two explicitly requested drops, after the real pool is available.
-    if row["id"] in (25, 38) and row["gift_id"] == "resistancedog" and state.get("craft_pool_v1") and not state.get("upgrade_receipts_v1"):
+    if not config.CLEAN_RELAUNCH_BOOT and row["id"] in (25, 38) and row["gift_id"] == "resistancedog" and state.get("craft_pool_v1") and not state.get("upgrade_receipts_v1"):
         import native_economy
         async with native_economy.transaction() as conn:
             targets = """SELECT p.owner_peer_id,p.msg_id,b.private_message_id,r.upgrade_stars
@@ -247,3 +259,37 @@ async def worker():
             except Exception as exc:
                 log.warning("Legacy collectible pool pending: %s", str(exc)[:200])
             await asyncio.sleep(15)
+
+
+async def fresh_worker():
+    """Only reconcile expressly queued fresh drops, never legacy repairs or grants."""
+    import time
+    if not config.MTPROTO_ADMIN_API_TOKEN:
+        log.error("Missing catalog service credential")
+        return
+    retry = {}
+    timeout = ClientTimeout(total=90)
+    async with ClientSession(timeout=ClientTimeout(total=25)) as assets, ClientSession(
+            timeout=timeout, headers={"Authorization": "Bearer " + config.MTPROTO_ADMIN_API_TOKEN}) as service:
+        while True:
+            try:
+                rows = await asyncio.to_thread(drops.list_admin_drops, -1)
+                for row in rows:
+                    gid = row["id"]
+                    if not row["publish_requested"] or retry.get(gid, 0) > time.monotonic():
+                        continue
+                    status = f"fresh-drop-status-{gid}"
+                    try:
+                        if row["gift_id"] not in ASSETS:
+                            raise ValueError("missing artwork")
+                        await publish(service, assets, row)
+                        new = "ok"
+                    except Exception as exc:
+                        log.warning("Fresh drop %s pending (%s): %.130s", gid, type(exc).__name__, str(exc))
+                        retry[gid] = time.monotonic() + 90
+                        new = "failed"
+                    if await db.get_meta(status) != new:
+                        await db.set_meta(status, new)
+            except Exception:
+                log.exception("Fresh catalog queue unavailable")
+            await asyncio.sleep(12)

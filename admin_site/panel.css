@@ -233,3 +233,6 @@ details p { color: var(--muted); margin: 12px 0 }
   th, td { padding: 9px 7px }
   #cmd { flex-wrap: wrap }
 }
+
+.remember-owner {display:flex; align-items:center; gap:10px; font-size:14px; line-height:1.4; cursor:pointer}
+#auth #remember {flex:none; width:19px; height:19px; margin:0; accent-color:#359bea}

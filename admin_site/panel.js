@@ -314,7 +314,7 @@ function renderScreen() {
     el('structured').append(grid);
   }
   el('controls').replaceChildren(...(deck ? [] : actions.map(control)));
-  fieldForm(state.input && !screen.editor && !screen.buttons.some(item => item.action === 'adm:localgift:publish'));
+  fieldForm(state.input && !screen.editor && !screen.buttons.some(item => item.action === 'adm:localgift:publish' || item.action.startsWith('adm:localgift:deliver:')));
 }
 
 function scheduleField() {
@@ -547,7 +547,7 @@ auth.onsubmit=async event=>{
   el('authSubmit').disabled=true;
   el('authSubmit').textContent='Проверяем код…';
   try {
-    await Promise.all([post('login',{code}),pause(650)]);
+    await Promise.all([post('login',{code,remember:el('remember').checked}),pause(650)]);
     auth.dataset.stage='verified';
     el('authTitle').textContent='Вход подтверждён';
     el('authSubmit').textContent='Открываем панель…';

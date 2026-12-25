@@ -1,6 +1,7 @@
 """Browser transport for the bot's admin routers, with isolated per-login FSM."""
 import asyncio
 import html
+import hashlib
 import os
 import re
 import secrets
@@ -61,6 +62,7 @@ class Session:
     storage: MemoryStorage = field(default_factory=MemoryStorage)
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     revision: int = 0
+    remembered: bool = False
     screen: dict = field(default_factory=lambda: {"text": "", "buttons": []})
 
 
@@ -101,6 +103,8 @@ class BrowserCallback(CallbackQuery):
             choices.append({"label": "Назад", "action": f"adm:localgifts:{page-1}"})
         if page + 1 < pages:
             choices.append({"label": "Далее", "action": f"adm:localgifts:{page+1}"})
+        if config.is_owner_telegram(self.from_user.id):
+            choices.append({"label":"Выдать обычный подарок", "action":"adm:localgift:standard"})
         choices.extend([{"label": "Обновить каталог", "action": "adm:localgift:refresh"},
                         {"label": "Мои дропы", "action": "adm:localgift:list"}])
         output.get()["screen"] = {"text": f"{count} коллекций · Страница {page+1} из {pages}",
@@ -110,6 +114,10 @@ class BrowserCallback(CallbackQuery):
         output.get()["screen"] = {"text": "", "editor": {"id": gift["gift_id"], "title": gift["title"],
                                                           "upgrade": upgrade},
                                   "buttons": [{"label": "В каталог", "action": "adm:localgifts:0"}]}
+
+        if config.is_owner_telegram(self.from_user.id):
+            output.get()["screen"]["buttons"].insert(0,
+                {"label":"Выдать NFT без дропа" if upgrade else "Выдать без дропа", "action":"adm:localgift:give"})
 
     async def answer(self, text=None, **kwargs):
         if text:
@@ -146,6 +154,35 @@ async def payload(request):
     return data
 
 
+OWNER_TTL = 30 * 86400
+
+
+def fingerprint(value):
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+async def revoke(actor):
+    for code, (uid, _) in list(codes.items()):
+        if uid == actor:
+            codes.pop(code, None)
+    for token, session in list(sessions.items()):
+        if session.actor == actor:
+            sessions.pop(token, None)
+    await db.execute("DELETE FROM owner_web_sessions WHERE actor=?", (actor,))
+
+
+async def restored(request, token):
+    if not re.fullmatch(r"[a-zA-Z0-9_-]{43}", token):
+        return None
+    row = await db.fetchone("""SELECT * FROM owner_web_sessions
+        WHERE digest=? AND browser=? AND expires>?""",
+        (fingerprint(token), fingerprint(request.headers.get("User-Agent", "")), int(time.time())))
+    if not row or not config.is_owner_telegram(row["actor"]):
+        return None
+    return sessions.setdefault(token, Session(row["actor"], row["account_id"],
+        deadline=time.monotonic() + row["expires"] - time.time(), remembered=True))
+
+
 async def login(request):
     data = await payload(request)
     expire()
@@ -154,10 +191,19 @@ async def login(request):
         raise web.HTTPUnauthorized()
     user = await account(item[0])
     token = secrets.token_urlsafe(32)
-    sessions[token] = Session(item[0], int(user["tg_id"]))
+    actor, uid = item[0], int(user["tg_id"])
+    owner = config.is_owner_telegram(actor)
+    ttl = OWNER_TTL if owner and data.get("remember") is True else 3600
+    if ttl == OWNER_TTL:
+        now = int(time.time())
+        await db.execute("DELETE FROM owner_web_sessions WHERE expires<=?", (now,))
+        await db.execute("INSERT INTO owner_web_sessions VALUES (?,?,?,?,?)",
+                         (fingerprint(token), actor, uid,
+                          fingerprint(request.headers.get("User-Agent", "")), now + ttl))
+    sessions[token] = Session(actor, uid, deadline=time.monotonic() + ttl, remembered=ttl == OWNER_TTL)
     response = web.json_response({"ok": True})
     response.set_cookie(COOKIE, token, secure=True, httponly=True, samesite="Strict",
-                        max_age=3600, path="/")
+                        max_age=ttl, path="/")
     return response
 
 
@@ -187,6 +233,8 @@ async def console(request):
     expire()
     token = request.cookies.get(COOKIE, "")
     session = sessions.get(token)
+    if not session or session.remembered:
+        session = await restored(request, token)
     if not session:
         raise web.HTTPUnauthorized()
     async with session.lock:
@@ -195,11 +243,12 @@ async def console(request):
         actor = session.actor
         user = await account(actor)
         if int(user["tg_id"]) != session.account_id:
-            sessions.pop(token, None)
+            await revoke(actor)
             raise web.HTTPUnauthorized()
         owner = config.is_owner_telegram(actor)
         mode = data.get("mode")
         if mode == "logout":
+            await db.execute("DELETE FROM owner_web_sessions WHERE digest=?", (fingerprint(token),))
             sessions.pop(token, None)
             response = web.json_response({"ok": True})
             response.del_cookie(COOKIE, path="/", secure=True, httponly=True, samesite="Strict")

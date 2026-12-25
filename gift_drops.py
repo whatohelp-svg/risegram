@@ -69,6 +69,8 @@ def setup():
     with connection() as conn:
         conn.executescript(SCHEMA)
         cols = {x["name"] for x in conn.execute("PRAGMA table_info(rg_gift_drops)")}
+        if "publish_requested" not in cols:
+            conn.execute("ALTER TABLE rg_gift_drops ADD COLUMN publish_requested INTEGER NOT NULL DEFAULT 0")
         if "can_upgrade" not in cols:
             conn.execute("ALTER TABLE rg_gift_drops ADD COLUMN can_upgrade INTEGER NOT NULL DEFAULT 0")
         cols = {x["name"] for x in conn.execute("PRAGMA table_info(rg_gift_instances)")}
@@ -134,8 +136,8 @@ def create_drop(gift_id, price_stars, supply, starts_at=None, can_upgrade=False,
         raise ValueError("Invalid end date")
     with connection() as conn:
         cur = conn.execute("""INSERT INTO rg_gift_drops
-          (gift_id,price_stars,supply,starts_at,ends_at,can_upgrade)
-          SELECT gift_id,?,?,?,?,? FROM rg_gift_catalog
+          (gift_id,price_stars,supply,starts_at,ends_at,can_upgrade,publish_requested)
+          SELECT gift_id,?,?,?,?,?,1 FROM rg_gift_catalog
           WHERE gift_id=? AND active=1""",
           (price_stars,supply,starts_at,ends_at,int(bool(can_upgrade)),gift_id))
         if cur.rowcount != 1:

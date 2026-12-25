@@ -40,6 +40,8 @@ async def screen(event, page=0):
     nav.append(btn(f"{page+1}/{pages}","adm:noop"))
     if page+1<pages: nav.append(btn("›",f"adm:localgifts:{page+1}",style="primary"))
     grid.append(nav)
+    if config.is_owner_telegram(getattr(getattr(event, "from_user", None), "id", 0)):
+        grid.append([btn("Выдать обычный подарок", "adm:localgift:standard")])
     grid += [[btn("🔄 Обновить список", "adm:localgift:refresh"),
               btn("📦 Управлять дропами","adm:localgift:list")],
              [btn("↩️ Админка","adm:home")]]
@@ -85,6 +87,20 @@ async def drop_detail(event, drop_id, page=0):
     from native_drops import ASSETS
     template = ASSETS.get(g["gift_id"])
     upgrade_rows = []
+    if config.CLEAN_RELAUNCH_BOOT:
+        import json
+        published = json.loads(await db.get_meta(f"rg-app-drop-{drop_id}") or "{}")
+        if not g.get("publish_requested"):
+            label = "Ожидает подтверждения владельца"
+            if enabled:
+                upgrade_rows.append([btn("Опубликовать этот дроп", f"adm:localgift:queue:{drop_id}")])
+        elif await db.get_meta(f"fresh-drop-status-{drop_id}") == "failed":
+            label = "Ошибка публикации. Повтор через 90 секунд."
+        elif published.get("enabled"):
+            label = "Опубликован"
+        else:
+            label = "Ожидает старта или публикации" if enabled else "Остановлен"
+        text += "\nВ приложении: " + label
     text += "\n\n✨ Улучшение: " + ("разрешено" if g["can_upgrade"] else "запрещено")
     if not g["can_upgrade"] and template and template[1]:
         upgrade_rows.append([btn("✨ Разрешить улучшение", f"adm:localgift:enableupgrade:{g['id']}:{page}", style="success")])
@@ -139,6 +155,15 @@ async def on_callback(call,state,parts):
         except (ValueError,IndexError):page=0
         return await screen(call,page)
     sub=parts[2] if len(parts)>2 else ""
+    if sub in ("standard", "give", "deliver"):
+        import direct_gifts
+        return await direct_gifts.callback(call, state, parts)
+    if sub == "queue":
+        if not config.is_owner_telegram(call.from_user.id):
+            return await call.answer("Только владелец", show_alert=True)
+        gid = int(parts[3])
+        await db.execute("UPDATE rg_gift_drops SET publish_requested=1 WHERE id=? AND enabled=1", (gid,))
+        return await drop_detail(call, gid)
     if sub=="pick":
         slug=parts[3] if len(parts)>3 else ""
         gift=await asyncio.to_thread(gifts.gift_info,slug)
@@ -150,7 +175,9 @@ async def on_callback(call,state,parts):
             return call.gift_editor(gift, bool(ASSETS.get(slug, (None, None))[1]))
         return await show(call,f"🎁 <b>{esc(gift['title'])}</b>\n\n"
              "📦 Введи количество подарков в дропе (от 1 до 2 147 483 647)",
-             kb([btn("Отмена","adm:localgifts:0",style="danger")]))
+             kb(*([[btn("Выдать без дропа","adm:localgift:give")]]
+                 if config.is_owner_telegram(call.from_user.id) else []),
+                 [btn("Отмена","adm:localgifts:0",style="danger")]))
     if sub=="upgrade":
         return await choose_upgrade(call,state,len(parts)>3 and parts[3]=="1")
     if sub=="when":
@@ -166,6 +193,9 @@ async def on_callback(call,state,parts):
         data=await state.get_data()
         if not all(k in data for k in ("gift_id","qty","price","upgrade","starts_at")):
             return await show(call,"Сессия устарела",kb([btn("Каталог","adm:localgifts:0")]))
+        from native_drops import ASSETS
+        if data["gift_id"] not in ASSETS:
+            return await show(call, "Для этого подарка нет исходной анимации.", kb([btn("Каталог","adm:localgifts:0")]))
         try:
             drop_id=await asyncio.to_thread(gifts.create_drop,data["gift_id"],
                  int(data["price"]),int(data["qty"]),data["starts_at"],data["upgrade"])

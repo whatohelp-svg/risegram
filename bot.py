@@ -106,6 +106,23 @@ class GuardMiddleware(BaseMiddleware):
         if isinstance(event, Message) and event.chat.type == "private":
             command = (event.text or "").strip()
             state = data.get("state")
+            # Handle security commands before the wallet, ledger and any pending FSM input.
+            action = command.split(" ", 1)[0].split("@", 1)[0].lower()
+            if action in ("/webadmin", "/webout") and not event.successful_payment:
+                import web_admin
+                if action == "/webout":
+                    await web_admin.revoke(tg_user.id)
+                    return await event.answer("Коды и сеансы веб-панели отозваны.")
+                if config.is_owner_telegram(tg_user.id):
+                    await db.get_or_create_user(tg_user.id, tg_user.full_name or "User", tg_user.username)
+                try:
+                    await web_admin.account(tg_user.id)
+                except web_admin.web.HTTPForbidden:
+                    return await event.answer("Нет доступа к веб-панели для выбранного аккаунта.")
+                if state:
+                    await state.clear()
+                from admin import web_admin_login
+                return await web_admin_login(event)
             if command in ("/unsubscribe", "/start unsubscribe"):
                 await db.set_newsletter(tg_user.id, False)
                 return await event.answer("Рассылка новостей отключена. Коды входа и чеки приходят отдельно.")
@@ -2479,7 +2496,16 @@ async def main():
     try:
         if config.CLEAN_RELAUNCH_BOOT:
             from clean_relaunch import start_fresh_bot
-            await start_fresh_bot(bot, dp, ready)
+            from native_drops import fresh_worker
+            async def catalog_service():
+                await ready.wait()
+                await fresh_worker()
+            catalog = asyncio.create_task(catalog_service())
+            try:
+                await start_fresh_bot(bot, dp, ready)
+            finally:
+                catalog.cancel()
+                await asyncio.gather(catalog, return_exceptions=True)
         else:
             await dp.start_polling(bot, ledger_ready=ready, allowed_updates=dp.resolve_used_update_types())
     finally:

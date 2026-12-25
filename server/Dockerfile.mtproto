@@ -19,6 +19,8 @@ COPY server/patches/bootstrap_seed_order.py /tmp/bootstrap_seed_order.py
 RUN python3 /tmp/bootstrap_seed_order.py
 COPY server/patches/patch_mtproto.py /tmp/patch_mtproto.py
 RUN python3 /tmp/patch_mtproto.py
+COPY server/patches/read_contents.py /tmp/read_contents.py
+RUN python3 /tmp/read_contents.py
 COPY server/patches/official_reaction_refresh.py /tmp/official_reaction_refresh.py
 RUN python3 /tmp/official_reaction_refresh.py
 COPY server/patches/short_collectible_names.py /tmp/short_collectible_names.py

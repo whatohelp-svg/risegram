@@ -9,7 +9,7 @@ class FreshPolling(unittest.IsolatedAsyncioTestCase):
     async def test_queue_and_webhook_guards(self):
         for flag, url, count, active in [
             ('0', '', 0, False), ('1', 'https://example.invalid', 0, False),
-            ('1', '', 1, False), ('1', '', 0, True)
+            ('1', '', 1, True), ('1', '', 0, True)
         ]:
             bot = Mock(get_webhook_info=AsyncMock(return_value=SimpleNamespace(
                 url=url, pending_update_count=count)))

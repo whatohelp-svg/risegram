@@ -509,7 +509,10 @@ async def web_admin_login(message: Message):
     from web_admin import issue_code, panel_url
     code = issue_code(message.from_user.id)
     link = panel_url()
-    await message.answer(f"Код входа в веб-панель на 3 минуты: <code>{code}</code>",
+    note = ("\nНа своём устройстве можно запомнить вход на 30 дней." if config.is_owner_telegram(message.from_user.id) else "")
+    await message.answer(f"Код входа на 3 минуты: <code>{code}</code>{note}\n"
+                         "Никому не передавайте код. Завершить все сеансы — /webout",
+                         protect_content=True,
                          reply_markup=kb([btn("Открыть веб-панель", url=link)]) if link else None)
 
 
@@ -1373,6 +1376,11 @@ async def on_input(message: Message, state: FSMContext, user: dict):
     async def again(note: str):
         await message.answer(note, reply_markup=kb(cancel_row()))
 
+    if act == "direct_target":
+        import direct_gifts
+        return await direct_gifts.target(message, state, text, data)
+    if act == "direct_confirm":
+        return await again("Подтвердите выдачу кнопкой.")
     if act == "autojoin_add":
         await state.clear()
         return await change_signup_channel(message, text, True)
