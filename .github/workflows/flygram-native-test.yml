@@ -75,7 +75,7 @@ jobs:
                   print(node.value + ';')
           PY
           python3 ../../scripts/test_login_welcome.py
-          go test -count=1 -vet=off -p 1 ./internal/rpc ./internal/store/postgres -run 'TestFly|TestAuthSendCode|TestAuthSignIn|TestAuthorizationStoreUpdateClientInfo|TestAccountGetTmpPasswordIssues|TestStarGiftLifecycleAggregatePostgres|TestTransferWalletGramMovesBothSides' -v
+          go test -count=1 -vet=off -p 1 ./internal/rpc ./internal/store/postgres -run 'TestFly|TestStarGiftCollectibleUpgradeAggregatePostgres|TestAdminUniqueStarGiftGrantIsAtomicAndReplayable|TestChannelStoreReadMessageContentsClearsVisibleUnreadReactions|TestAuthSendCode|TestAuthSignIn|TestAuthorizationStoreUpdateClientInfo|TestAccountGetTmpPasswordIssues|TestStarGiftLifecycleAggregatePostgres|TestTransferWalletGramMovesBothSides' -v
           cp ../../scripts/community15.sql /tmp/community15.sql
           cp ../patches/fresh_bootstrap_test.go internal/store/postgres/
           FLYGRAM_CLEAN_RELAUNCH_BOOT=1 TELESRV_TEST_POSTGRES_DSN="$fresh" go test -count=1 -vet=off -p 1 ./internal/store/postgres -run '^TestFlyGramFreshNativeSignupAndChannel$' -v

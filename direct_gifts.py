@@ -28,7 +28,7 @@ async def grant(draft):
     key = "fg-direct-" + draft["nonce"]
     slug = draft.get("slug")
     upgrade = bool(slug and native_drops.ASSETS[slug][1])
-    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=90),
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=420),
             headers={"Authorization": "Bearer " + config.MTPROTO_ADMIN_API_TOKEN}) as service:
         async def send(path, action, fields, files=None):
             return await native_drops.apply_command(service, key, "/v1/gifts/" + path, action, fields, files)

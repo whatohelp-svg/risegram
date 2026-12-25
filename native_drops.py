@@ -65,7 +65,7 @@ async def apply_command(session, key, path, action, fields, files=None):
     async with session.post(config.MTPROTO_ADMIN_API_URL + path, **args) as response:
         result = await response.json()
         if response.status != 200 or result.get("status") != "completed":
-            raise ValueError(str(result.get("error") or response.status)[:200])
+            raise ValueError(str(result.get("error") or result.get("status") or response.status)[:200])
         return result["details"]
 
 
@@ -90,6 +90,37 @@ async def refresh_private_editions(session, assets):
         log.info("Updated legacy %s pool: %d models, %d patterns, %d backdrops", slug,
                  len(fields["models"]), len(fields["patterns"]), len(fields["backdrops"]))
     await db.set_meta("legacy-gift-pools-v1", "done")
+
+
+async def publication_action(key, action, gift_id, supply):
+    """Recover only an abandoned pool write. Never retry a gift issue or a sale."""
+    import native_economy
+    async with native_economy.transaction() as conn:
+        row = await (await conn.execute("""
+            SELECT c.collectible_revision_id, r.command_id AS published,
+                r.supply_total, r.status AS pool_status, a.status,
+                a.created_at < now() - interval '10 minutes' AS stale
+            FROM star_gift_catalog c
+            JOIN star_gift_catalog_revisions base ON base.id=c.active_revision_id
+            LEFT JOIN star_gift_collectible_revisions r ON r.id=c.collectible_revision_id
+            LEFT JOIN admin_commands a ON a.command_id=%s
+            WHERE c.gift_id=%s AND base.command_id=%s AND NOT base.support_only
+        """, (key+"-"+action, gift_id, key+"-create"))).fetchone()
+    return next_pool_action(row, key, action, supply)
+
+
+def next_pool_action(row, key, action, supply):
+    if not row:
+        raise ValueError("drop base does not match its import")
+    recovery = action+"-resume"
+    if row["collectible_revision_id"] is not None:
+        if (row["published"] in (key+"-"+action, key+"-"+recovery)
+                and row["pool_status"] == "published" and row["supply_total"] == supply):
+            return None
+        raise ValueError("unexpected existing collectible revision")
+    if row["status"] == "running" and row["stale"]:
+        return recovery
+    return action
 
 
 async def publish(session, assets, row):
@@ -141,7 +172,10 @@ async def publish(session, assets, row):
             actual = {m["name"]: m.get("rarity_kind") for m in preview.get("models", []) if m.get("crafted")}
             if actual != expected:
                 raise ValueError("Waiting for MTProto crafted-model API rollout")
-        await apply_command(session, key, endpoint, pool_action, payload, files)
+        if config.CLEAN_RELAUNCH_BOOT:
+            pool_action = await publication_action(key, pool_action, state["id"], row["supply"])
+        if pool_action:
+            await apply_command(session, key, endpoint, pool_action, payload, files)
         state["full_pool"] = True
         if has_crafted:
             state["craft_pool_v1"] = True
@@ -176,6 +210,12 @@ async def publish(session, assets, row):
         state["upgrade_receipts_v1"] = True
         await db.set_meta(key, json.dumps(state))
         log.info("Repaired pre-publication upgrade receipts for Resistance Dog drop %s", row["id"])
+    if config.CLEAN_RELAUNCH_BOOT and enabled and not state["enabled"]:
+        # A pause or expiry during a long upload must take effect before opening sales.
+        latest = await asyncio.to_thread(drops.get_admin_drop, row["id"])
+        enabled = bool(latest and latest["enabled"] and latest["publish_requested"]
+                       and latest["starts_at"] <= drops.utc_now()
+                       and (not latest["ends_at"] or latest["ends_at"] > drops.utc_now()))
     if state["enabled"] != enabled:
         version = state["version"] + 1
         await apply_command(session, key, "/v1/gifts/set-enabled", f"visibility-{version}", {"gift_id":state["id"], "enabled":enabled})
@@ -268,7 +308,7 @@ async def fresh_worker():
         log.error("Missing catalog service credential")
         return
     retry = {}
-    timeout = ClientTimeout(total=90)
+    timeout = ClientTimeout(total=420)
     async with ClientSession(timeout=ClientTimeout(total=25)) as assets, ClientSession(
             timeout=timeout, headers={"Authorization": "Bearer " + config.MTPROTO_ADMIN_API_TOKEN}) as service:
         while True:

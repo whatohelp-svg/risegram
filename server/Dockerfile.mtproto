@@ -21,6 +21,9 @@ COPY server/patches/patch_mtproto.py /tmp/patch_mtproto.py
 RUN python3 /tmp/patch_mtproto.py
 COPY server/patches/read_contents.py /tmp/read_contents.py
 RUN python3 /tmp/read_contents.py
+COPY server/patches/gift_batches.go /src/internal/store/postgres/fly_gift_batches.go
+COPY server/patches/gift_batches.py /tmp/gift_batches.py
+RUN python3 /tmp/gift_batches.py && gofmt -w /src/internal/store/postgres/fly_gift_batches.go /src/internal/store/postgres/star_gift_collectibles.go
 COPY server/patches/official_reaction_refresh.py /tmp/official_reaction_refresh.py
 RUN python3 /tmp/official_reaction_refresh.py
 COPY server/patches/short_collectible_names.py /tmp/short_collectible_names.py

@@ -37,3 +37,19 @@ class GiftDelivery(unittest.IsolatedAsyncioTestCase):
                 await native_drops.fresh_worker()
             publish.assert_awaited_once()
             self.assertEqual(publish.await_args.args[2]["id"], 2)
+
+    def test_resume_abandoned_pool_without_recreating_offer(self):
+        key, action = "rg-app-drop-13", "full-pool-v1"
+        row = dict(collectible_revision_id=None,status="running",stale=False)
+        choose = lambda: native_drops.next_pool_action(row,key,action,10)
+        self.assertEqual(choose(),action)
+        row["stale"] = True
+        self.assertEqual(choose(),action+"-resume")
+        row.update(collectible_revision_id=42,published=key+"-"+action+"-resume",
+                   supply_total=10,pool_status="published")
+        self.assertIsNone(choose())
+        row["supply_total"] = 4
+        with self.assertRaises(ValueError):
+            choose()
+        with self.assertRaises(ValueError):
+            native_drops.next_pool_action(None,key,action,10)
