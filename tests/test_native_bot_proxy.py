@@ -50,6 +50,31 @@ class NativeBotGatewayTests(unittest.IsolatedAsyncioTestCase):
         self.patch.stop()
         await self.upstream.close()
 
+    async def test_bearer_methods_and_files(self):
+        headers = {"Authorization": "Bearer " + self.token}
+        base = "/api/bot/v1/"
+        r = await self.client.post(base + "getMe", headers=headers)
+        self.assertEqual((await r.json())["result"]["path"], "/bot" + self.token + "/getMe")
+        r = await self.client.get(base + "getUpdates?offset=16", headers=headers)
+        self.assertEqual((await r.json())["result"]["query"], {"offset": "16"})
+        r = await self.client.post(base + "sendMessage", json={"chat_id": 5, "text": "OK"}, headers=headers)
+        self.assertEqual(json.loads((await r.json())["result"]["payload"])["chat_id"], 5)
+        r = await self.client.get(base + "files/photos/photo.jpg", headers=headers)
+        self.assertEqual(await r.read(), b"native-file-bytes")
+
+    async def test_bearer_required(self):
+        for headers in ({}, {"Authorization": "Basic " + self.token}, {"Authorization": "Bearer bad"}):
+            r = await self.client.get("/api/bot/v1/getMe", headers=headers)
+            self.assertEqual(r.status, 401)
+            self.assertNotIn(self.token, await r.text())
+        r = await self.client.get("/bot-api")
+        self.assertIn("/newbot", await r.text())
+
+    async def test_upstream_response_size_limit(self):
+        with mock.patch.object(native_bot_proxy, "_MAX_BYTES", 5):
+            r = await self.client.get("/file/bot" + self.token + "/photos/photo.jpg")
+            self.assertEqual(r.status, 413)
+
     async def test_get_me_reaches_real_bot_gateway(self):
         response = await self.client.get(
             "/bot" + self.token + "/getMe", params={"a": "b"},

@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bot API · FlyGram</title>
+<style>
+*{box-sizing:border-box}html{color-scheme:dark}body{margin:0;color:#f6f6f6;background:radial-gradient(ellipse at 80% 0,#303030,transparent 34rem),#0a0a0a;font:16px/1.55 system-ui,sans-serif}main{max-width:760px;margin:auto;padding:24px clamp(16px,5vw,46px) 72px}nav{display:flex;justify-content:space-between;align-items:center}nav a{display:flex;align-items:center;gap:10px;font-weight:650;text-decoration:none}img{border-radius:50%}h1{font-size:clamp(40px,8vw,70px);letter-spacing:-.055em;line-height:1;margin:72px 0 20px}h2{font-size:23px;letter-spacing:-.03em;margin:42px 0 6px}a,code{color:white}p,li,nav{color:#bdbdbd}pre{background:#ffffff09;border:1px solid #ffffff24;border-radius:16px;padding:18px;overflow:auto;font-size:14px;line-height:1.7}code{overflow-wrap:anywhere}ol{padding-left:24px}li{padding:4px}summary{cursor:pointer;font-weight:600}details{padding:16px 0;border-bottom:1px solid #ffffff20}
+</style>
+<main>
+<nav><a href="/"><img src="/risegram-192.png" alt="" width="32" height="32">FlyGram</a>Разработчикам</nav>
+<h1>Bot API</h1>
+<p>Создайте бота внутри FlyGram и подключите его к своей программе по HTTPS.</p>
+<pre><code>https://flygram15.up.railway.app/api/bot/v1/</code></pre>
+<h2>1. Получите токен</h2>
+<ol><li>Откройте <b>@BotFather</b> в приложении FlyGram и отправьте <code>/newbot</code>.</li><li>Выберите имя и адрес бота. Сохраните токен в переменной окружения <code>FLYGRAM_BOT_TOKEN</code> на своём сервере. Токены Telegram здесь не работают.</li><li>Откройте своего бота в FlyGram и нажмите «Запустить».</li></ol>
+<h2>2. Проверьте подключение</h2>
+<p>В терминале с заданной переменной выполните запрос. В ответе <code>getMe</code> должны быть <code>ok: true</code> и данные вашего бота.</p>
+<pre><code>API=https://flygram15.up.railway.app/api/bot/v1
+curl -sS "$API/getMe" \
+  -H "Authorization: Bearer $FLYGRAM_BOT_TOKEN"</code></pre>
+<h2>3. Ответьте на сообщение</h2>
+<p>Запросите обновления, найдите <code>result[].message.chat.id</code> и подставьте его вместо 123 в следующем примере. Для обычного чата используйте его числовой ID.</p>
+<pre><code>curl -sS "$API/getUpdates?timeout=20" \
+  -H "Authorization: Bearer $FLYGRAM_BOT_TOKEN"
+
+curl -sS "$API/sendMessage" \
+  -H "Authorization: Bearer $FLYGRAM_BOT_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"chat_id":123,"text":"Привет из FlyGram!"}'</code></pre>
+<p>Запускайте один процесс опроса на бота. После обработки события передавайте в следующем запросе <code>offset</code>, равный последнему обработанному <code>update_id + 1</code>. Не включайте одновременно webhook и опрос.</p>
+<h2>Методы и ограничения</h2>
+<details open><summary>Сообщения и команды</summary><p><code>getMe</code>, <code>getUpdates</code>, <code>sendMessage</code>, <code>editMessageText</code>, <code>deleteMessage</code>, <code>setMyCommands</code>, <code>getMyCommands</code>. Бот действует в пределах своих прав в чате.</p></details>
+<details><summary>Файлы и медиа</summary><p>Для <code>sendPhoto</code>, <code>sendDocument</code> и других загрузок используйте multipart/form-data. Шлюз ограничивает запрос и ответ 26 МиБ, у отдельных методов возможны меньшие пределы. После <code>getFile</code> используйте GET <code>/api/bot/v1/files/{file_path}</code> с тем же заголовком Authorization.</p></details>
+<details><summary>Совместимые библиотеки</summary><p>Укажите базовый сервер <code>https://flygram15.up.railway.app</code>. Формат для библиотек — <code>/bot{token}/{method}</code> и <code>/file/bot{token}/{file_path}</code>. Удаляйте токен из журналов. Для прямых запросов используйте заголовок Bearer.</p></details>
+<details><summary>Ошибки</summary><p>401 — проверьте токен FlyGram. 409 — проверьте второй процесс опроса и webhook. 413 — уменьшите файл. 429 — подождите перед повтором. 503 — сервер временно недоступен. Не повторяйте отправку вслепую после таймаута.</p></details>
+</main></html>

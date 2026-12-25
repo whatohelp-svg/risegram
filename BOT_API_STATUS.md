@@ -1,4 +1,16 @@
-# RiseGram Bot API — tested private-chat MVP
+# FlyGram native Bot API
+
+The live gateway uses native_bot_proxy.py and the MTProto service. See
+https://flygram15.up.railway.app/bot-api and examples/flygram_bot.py.
+Create a bot with /newbot in FlyGram's @BotFather. Use Authorization Bearer
+on /api/bot/v1/{method} and /api/bot/v1/files/{file_path}. The gateway also
+supports classic library URLs. Keep tokens out of public URLs and logs.
+Use one polling process per bot.
+
+The following section describes the historical SQLite desktop prototype.
+Its registration routes and account identifiers do not apply to the native API.
+
+## Archived RiseGram desktop MVP
 
 This branch implements independent RiseGram bot accounts and a subset of Telegram-compatible Bot API endpoints designed for aiogram long polling. No Telegram BotFather token is accepted.
 

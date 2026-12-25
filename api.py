@@ -1772,7 +1772,8 @@ async def start_api(bot, ready) -> web.AppRunner | None:
         web.post("/appeal", freeze_appeals.h_appeal_post),
         web.get("/{username}", h_public_link),
     ])
-    runner = web.AppRunner(app)
+    # Legacy Bot API URLs include credentials. Never log raw request lines.
+    runner = web.AppRunner(app, access_log_format='%a %t %s %b %Tf')
     await runner.setup()
     await web.TCPSite(runner, "0.0.0.0", config.PORT).start()
     log.info("HTTP API listening on port %s", config.PORT)
