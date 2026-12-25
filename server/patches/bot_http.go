@@ -76,7 +76,8 @@ func (h *handler) flyGetChatMember(w http.ResponseWriter, r *http.Request, botID
 // Only incoming, native service messages can represent a deposit. A forwarded
 // gift card, a refunded transfer or an upgrade is not a new owned gift.
 func flyGiftMedia(msg domain.Message) map[string]any {
-	if msg.Out || msg.ID <= 0 || msg.OwnerUserID <= 0 || msg.Media == nil ||
+	if msg.Out || msg.Forward != nil || msg.Peer.Type != domain.PeerTypeUser || msg.From != msg.Peer ||
+        msg.From.ID <= 0 || msg.ID <= 0 || msg.OwnerUserID <= 0 || msg.Media == nil ||
 		msg.Media.Kind != domain.MessageMediaKindService || msg.Media.ServiceAction == nil {
 		return nil
 	}
@@ -85,7 +86,7 @@ func flyGiftMedia(msg domain.Message) map[string]any {
 	switch action.Kind {
 	case domain.MessageServiceActionStarGiftUnique:
 		a := action.StarGiftUnique
-		if a == nil || !a.Transferred || a.Refunded || a.Gift.ID <= 0 ||
+		if a == nil || a.FromUserID != msg.From.ID || !a.Transferred || a.Refunded || a.Gift.ID <= 0 ||
 			a.Gift.Owner != (domain.Peer{Type:domain.PeerTypeUser,ID:msg.OwnerUserID}) {
 			return nil
 		}
@@ -103,7 +104,7 @@ func flyGiftMedia(msg domain.Message) map[string]any {
 		return map[string]any{"unique_gift":map[string]any{"gift":gift,"origin":"transfer","owned_gift_id":owned,"transfer_star_count":a.TransferStars}}
 	case domain.MessageServiceActionStarGift:
 		a := action.StarGift
-		if a == nil || a.GiftID <= 0 || a.Converted || a.PeerUserID != msg.OwnerUserID {
+		if a == nil || a.FromUserID != msg.From.ID || a.GiftID <= 0 || a.Converted || a.PeerUserID != msg.OwnerUserID {
 			return nil
 		}
 		gift := map[string]any{"id":strconv.FormatInt(a.GiftID,10),"star_count":a.Stars,"name":a.Title}

@@ -15,8 +15,17 @@ setup = """seedRecipientBot := func() {
         if err := pool.QueryRow(ctx, "SELECT count(*) FROM bot_api_updates WHERE bot_user_id=$1 AND message_id=$2 AND peer_id=$3 AND update_kind='message'",owner.ID,msg.ID,sender).Scan(&count); err != nil || count != 1 {
             t.Fatalf("expected one gift notification, got %d: %v", count, err)
         }
-        if msg.OwnerUserID != owner.ID || msg.Out || msg.Media == nil || msg.Media.ServiceAction == nil {
+        if msg.From.ID != sender || msg.Peer != msg.From || msg.OwnerUserID != owner.ID || msg.Out || msg.Media == nil || msg.Media.ServiceAction == nil {
             t.Fatal("missing owner gift message")
+        }
+        a := msg.Media.ServiceAction
+        switch {
+        case a.StarGift != nil:
+            if a.StarGift.FromUserID != sender || a.StarGift.PeerUserID != owner.ID {t.Fatal("wrong purchase scope")}
+        case a.StarGiftUnique != nil:
+            if !a.StarGiftUnique.Transferred || a.StarGiftUnique.FromUserID != sender || a.StarGiftUnique.Gift.Owner != ownerPeer {t.Fatal("wrong transfer scope")}
+        default:
+            t.Fatal("missing gift")
         }
         if _, err := pool.Exec(ctx, "DELETE FROM bot_api_updates WHERE bot_user_id=$1",owner.ID); err != nil {t.Fatal(err)}
         if _, err := pool.Exec(ctx, "DELETE FROM bots WHERE bot_user_id=$1",owner.ID); err != nil {t.Fatal(err)}

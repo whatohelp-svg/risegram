@@ -51,19 +51,22 @@ func TestFlyMemberHTTP(t *testing.T) {
 func TestFlyGiftProjection(t *testing.T) {
 	sender := domain.Peer{Type:domain.PeerTypeUser,ID:42}
 	a := &domain.MessageServiceAction{Kind:domain.MessageServiceActionStarGiftUnique,
-		StarGiftUnique:&domain.MessageStarGiftUniqueAction{Transferred:true,
+		StarGiftUnique:&domain.MessageStarGiftUniqueAction{FromUserID:42, Transferred:true,
 			Gift:domain.UniqueStarGift{ID:9007199254740993, GiftID:7, Slug:"Pepe-10", Num:10,Owner:domain.Peer{Type:domain.PeerTypeUser,ID:3}}}}
 	msg := domain.Message{OwnerUserID:3,ID:25,Peer:sender,From:sender,Media:&domain.MessageMedia{Kind:domain.MessageMediaKindService,ServiceAction:a}}
 	out := apiMessage(msg,nil)
 	u := out["unique_gift"].(map[string]any)
 	if !apiMessageProjectable(msg) || u["owned_gift_id"]!="25" || u["gift"].(map[string]any)["id"]!="9007199254740993" || out["from"].(map[string]any)["id"]!=int64(42){t.Fatal(out)}
-	msg.OwnerUserID=4
+	msg.Forward=&domain.MessageForward{}
+    if apiMessageProjectable(msg){t.Fatal("forwarded gift")}
+    msg.Forward=nil
+    msg.OwnerUserID=4
 	if apiMessageProjectable(msg){t.Fatal("wrong recipient")}
 	msg.OwnerUserID=3
 	a.StarGiftUnique.Refunded=true
 	if apiMessageProjectable(msg){t.Fatal("retired transfer")}
 	a.Kind=domain.MessageServiceActionStarGift
-	a.StarGift=&domain.MessageStarGiftAction{GiftID:5,PeerUserID:3,Stars:50,PrepaidUpgradeHash:"sensitive"}
+	a.StarGift=&domain.MessageStarGiftAction{FromUserID:42,GiftID:5,PeerUserID:3,Stars:50,PrepaidUpgradeHash:"sensitive"}
 	encoded,_:=json.Marshal(apiMessage(msg,nil))
 	if !apiMessageProjectable(msg) || !strings.Contains(string(encoded),`"star_count":50`) || strings.Contains(string(encoded),"sensitive"){t.Fatal(string(encoded))}
 	msg.Out=true
