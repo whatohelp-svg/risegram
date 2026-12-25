@@ -1694,8 +1694,11 @@ async def start_api(bot, ready) -> web.AppRunner | None:
     import typevirt_shared
     app.router.add_post("/internal/typevirt/shared", typevirt_shared.handle)
     import iris_moderation
+    import flyiris
+    app.cleanup_ctx.append(flyiris.worker)
     app.cleanup_ctx.append(iris_moderation.monitor)
-    app.router.add_post("/internal/iris/moderation", iris_moderation.handle)
+    if not config.CLEAN_RELAUNCH_BOOT:
+        app.router.add_post("/internal/iris/moderation", iris_moderation.handle)
     import owner_gift_permit
     app.router.add_post("/internal/owner/gift-permit", owner_gift_permit.handle)
     import terms_policy

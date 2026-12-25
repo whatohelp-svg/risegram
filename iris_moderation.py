@@ -8,7 +8,9 @@ from aiohttp import web
 from psycopg.types.json import Jsonb
 import native_economy as economy
 
-BOT=1780243215
+import config
+
+BOT=0 if config.CLEAN_RELAUNCH_BOOT else 1780243215
 LOG=logging.getLogger("risegram.iris")
 ACTIONS={"мут":"mute","mute":"mute","бан":"ban","ban":"ban","варн":"warn","warn":"warn",
          "размут":"unmute","unmute":"unmute","разбан":"unban","unban":"unban",
@@ -19,6 +21,8 @@ UNITS={"s":1,"сек":1,"с":1,"m":60,"м":60,"мин":60,"h":3600,"ч":3600,"ч
 
 async def setup():
     async with economy.transaction() as conn:
+        await conn.execute("""CREATE TABLE IF NOT EXISTS flyiris_rules(
+            channel_id bigint PRIMARY KEY, body text NOT NULL)""")
         await conn.execute("""CREATE TABLE IF NOT EXISTS riseiris_receipts(
             update_id bigint PRIMARY KEY, result jsonb NOT NULL, created_at timestamptz NOT NULL DEFAULT now())""")
         await conn.execute("""CREATE TABLE IF NOT EXISTS riseiris_restrictions(
@@ -45,7 +49,7 @@ def parse(text):
     cmd=parts.pop(0).lstrip("/").lower()
     if "@" in cmd:
         cmd,suffix=cmd.split("@",1)
-        if suffix!="riseirisbot":
+        if suffix!=("flyirisbot" if config.CLEAN_RELAUNCH_BOOT else "riseirisbot"):
             raise ValueError("Команда адресована другому боту")
     action=ACTIONS.get(cmd)
     if not action:
@@ -208,9 +212,13 @@ async def monitor(app):
         async with ClientSession(timeout=ClientTimeout(total=8),trust_env=False) as session:
             while True:
                 try:
+                    if not BOT:
+                        await asyncio.sleep(5)
+                        continue
                     async with economy.transaction() as conn:
                         await conn.execute("SET LOCAL statement_timeout='8s'")
-                        mutes=await scan_recent_spam(conn)
+                        await expire(conn)
+                        mutes=[] if config.CLEAN_RELAUNCH_BOOT else await scan_recent_spam(conn)
                         bot=await (await conn.execute("SELECT token_secret FROM bots WHERE bot_user_id=%s",(BOT,))).fetchone() if mutes and notify else None
                     for item in mutes:
                         LOG.info("RG_IRIS_AUTOMUTE duration=%s reason=%s",item["duration"],item["reason"])
@@ -228,7 +236,7 @@ async def monitor(app):
                     raise
                 except Exception:
                     LOG.exception("Iris independent moderation scan failed")
-                await asyncio.sleep(3)
+                await asyncio.sleep(25 if config.CLEAN_RELAUNCH_BOOT else 3)
     task=asyncio.create_task(run())
     try:
         yield
@@ -241,8 +249,15 @@ async def handle(request):
     auth=request.headers.get("Authorization","")
     if not auth.startswith("Bearer ") or len(auth)>240:
         return result({"ok":False,"error":"Unauthorized"},401)
+    return await moderate(auth,await request.json())
+
+
+async def moderate(auth, data):
+    if not BOT or not isinstance(data,dict):
+        return result({"ok":False,"error":"Unauthorized"},401)
+    if not auth.startswith("Bearer ") or len(auth)>240:
+        return result({"ok":False,"error":"Unauthorized"},401)
     try:
-        data=await request.json()
         async with economy.transaction() as conn:
             await conn.execute("SET LOCAL statement_timeout='12s'")
             bot=await (await conn.execute("SELECT token_secret FROM bots WHERE bot_user_id=%s",(BOT,))).fetchone()
@@ -265,12 +280,38 @@ async def handle(request):
                 ORDER BY u.id LIMIT 1""",(BOT,cid,mid,actor))).fetchone()
             if not update or update["created_at"].timestamp()<time.time()-600:
                 raise ValueError("Команда не подтверждена или устарела")
+            if config.CLEAN_RELAUNCH_BOOT and data.get("text")!=update["body"]:
+                raise ValueError("Текст команды изменился")
             key=update["id"]
             old=await (await conn.execute("SELECT result FROM riseiris_receipts WHERE update_id=%s",(key,))).fetchone()
             if old:
                 return result({"ok":True,"action":"none"} if data.get("action")=="auto" else old["result"])
             if data.get("action")=="auto":
                 return result(await auto_check(conn,cid,mid,actor,update))
+            words=update["body"].strip().split(maxsplit=1)
+            command=words[0].lower().removesuffix("@flyirisbot") if words else ""
+            if command in ("/rules","/stats","/setrules"):
+                actor_member=await member(conn,cid,actor)
+                if not actor_member or actor_member["status"]!="active":
+                    raise ValueError("Ты не участник этой группы")
+                if command=="/setrules":
+                    if not manager(actor_member) or not manager(await member(conn,cid,BOT)):
+                        raise ValueError("Требуются права модератора у бота и администратора")
+                    if len(words)!=2 or len(words[1])>3000:
+                        raise ValueError("После /setrules напишите правила до 3000 символов")
+                    await conn.execute("""INSERT INTO flyiris_rules VALUES (%s,%s)
+                        ON CONFLICT (channel_id) DO UPDATE SET body=excluded.body""",(cid,words[1]))
+                    text="✅ Правила обновлены"
+                elif command=="/rules":
+                    rules=await (await conn.execute("SELECT body FROM flyiris_rules WHERE channel_id=%s",(cid,))).fetchone()
+                    text="📌 Правила группы\n"+rules["body"] if rules else "Правила пока не установлены."
+                else:
+                    stats=await (await conn.execute("""SELECT count(*) AS n FROM riseiris_warnings
+                        WHERE channel_id=%s AND NOT revoked AND (expires=0 OR expires>%s)""",(cid,int(time.time())))).fetchone()
+                    text=f"🌸 FlyIris · Активных предупреждений в группе — {stats['n']}"
+                out={"ok":True,"text":text}
+                await conn.execute("INSERT INTO riseiris_receipts(update_id,result) VALUES(%s,%s)",(key,Jsonb(out)))
+                return result(out)
             action,name,duration,reason=parse(update["body"])
             bot_member=await member(conn,cid,BOT)
             actor_member=await member(conn,cid,actor)
