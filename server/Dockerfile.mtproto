@@ -24,6 +24,11 @@ RUN python3 /tmp/read_contents.py
 COPY server/patches/botfather_url.go /src/internal/app/bots/fly_menu.go
 COPY server/patches/botfather_miniapp.py /tmp/botfather_miniapp.py
 RUN python3 /tmp/botfather_miniapp.py && gofmt -w internal/app/bots/botfather.go internal/app/bots/fly_menu.go
+COPY server/patches/bot_member.go /src/internal/rpc/fly_bot_member.go
+COPY server/patches/bot_http.go /src/internal/botapi/fly_bot_http.go
+COPY server/patches/bot_queue.go /src/internal/store/postgres/fly_bot_queue.go
+COPY server/patches/bot_gifts.py /tmp/bot_gifts.py
+RUN python3 /tmp/bot_gifts.py && gofmt -w internal/rpc/fly_bot_member.go internal/botapi/fly_bot_http.go internal/store/postgres/fly_bot_queue.go internal/botapi/server.go internal/botapi/projection.go internal/rpc/botapi_update_queue.go internal/rpc/payments_star_gift_lifecycle.go internal/store/postgres/star_gift_purchase.go internal/store/postgres/star_gift_lifecycle.go
 COPY server/patches/message_batch_stats.go /src/internal/store/postgres/fly_batch_stats.go
 COPY server/patches/message_latency.patch /tmp/message_latency.patch
 RUN git apply -C1 /tmp/message_latency.patch && gofmt -w internal/store/postgres/channel_member_helpers.go internal/store/postgres/channel_reaction_unread.go internal/store/postgres/message_read.go internal/store/postgres/message_send.go internal/store/postgres/message_send_batch_actor.go
