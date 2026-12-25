@@ -1,0 +1,185 @@
+diff --git a/internal/store/postgres/channel_member_helpers.go b/internal/store/postgres/channel_member_helpers.go
+index db92d87..7eeed8a 100644
+--- a/internal/store/postgres/channel_member_helpers.go
++++ b/internal/store/postgres/channel_member_helpers.go
+@@ -13,3 +13,28 @@ import (
+ func (s *ChannelStore) getChannelForMember(ctx context.Context, db sqlcgen.DBTX, viewerUserID, channelID int64) (domain.Channel, domain.ChannelMember, error) {
+-	member, err := s.getChannelMember(ctx, db, channelID, viewerUserID)
++	// Inside a transaction neither row cache is used. Pipeline the two
++    // existing reads, preserving membership validation before returning data.
++    if tx,ok:=db.(pgx.Tx);ok {
++        var batch pgx.Batch
++        batch.Queue(`SELECT channel_id, user_id, inviter_user_id, role, status, joined_at, left_at,
++       admin_rights::text, banned_rights::text, rank, available_min_id, available_min_pts,
++       history_clear_anchor_id, history_clear_anchor_date,
++       read_inbox_max_id, read_outbox_max_id, unread_mark, slowmode_last_send_date
++FROM channel_members
++WHERE channel_id = $1 AND user_id = $2`,channelID,viewerUserID)
++        batch.Queue(`SELECT `+channelColumns+` FROM channels c WHERE c.id = $1 AND NOT c.deleted`,channelID)
++        rows:=tx.SendBatch(ctx,&batch)
++        member,err:=scanChannelMember(rows.QueryRow())
++        if errors.Is(err,pgx.ErrNoRows){err=domain.ErrChannelPrivate}
++        if err==nil{err=validateChannelMemberVisible(member)}
++        if err!=nil{
++            _=rows.Close()
++            return domain.Channel{},domain.ChannelMember{},err
++        }
++        ch,err:=scanChannel(rows.QueryRow())
++        if errors.Is(err,pgx.ErrNoRows){err=domain.ErrChannelInvalid}
++        if closeErr:=rows.Close();err==nil{err=closeErr}
++        if err!=nil{return domain.Channel{},domain.ChannelMember{},err}
++        return ch,member,nil
++    }
++    member, err := s.getChannelMember(ctx, db, channelID, viewerUserID)
+ 	if err != nil {
+diff --git a/internal/store/postgres/channel_reaction_unread.go b/internal/store/postgres/channel_reaction_unread.go
+index 8419629..5334981 100644
+--- a/internal/store/postgres/channel_reaction_unread.go
++++ b/internal/store/postgres/channel_reaction_unread.go
+@@ -293,2 +293,3 @@ remaining_scoped AS (
+       AND r.unread
++      AND NOT EXISTS (SELECT 1 FROM updated u WHERE u.message_id = r.message_id)
+       AND r.reacted_user_id <> $1
+@@ -306,2 +307,3 @@ remaining_all AS (
+       AND r.unread
++      AND NOT EXISTS (SELECT 1 FROM updated u WHERE u.message_id = r.message_id)
+       AND r.reacted_user_id <> $1
+diff --git a/internal/store/postgres/message_read.go b/internal/store/postgres/message_read.go
+index e609d42..a0ad41c 100644
+--- a/internal/store/postgres/message_read.go
++++ b/internal/store/postgres/message_read.go
+@@ -7,2 +7,3 @@ import (
+ 	"github.com/jackc/pgx/v5"
++    "github.com/jackc/pgx/v5/pgxpool"
+ 	"sort"
+@@ -433,3 +434,45 @@ func (s *MessageStore) ReadPeerReactions(ctx context.Context, ownerUserID int64,
+ 	}
+-	beginner, ok := s.db.(txBeginner)
++	const clearSQL = `
++UPDATE message_boxes
++SET reaction_unread = false
++WHERE owner_user_id = $1
++  AND peer_type = $2
++  AND peer_id = $3
++  AND NOT deleted
++  AND reaction_unread`
++    const recountSQL = `
++UPDATE dialogs d
++SET unread_reactions_count = (
++    SELECT COUNT(*)::int
++    FROM message_boxes m
++    WHERE m.owner_user_id = d.user_id
++      AND m.peer_type = d.peer_type
++      AND m.peer_id = d.peer_id
++      AND NOT m.deleted
++      AND m.reaction_unread
++),
++updated_at = now()
++WHERE d.user_id = $1 AND d.peer_type = $2 AND d.peer_id = $3`
++    // pgxpool sends the ordered statements in one implicit transaction. The
++    // recount sees the clear. Check Close before reporting a successful commit.
++    if pool, ok := s.db.(*pgxpool.Pool); ok {
++        var batch pgx.Batch
++        batch.Queue(`SELECT pg_advisory_xact_lock(requested.user_id)
++FROM unnest($1::bigint[]) AS requested(user_id)
++ORDER BY requested.user_id`, normalizedUserLaneIDs([]int64{ownerUserID,peer.ID}))
++        batch.Queue(clearSQL,ownerUserID,string(peer.Type),peer.ID)
++        batch.Queue(recountSQL,ownerUserID,string(peer.Type),peer.ID)
++        results:=pool.SendBatch(ctx,&batch)
++        _,err:=results.Exec()
++        if err!=nil {
++            _=results.Close()
++            return 0, err
++        }
++        tag,err:=results.Exec()
++        closeErr:=results.Close()
++        if err!=nil {return 0,err}
++        if closeErr!=nil {return 0,closeErr}
++        return int(tag.RowsAffected()),nil
++    }
++    beginner, ok := s.db.(txBeginner)
+ 	if !ok {
+@@ -450,10 +493,3 @@ func (s *MessageStore) ReadPeerReactions(ctx context.Context, ownerUserID int64,
+ 	}
+-	tag, err := tx.Exec(ctx, `
+-UPDATE message_boxes
+-SET reaction_unread = false
+-WHERE owner_user_id = $1
+-  AND peer_type = $2
+-  AND peer_id = $3
+-  AND NOT deleted
+-  AND reaction_unread`, ownerUserID, string(peer.Type), peer.ID)
++	tag, err := tx.Exec(ctx, clearSQL, ownerUserID, string(peer.Type), peer.ID)
+ 	if err != nil {
+@@ -464,15 +500,3 @@ WHERE owner_user_id = $1
+ 	// transaction, so with no surviving rows it is 0, preserving stale-counter self-healing.
+-	if _, err := tx.Exec(ctx, `
+-UPDATE dialogs d
+-SET unread_reactions_count = (
+-    SELECT COUNT(*)::int
+-    FROM message_boxes m
+-    WHERE m.owner_user_id = d.user_id
+-      AND m.peer_type = d.peer_type
+-      AND m.peer_id = d.peer_id
+-      AND NOT m.deleted
+-      AND m.reaction_unread
+-),
+-updated_at = now()
+-WHERE d.user_id = $1 AND d.peer_type = $2 AND d.peer_id = $3`, ownerUserID, string(peer.Type), peer.ID); err != nil {
++	if _, err := tx.Exec(ctx, recountSQL, ownerUserID, string(peer.Type), peer.ID); err != nil {
+ 		return 0, fmt.Errorf("reset dialog unread reactions: %w", err)
+diff --git a/internal/store/postgres/message_send.go b/internal/store/postgres/message_send.go
+index 182e1e1..e0ff97b 100644
+--- a/internal/store/postgres/message_send.go
++++ b/internal/store/postgres/message_send.go
+@@ -294,9 +294,7 @@ func (s *MessageStore) sendPrivateTextOnce(ctx context.Context, req domain.SendP
+ 	// watermark/dialog row locks (concurrent reverse A↔B send/read/edit).
+-	if err := lockUsersForUpdate(ctx, tx, req.SenderUserID, req.RecipientUserID); err != nil {
+-		return domain.SendPrivateTextResult{}, fmt.Errorf("lock send users: %w", err)
+-	}
+-	if err := lockDispatchOutboxAppendFences(ctx, tx, []int64{req.SenderUserID, req.RecipientUserID}); err != nil {
+-		return domain.SendPrivateTextResult{}, fmt.Errorf("lock send dispatch append fences: %w", err)
+-	}
+-	if hooks.before != nil || req.ReplyTo != nil {
++	users := normalizedUserLaneIDs([]int64{req.SenderUserID, req.RecipientUserID})
++    if err := flyLockMessageUsers(ctx, tx, users, users); err != nil {
++        return domain.SendPrivateTextResult{}, err
++    }
++    if hooks.before != nil || req.ReplyTo != nil {
+ 		// The preflight above cannot observe another first request until it commits.
+@@ -1107 +1105,17 @@ func messageFromCreateRow(row sqlcgen.CreateMessageRow) (domain.Message, error)
+ }
++
++// Both statements still run in order in the existing transaction. PostgreSQL
++// acquires all user locks before any dispatch fence, with one network trip.
++func flyLockMessageUsers(ctx context.Context, tx pgx.Tx, users, streams []int64) error {
++    var batch pgx.Batch
++    batch.Queue(`SELECT pg_advisory_xact_lock(requested.user_id)
++FROM unnest($1::bigint[]) AS requested(user_id)
++ORDER BY requested.user_id`, users)
++    batch.Queue(`SELECT pg_advisory_xact_lock_shared(dispatch_outbox_lane_advisory_key(streams.target_user_id))
++FROM unnest($1::bigint[]) AS streams(target_user_id)
++ORDER BY streams.target_user_id`, streams)
++    if err := tx.SendBatch(ctx, &batch).Close(); err != nil {
++        return fmt.Errorf("lock message users and dispatch fences: %w", err)
++    }
++    return nil
++}
+diff --git a/internal/store/postgres/message_send_batch_actor.go b/internal/store/postgres/message_send_batch_actor.go
+index bc0d31f..364117c 100644
+--- a/internal/store/postgres/message_send_batch_actor.go
++++ b/internal/store/postgres/message_send_batch_actor.go
+@@ -339,9 +339,6 @@ func executePlainPrivateSendBatch(tasks []*plainPrivateSendBatchTask) []plainPri
+ 	}()
+-	if err := lockUsersForUpdate(ctx, tx, lockUsers...); err != nil {
+-		return plainPrivateSendBatchErrorResults(results, fmt.Errorf("lock plain private send batch users: %w", err))
+-	}
+-	if err := lockDispatchOutboxAppendFences(ctx, tx, allocationUsers); err != nil {
+-		return plainPrivateSendBatchErrorResults(results, err)
+-	}
+-	created, err := createPlainPrivateMessageBatch(ctx, tx, tasks)
++	if err := flyLockMessageUsers(ctx, tx, lockUsers, allocationUsers); err != nil {
++        return plainPrivateSendBatchErrorResults(results, err)
++    }
++    created, err := createPlainPrivateMessageBatch(ctx, tx, tasks)
+ 	if err != nil {
