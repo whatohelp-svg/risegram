@@ -46,6 +46,9 @@ COPY server/patches/channel-lookup.patch /tmp/channel-lookup.patch
 RUN git apply /tmp/channel-lookup.patch
 COPY server/patches/profile-wallet.patch /tmp/profile-wallet.patch
 RUN git apply /tmp/profile-wallet.patch
+COPY server/patches/wallet_gifts.py /tmp/wallet_gifts.py
+COPY server/patches/wallet_gifts.go /src/internal/rpc/fly_wallet_gifts.go
+RUN python3 /tmp/wallet_gifts.py && gofmt -w internal/rpc/payments.go internal/rpc/payments_star_gift_lifecycle.go internal/rpc/fly_wallet_gifts.go
 COPY server/patches/money.go /src/internal/rpc/risegram_money.go
 COPY server/patches/password_clear.py /tmp/password_clear.py
 COPY server/patches/password_clear.go /src/internal/rpc/fly_password_clear.go

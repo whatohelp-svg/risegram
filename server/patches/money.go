@@ -27,13 +27,13 @@ func (r *Router) rgInventory(ctx context.Context, uid int64, req *tg.WalletGetNf
 		return nil, internalErr()
 	}
 	owner := domain.Peer{Type: domain.PeerTypeUser, ID: uid}
-	p, err := r.deps.Gifts.ListSavedFiltered(ctx, domain.SavedStarGiftFilter{Owner: owner, ExcludeHosted: true, ExcludeUnsaved: true, ExcludeUnlimited: true, Offset: req.Offset, Limit: req.Limit})
+	p, err := r.deps.Gifts.ListSavedFiltered(ctx, domain.SavedStarGiftFilter{Owner: owner, ExcludeHosted: true, ExcludeUnlimited: true, Offset: req.Offset, Limit: req.Limit})
 	if err != nil {
 		return nil, internalErr()
 	}
 	ids := make([]int64, 0, len(p.Gifts))
 	for _, g := range p.Gifts {
-		if g.UniqueGiftID > 0 {
+		if g.UniqueGiftID > 0 && flyInWallet(link, g) {
 			ids = append(ids, g.UniqueGiftID)
 		}
 	}

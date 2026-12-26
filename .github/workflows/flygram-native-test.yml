@@ -1,7 +1,7 @@
 name: FlyGram 15.0 native acceptance
 on:
   push:
-    branches: [codex/flygram-150, codex/flygram-150-network, codex/flygram-150-community]
+    branches: [codex/flygram-150, codex/flygram-150-network, codex/flygram-150-community, codex/flygram-wallet-check]
   workflow_dispatch:
 permissions:
   contents: read
@@ -78,7 +78,7 @@ jobs:
                   print(node.value + ';')
           PY
           python3 ../../scripts/test_login_welcome.py
-          go test -count=1 -vet=off -p 1 ./internal/rpc ./internal/botapi ./internal/app/bots ./internal/store/postgres -run 'TestFly|TestBotFatherSetCommandsFlow|TestSetBotMenuButton|TestStarGiftCollectibleUpgradeAggregatePostgres|TestAdminUniqueStarGiftGrantIsAtomicAndReplayable|TestChannelStoreReadMessageContentsClearsVisibleUnreadReactions|TestMessageStoreSendPrivateText|TestExecutePlainPrivateSendBatch|TestAuthSendCode|TestAuthSignIn|TestAuthorizationStoreUpdateClientInfo|TestAccountGetTmpPasswordIssues|TestStarGiftLifecycleAggregatePostgres|TestTransferWalletGramMovesBothSides' -v
+          go test -count=1 -vet=off -p 1 ./internal/rpc ./internal/botapi ./internal/app/bots ./internal/store/postgres -run 'TestStarGiftWithdrawal|TestBotInvoiceChainPostgres|TestBotInvoicePaymentChainFromSendToCredit|TestFly|TestBotFatherSetCommandsFlow|TestSetBotMenuButton|TestStarGiftCollectibleUpgradeAggregatePostgres|TestAdminUniqueStarGiftGrantIsAtomicAndReplayable|TestChannelStoreReadMessageContentsClearsVisibleUnreadReactions|TestMessageStoreSendPrivateText|TestExecutePlainPrivateSendBatch|TestAuthSendCode|TestAuthSignIn|TestAuthorizationStoreUpdateClientInfo|TestAccountGetTmpPasswordIssues|TestStarGiftLifecycleAggregatePostgres|TestTransferWalletGramMovesBothSides' -v
           cp ../../scripts/community15.sql /tmp/community15.sql
           cp ../patches/fresh_bootstrap_test.go internal/store/postgres/
           FLYGRAM_CLEAN_RELAUNCH_BOOT=1 TELESRV_TEST_POSTGRES_DSN="$fresh" go test -count=1 -vet=off -p 1 ./internal/store/postgres -run '^TestFlyGramFreshNativeSignupAndChannel$' -v
