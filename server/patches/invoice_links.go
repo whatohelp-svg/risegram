@@ -57,7 +57,23 @@ func (r *Router) FlyCreateInvoiceLink(ctx context.Context, botID int64, title, d
     err=json.NewEncoder(f).Encode(l)
     if err==nil {err=f.Sync()}
     if closeErr:=f.Close();err!=nil || closeErr!=nil {os.Remove(path);return "",errors.New("INVOICE_UNAVAILABLE")}
+    // Sweep only our own shard occasionally. Invoice rows, payment
+    // receipts and refunds live separately in PostgreSQL.
+    if nonce[1] < 16 { flyCleanExpiredLinks(filepath.Dir(path),r.clock.Now()) }
     return "https://t.me/$"+slug,nil
+}
+
+func flyCleanExpiredLinks(dir string, now time.Time) {
+    entries,err:=os.ReadDir(dir)
+    if err!=nil {return}
+    for _,e:=range entries {
+        if !e.Type().IsRegular() || !strings.HasSuffix(e.Name(),".json") {continue}
+        path:=flyInvoicePath(strings.TrimSuffix(e.Name(),".json"))
+        if path=="" || filepath.Dir(path)!=dir {continue}
+        if info,err:=e.Info();err==nil && info.ModTime().Before(now.Add(-25*time.Hour)) {
+            _=os.Remove(path)
+        }
+    }
 }
 
 func (r *Router) flyReadInvoice(ctx context.Context, uid int64,slug string)(flyLink,int64,error) {

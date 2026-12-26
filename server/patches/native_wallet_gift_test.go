@@ -6,6 +6,7 @@ import (
     "testing"
     "time"
     "github.com/iamxvbaba/td/tg"
+    "github.com/iamxvbaba/td/tlprofile"
     "telesrv/internal/domain"
 )
 
@@ -36,6 +37,11 @@ func TestFlyWalletMove(t *testing.T) {
     r.deps.Gifts=gifts
     path := flyGiftPath(uid,gifts.saved)
     req := &tg.PaymentsWithdrawStarGiftRequest{Stargift:&tg.InputSavedStarGiftSlug{Slug:"withdrawal-test-gift"},TmpPassword:[]byte("test")}
+    wire:=encodeExactLayerRPC(t,tlprofile.Profile233,req)
+    admitted,err:=r.AdmitLayer(tlprofile.Profile233,&wire,tlprofile.Limits{})
+    if err!=nil || admitted.Call().WireID()!=0xec2030ae || !r.dispatcher.Has(admitted.Call().Method()) {
+        t.Fatalf("Android wallet method not registered: %v",err)
+    }
     reject := func(){
         t.Helper()
         if ok,err:=r.flyWithdrawGift(ctx,req); ok || err==nil {t.Fatal("unsafe move accepted")}
@@ -73,4 +79,33 @@ func TestFlyMRKTInvoice50000(t *testing.T) {
     msgID:=c.buyerInvoiceID(t)
     got,found,err:=c.router.deps.Bots.BotInvoiceByMessage(context.Background(),c.botID,c.buyerID,msgID)
     if err!=nil || !found || got.Amount!=50000 || got.Currency!="XTR" || got.Paid {t.Fatalf("invoice %v %v",found,err)}
+}
+
+type flyWalletPages struct {
+    *flyWalletTestGifts
+    pages int
+}
+func (s *flyWalletPages) ListSavedFiltered(_ context.Context, f domain.SavedStarGiftFilter)(domain.SavedStarGiftPage,error) {
+    s.pages++
+    gift:=s.saved
+    next:=""
+    if f.Offset=="" {gift.ID++;gift.UniqueGiftID++;next="next"}
+    return domain.SavedStarGiftPage{Gifts:[]domain.SavedStarGift{gift},NextOffset:next},nil
+}
+func (s *flyWalletPages) UniqueByIDs(_ context.Context, ids []int64)(map[int64]domain.UniqueStarGift,error){
+    return map[int64]domain.UniqueStarGift{72:s.uniques["withdrawal-test-gift"]},nil
+}
+func TestFlyWalletHiddenPages(t *testing.T) {
+    t.Setenv("TELESRV_WALLET_STATE_DIR",t.TempDir())
+    r,uid,base,_,_,_ := starGiftWithdrawalRouter(t)
+    link:=domain.WalletLink{UserID:uid, Address:"test-wallet"}
+    r.deps.Wallet=&walletRPCFixture{links:[]domain.WalletLink{link}}
+    saved:=domain.SavedStarGift{ID:15,Owner:domain.Peer{Type:domain.PeerTypeUser,ID:uid},UniqueGiftID:72,Unsaved:true,LifecycleStatus:domain.StarGiftLifecycleActive}
+    gifts:=&flyWalletPages{flyWalletTestGifts:&flyWalletTestGifts{withdrawalRPCGifts:base,saved:saved}}
+    r.deps.Gifts=gifts
+    if err:=flyRememberGift(flyGiftPath(uid,saved),link.Address);err!=nil{t.Fatal(err)}
+    resp,err:=r.rgInventory(context.Background(),uid,&tg.WalletGetNftsRequest{Limit:5})
+    if err!=nil {t.Fatal(err)}
+    out:=resp.(*tg.WalletNftItems)
+    if gifts.pages!=2 || len(out.Items)!=1 || out.Items[0].Address!="withdrawal-test-gift" {t.Fatal("hidden page masked private wallet item")}
 }

@@ -27,18 +27,22 @@ func (r *Router) rgInventory(ctx context.Context, uid int64, req *tg.WalletGetNf
 		return nil, internalErr()
 	}
 	owner := domain.Peer{Type: domain.PeerTypeUser, ID: uid}
-	p, err := r.deps.Gifts.ListSavedFiltered(ctx, domain.SavedStarGiftFilter{Owner: owner, ExcludeHosted: true, ExcludeUnlimited: true, Offset: req.Offset, Limit: req.Limit})
-	if err != nil {
-		return nil, internalErr()
-	}
-	ids := make([]int64, 0, len(p.Gifts))
-	for _, g := range p.Gifts {
-		if g.UniqueGiftID > 0 && flyInWallet(link, g) {
-			ids = append(ids, g.UniqueGiftID)
-		}
-	}
-	out := &tg.WalletNftItems{NextOffset: p.NextOffset}
-	if len(ids) == 0 {
+	// A page can consist entirely of hidden gifts that were never added
+    // to Money. Skip empty pages without losing the upstream cursor.
+    ids := make([]int64, 0, req.Limit)
+    offset := req.Offset
+    for pages := 0; pages < 8; pages++ {
+        p, err := r.deps.Gifts.ListSavedFiltered(ctx, domain.SavedStarGiftFilter{Owner: owner, ExcludeHosted: true, ExcludeUnlimited: true, Offset: offset, Limit: req.Limit})
+        if err != nil { return nil, internalErr() }
+        for _, g := range p.Gifts {
+            if g.UniqueGiftID > 0 && flyInWallet(link,g) {ids = append(ids,g.UniqueGiftID)}
+        }
+        if p.NextOffset == offset {offset="";break}
+        offset=p.NextOffset
+        if len(ids)>0 || offset=="" {break}
+    }
+    out := &tg.WalletNftItems{NextOffset:offset}
+    if len(ids) == 0 {
 		return out, nil
 	}
 	gifts, err := r.deps.Gifts.UniqueByIDs(ctx, ids)
