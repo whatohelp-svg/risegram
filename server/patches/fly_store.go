@@ -101,8 +101,10 @@ func FlyPublish(ctx context.Context, tx pgx.Tx, id, actor, source, price, total 
 type flyRow = map[string]any
 
 func flyTradeList(ctx context.Context, tx pgx.Tx, uid int64, cursor string) (flyRow, error) {
-	rows, e := tx.Query(ctx, `SELECT id::text,revision,state,CASE WHEN initiator=$1 THEN recipient ELSE initiator END
- FROM flygram_trades WHERE (initiator=$1 OR recipient=$1) AND ($2::text='' OR (updated_at,id)<(SELECT updated_at,id FROM flygram_trades WHERE id=NULLIF($2,'')::uuid AND (initiator=$1 OR recipient=$1))) ORDER BY updated_at DESC,id DESC LIMIT 16`, uid, cursor)
+	rows, e := tx.Query(ctx, `SELECT t.id::text, t.state, u.id,
+ CASE WHEN u.deleted_at IS NULL THEN COALESCE(NULLIF('@'||NULLIF(u.username,''),'@'),TRIM(CONCAT_WS(' ',u.first_name,u.last_name))) ELSE 'Удалённый аккаунт' END,
+ t.initiator=$1, CASE WHEN t.initiator=$1 THEN t.initiator_approved ELSE t.recipient_approved END
+ FROM flygram_trades t JOIN users u ON u.id=CASE WHEN t.initiator=$1 THEN t.recipient ELSE t.initiator END WHERE (initiator=$1 OR recipient=$1) AND ($2::text='' OR (t.updated_at,t.id)<(SELECT updated_at,id FROM flygram_trades WHERE id=NULLIF($2,'')::uuid AND (initiator=$1 OR recipient=$1))) ORDER BY t.updated_at DESC,t.id DESC LIMIT 16`, uid, cursor)
 	if e != nil {
 		return nil, e
 	}
@@ -114,14 +116,18 @@ func flyTradeList(ctx context.Context, tx pgx.Tx, uid int64, cursor string) (fly
 			out["next"] = items[14]["id"]
 			break
 		}
-		var id, state string
-		var revision int
+		var id, state, name string
+		var outgoing, approved bool
 		var other int64
-		if e = rows.Scan(&id, &revision, &state, &other); e != nil {
+		if e = rows.Scan(&id, &state, &other, &name, &outgoing, &approved); e != nil {
 			return nil, e
 		}
-		label := map[string]string{"open": "Предложение", "completed": "Завершено", "cancelled": "Отклонено"}[state]
-		items = append(items, flyRow{"id": id, "label": fmt.Sprintf("%s · %s · ID %d", label, id[:8], other)})
+		name = strings.Join(strings.Fields(name)," ")
+		if name == "" { name = fmt.Sprintf("ID %d",other) }
+		label := "Входящее"
+		if outgoing { label = "Исходящее" }
+		if approved && state=="open" {label = "Вы подтвердили"}
+		items = append(items, flyRow{"id": id, "label": name + " · " + label, "state":state})
 	}
 	out["items"] = items
 	return out, rows.Err()
@@ -229,7 +235,8 @@ func FlyTrade(ctx context.Context, tx pgx.Tx, pair [2]int64, uid int64, action, 
 			moves = append(moves, move{domain.StarGiftTransferRequest{ChargeStars: fee, ActorUserID: peer[i].ID, Ref: ref, To: peer[1-i], Date: now, CommandKey: fmt.Sprintf("%s:%d", prefix, gift.ID)}, gift.ID})
 		}
 		if amount > 0 && peer[i].ID == payer {
-			lines[i] = append(lines[i], fmt.Sprintf("%d.%09d GRAM", amount/1000000000, amount%1000000000))
+			value := fmt.Sprintf("%d.%09d", amount/1000000000, amount%1000000000)
+			lines[i] = append(lines[i], strings.TrimSuffix(strings.TrimRight(value,"0"),".")+" GRAM")
 		}
 	}
 	mine, other := va, vb
@@ -241,12 +248,12 @@ func FlyTrade(ctx context.Context, tx pgx.Tx, pair [2]int64, uid int64, action, 
 	if action == "trade" {
 		status := "Подтвердите условия"
 		if mine || !canConfirm {
-			status = "Ожидаем вторую сторону"
+			status = "Ожидаем подтверждения партнёра"
 		} else if other {
 			status = "Вторая сторона согласна. Подтверждение завершит сделку."
 		}
 		return flyRow{"version": rev, "open": true, "confirm": canConfirm, "payment": payment,
-			"summary": fmt.Sprintf("Контрагент · ID %d\n\nОтдаёте\n%s\n\nПолучаете\n%s\n\n%s", peer[1-first].ID, strings.Join(lines[first], "\n"), strings.Join(lines[1-first], "\n"), status)}, nil
+			"summary": fmt.Sprintf("Партнёр · ID %d\n\nОтдаёте\n%s\n\nПолучаете\n%s\n\n%s", peer[1-first].ID, strings.Join(lines[first], "\n"), strings.Join(lines[1-first], "\n"), status)}, nil
 	}
 	if action != "approve" || !canConfirm {
 		return nil, errFlyInvalid
@@ -256,7 +263,7 @@ func FlyTrade(ctx context.Context, tx pgx.Tx, pair [2]int64, uid int64, action, 
 	} else {
 		vb = true
 	}
-	msg := "Подтверждено. Ожидаем вторую сторону."
+	msg := "Подтверждено. Ожидаем подтверждения партнёра."
 	if va && vb {
 		if amount != 0 && (!payment || proof == ([32]byte{})) {
 			return nil, errFlyInvalid

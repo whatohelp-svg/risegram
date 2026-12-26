@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"testing"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -104,6 +105,13 @@ func TestFlyNativeTradeRollbackAndReplay(t *testing.T) {
 		t.Fatal(e)
 	}
 	id := data["id"].(string)
+	for uid, want := range map[int64]string{owner.ID:"GiftBuyer · Исходящее",buyer.ID:"GiftOwner · Входящее"} {
+        page, err := flyTradeList(ctx,offerTx,uid,"")
+        if err != nil { t.Fatal(err) }
+        items:=page["items"].([]flyRow)
+        if len(items)!=1 || items[0]["label"]!=want || items[0]["state"]!="open" {t.Fatal(items)}
+    }
+    if !strings.Contains(data["summary"].(string),"0.5 GRAM") {t.Fatal(data)}
 	if e = offerTx.Commit(ctx); e != nil {
 		t.Fatal(e)
 	}
