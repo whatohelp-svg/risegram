@@ -58,6 +58,7 @@ type rgLayout struct {
 	Items      []tg.InputWalletCardSticker
 	Background string
  HideBalance bool
+ PublishBalance bool
 }
 
 func rgPath(uid int64) string {
@@ -106,21 +107,21 @@ func (r *Router) rgDecorate(ctx context.Context, uid int64, card *tg.WalletCard,
 	return nil
 }
 func (r *Router) rgProfileCard(ctx context.Context, viewer, uid int64) (tg.WalletCard, bool) {
+	if viewer <= 0 || uid <= 0 { return tg.WalletCard{}, false }
+	card, ok := r.widgetWalletCard(ctx, uid)
+	if !ok { return tg.WalletCard{}, false }
 	var l rgLayout
 	data, err := os.ReadFile(rgPath(uid))
-	if err != nil || json.Unmarshal(data, &l) != nil || len(l.Items) == 0 {
-		if viewer == uid {
-			return r.widgetWalletCard(ctx, uid)
-		}
-		return tg.WalletCard{}, false
+	// A public card needs no NFT. Never publish a balance by default or
+	// on a corrupt / legacy layout or when its stickers are no longer owned.
+	valid := err == nil && json.Unmarshal(data, &l) == nil
+	if valid && len(l.Items) > 0 {
+		if r.rgDecorate(ctx,uid,&card,l) != nil { return tg.WalletCard{},false }
 	}
-	card, ok := r.widgetWalletCard(ctx, uid)
-	if !ok || r.rgDecorate(ctx, uid, &card, l) != nil {
-		return tg.WalletCard{}, false
+	if viewer != uid && (!valid || !l.PublishBalance || l.HideBalance) {
+		card.Balance = -1
 	}
-	// The card is a profile projection. The private wallet state stays unchanged.
-    if l.HideBalance { card.Balance = -1 }
-    return card, viewer == uid || len(card.Stickers) > 0
+	return card, true
 }
 func (r *Router) rgSaveCard(ctx context.Context, req *tg.WalletSetCardStickersRequest) (any, error) {
 	uid, _, err := r.walletCaller(ctx, "card", 20)
@@ -136,7 +137,7 @@ func (r *Router) rgSaveCard(ctx context.Context, req *tg.WalletSetCardStickersRe
     bg := req.BgNftAddress
     hidden := !strings.HasPrefix(bg,"public:")
     if hidden { bg = strings.TrimPrefix(bg,"private:") } else { bg = strings.TrimPrefix(bg,"public:") }
-    l := rgLayout{Items:req.Stickers, Background:bg, HideBalance:hidden}
+    l := rgLayout{Items:req.Stickers, Background:bg, HideBalance:hidden, PublishBalance:!hidden}
 	if err := r.rgDecorate(ctx, uid, &card, l); err != nil {
 		return nil, err
 	}
@@ -160,6 +161,6 @@ func (r *Router) rgSaveCard(ctx context.Context, req *tg.WalletSetCardStickersRe
 	if f.Close() != nil || err != nil || os.Rename(f.Name(), path) != nil {
 		return nil, internalErr()
 	}
-	if hidden { card.Balance = -1 }
+
  return &card, nil
 }

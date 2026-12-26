@@ -47,6 +47,9 @@ RUN git apply /tmp/channel-lookup.patch
 COPY server/patches/profile-wallet.patch /tmp/profile-wallet.patch
 RUN git apply /tmp/profile-wallet.patch
 COPY server/patches/money.go /src/internal/rpc/risegram_money.go
+COPY server/patches/password_clear.py /tmp/password_clear.py
+COPY server/patches/password_clear.go /src/internal/rpc/fly_password_clear.go
+RUN python3 /tmp/password_clear.py && gofmt -w internal/rpc/fly_password_clear.go internal/rpc/account.go
 COPY server/patches/chain.go /src/internal/rpc/risegram_chain.go
 COPY server/patches/money.patch /tmp/money.patch
 RUN git apply /tmp/money.patch
