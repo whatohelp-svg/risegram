@@ -46,6 +46,10 @@ COPY server/patches/channel-lookup.patch /tmp/channel-lookup.patch
 RUN git apply /tmp/channel-lookup.patch
 COPY server/patches/profile-wallet.patch /tmp/profile-wallet.patch
 RUN git apply /tmp/profile-wallet.patch
+COPY server/patches/invoice_links.py /tmp/invoice_links.py
+COPY server/patches/invoice_http.go /src/internal/botapi/fly_invoice_link.go
+COPY server/patches/invoice_links.go /src/internal/rpc/fly_invoice_link.go
+RUN python3 /tmp/invoice_links.py && gofmt -w internal/botapi/fly_invoice_link.go internal/rpc/fly_invoice_link.go internal/rpc/bot_invoice.go internal/rpc/bot_invoice_settle.go internal/rpc/payments_star_gifts.go internal/botapi/server.go internal/botapi/projection.go
 COPY server/patches/wallet_gifts.py /tmp/wallet_gifts.py
 COPY server/patches/wallet_gifts.go /src/internal/rpc/fly_wallet_gifts.go
 RUN python3 /tmp/wallet_gifts.py && gofmt -w internal/rpc/payments.go internal/rpc/payments_star_gift_lifecycle.go internal/rpc/fly_wallet_gifts.go

@@ -72,3 +72,21 @@ func TestFlyGiftProjection(t *testing.T) {
 	msg.Out=true
 	if apiMessageProjectable(msg) || apiMessage(msg,nil)["gift"]!=nil {t.Fatal("sender copy")}
 }
+
+type flyInvoiceIssuer struct { InvoiceService }
+func (flyInvoiceIssuer) FlyCreateInvoiceLink(ctx context.Context,botID int64,title,description,payload string,amount int64)(string,error){
+    if botID!=3 || amount!=50000 || title!="MRKT" || payload!="order1" {return "",domain.ErrBotInvoiceInvalid}
+    return "https://t.me/$test",nil
+}
+func TestFlyInvoiceLinkHTTP(t *testing.T){
+    h:=&handler{invoices:flyInvoiceIssuer{}}
+    for _,test:=range []struct{amount string; code int}{
+        {"50000",200},{"0",400},{"-1",400},{"1.2",400},
+    }{
+        req:=httptest.NewRequest("POST","/createInvoiceLink",strings.NewReader(`{"currency":"XTR","title":"MRKT","description":"Top up","payload":"order1","prices":[{"label":"Stars","amount":`+test.amount+`}]}`))
+        req.Header.Set("Content-Type","application/json")
+        w:=httptest.NewRecorder()
+        h.flyInvoiceLink(w,req,3)
+        if w.Code!=test.code || (w.Code==200 && !strings.Contains(w.Body.String(),"https://t.me/$test")) {t.Fatalf("%s: %d %s",test.amount,w.Code,w.Body)}
+    }
+}
