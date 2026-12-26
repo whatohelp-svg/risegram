@@ -23,6 +23,7 @@ import config
 import database as db
 
 COOKIE = "__Host-rise-admin"
+DEVICE_COOKIE = "__Host-fly-device"
 ASSETS = Path(__file__).with_name("admin_site")
 output = ContextVar("web_admin_output")
 codes = {}
@@ -171,12 +172,21 @@ async def revoke(actor):
     await db.execute("DELETE FROM owner_web_sessions WHERE actor=?", (actor,))
 
 
+def device_binding(request):
+    # A separate random key survives browser / Android version changes.
+    # Old sessions keep their original UA binding until renewed.
+    device = request.headers.get("X-FlyGram-Device") or request.cookies.get(DEVICE_COOKIE, "")
+    if re.fullmatch(r"[a-zA-Z0-9_-]{43}", device):
+        return fingerprint("device:" + device)
+    return fingerprint(request.headers.get("User-Agent", ""))
+
+
 async def restored(request, token):
     if not re.fullmatch(r"[a-zA-Z0-9_-]{43}", token):
         return None
     row = await db.fetchone("""SELECT * FROM owner_web_sessions
         WHERE digest=? AND browser=? AND expires>?""",
-        (fingerprint(token), fingerprint(request.headers.get("User-Agent", "")), int(time.time())))
+        (fingerprint(token), device_binding(request), int(time.time())))
     if not row or not config.is_owner_telegram(row["actor"]):
         return None
     return sessions.setdefault(token, Session(row["actor"], row["account_id"],
@@ -194,14 +204,21 @@ async def login(request):
     actor, uid = item[0], int(user["tg_id"])
     owner = config.is_owner_telegram(actor)
     ttl = OWNER_TTL if owner and data.get("remember") is True else 3600
+    device = ""
     if ttl == OWNER_TTL:
+        if data.get("bindDevice") is True:
+            device = secrets.token_urlsafe(32)
         now = int(time.time())
         await db.execute("DELETE FROM owner_web_sessions WHERE expires<=?", (now,))
         await db.execute("INSERT INTO owner_web_sessions VALUES (?,?,?,?,?)",
                          (fingerprint(token), actor, uid,
-                          fingerprint(request.headers.get("User-Agent", "")), now + ttl))
+                          fingerprint("device:" + device) if device else device_binding(request), now + ttl))
     sessions[token] = Session(actor, uid, deadline=time.monotonic() + ttl, remembered=ttl == OWNER_TTL)
-    response = web.json_response({"ok": True})
+    response = web.json_response({"ok": True, "remembered": ttl == OWNER_TTL},
+                                 headers={"Cache-Control": "no-store"})
+    if device:
+        response.set_cookie(DEVICE_COOKIE, device, secure=True, httponly=True, samesite="Strict",
+                            max_age=ttl, path="/")
     response.set_cookie(COOKIE, token, secure=True, httponly=True, samesite="Strict",
                         max_age=ttl, path="/")
     return response
@@ -251,6 +268,7 @@ async def console(request):
             await db.execute("DELETE FROM owner_web_sessions WHERE digest=?", (fingerprint(token),))
             sessions.pop(token, None)
             response = web.json_response({"ok": True})
+            response.del_cookie(DEVICE_COOKIE, path="/", secure=True, httponly=True, samesite="Strict")
             response.del_cookie(COOKIE, path="/", secure=True, httponly=True, samesite="Strict")
             return response
         ready = request.app.get("ledger_ready")

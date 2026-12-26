@@ -547,7 +547,7 @@ auth.onsubmit=async event=>{
   el('authSubmit').disabled=true;
   el('authSubmit').textContent='Проверяем код…';
   try {
-    await Promise.all([post('login',{code,remember:el('remember').checked}),pause(650)]);
+    await Promise.all([post('login',{code,remember:el('remember').checked,bindDevice:true}),pause(650)]);
     auth.dataset.stage='verified';
     el('authTitle').textContent='Вход подтверждён';
     el('authSubmit').textContent='Открываем панель…';

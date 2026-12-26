@@ -193,6 +193,22 @@ class AdminWebsite(AioHTTPTestCase):
                 self.assertTrue(state["input"])
                 state = await (await self.post("console", {"mode":"overview"})).json()
 
+    async def test_device_cookie_survives_browser_updates(self):
+        actor = config.OWNER_TELEGRAM_ID
+        response = await self.post("login", {"code": panel.issue_code(actor), "remember": True, "bindDevice": True})
+        self.assertTrue((await response.json())["remembered"])
+        token = response.cookies[panel.COOKIE].value
+        device = response.cookies[panel.DEVICE_COOKIE].value
+        panel.sessions.pop(token)
+        headers = {"X-RiseGram-Admin": "1", "User-Agent": "upgraded", "Cookie": f"{panel.COOKIE}={token}"}
+        async def check():
+            return await self.client.post("/admin/console", json={"mode":"current"}, headers=headers)
+        self.assertEqual((await check()).status, 401)
+        headers["Cookie"] += f"; {panel.DEVICE_COOKIE}={device}"
+        self.assertEqual((await check()).status, 200)
+        await panel.revoke(actor)
+        self.assertEqual((await check()).status, 401)
+
     async def test_trusted_owner_restart_and_revocation(self):
         actor = config.OWNER_TELEGRAM_ID
         response = await self.post("login", {"code": panel.issue_code(actor), "remember": True})
