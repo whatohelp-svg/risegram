@@ -213,6 +213,7 @@ async def login(request):
         await db.execute("INSERT INTO owner_web_sessions VALUES (?,?,?,?,?)",
                          (fingerprint(token), actor, uid,
                           fingerprint("device:" + device) if device else device_binding(request), now + ttl))
+    await db.log_admin_action(uid, "Вход в веб-панель" + (" · запомнить устройство" if ttl == OWNER_TTL else ""))
     sessions[token] = Session(actor, uid, deadline=time.monotonic() + ttl, remembered=ttl == OWNER_TTL)
     response = web.json_response({"ok": True, "remembered": ttl == OWNER_TTL},
                                  headers={"Cache-Control": "no-store"})

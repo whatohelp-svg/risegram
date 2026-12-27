@@ -35,6 +35,7 @@ import native_bot_proxy
 import gift_drops as local_gifts
 from gift_catalog import available_telegram_gifts
 from media_api import create_media_handlers, public_media
+from ingress_guard import client_key, guard
 from ui import esc, safe_send
 
 log = logging.getLogger("risegram.api")
@@ -198,7 +199,7 @@ async def _json(request: web.Request) -> dict:
 async def h_request(request: web.Request):
     # A per-IP sliding window complements the per-phone cooldown and prevents
     # the public login endpoint from being used to spam the bot's private inbox.
-    ip = request.remote or "unknown"
+    ip = client_key(request)
     now_mono = time.monotonic()
     recent = [t for t in _ip_requests.get(ip, []) if now_mono - t < IP_WINDOW_SECONDS]
     if len(recent) >= IP_MAX_REQUESTS:
@@ -206,7 +207,7 @@ async def h_request(request: web.Request):
     recent.append(now_mono)
     _ip_requests[ip] = recent
     if len(_ip_requests) > 10000:
-        _ip_requests.clear()
+        _ip_requests.pop(next(iter(_ip_requests)))
     data = await _json(request)
     status, body = await core_request_code(request.app["bot"], str(data.get("phone", "")))
     return web.json_response(body, status=status)
@@ -1676,7 +1677,7 @@ def startup_gate(ready):
 async def start_api(bot, ready) -> web.AppRunner | None:
     # Public auth endpoints are protected by per-phone cooldown and one-time codes.
     # API_SECRET is intentionally not required by a public APK.
-    app = web.Application(client_max_size=26 * 1024 * 1024, middlewares=[startup_gate(ready)])
+    app = web.Application(client_max_size=26 * 1024 * 1024, middlewares=[guard(), startup_gate(ready)])
     app["bot"] = bot
     import web_mtproto_proxy
     web_mtproto_proxy.install(app)
@@ -1776,7 +1777,7 @@ async def start_api(bot, ready) -> web.AppRunner | None:
         web.get("/{username}", h_public_link),
     ])
     # Legacy Bot API URLs include credentials. Never log raw request lines.
-    runner = web.AppRunner(app, access_log_format='%a %t %s %b %Tf')
+    runner = web.AppRunner(app, auto_decompress=False, access_log_format='%a %t %s %b %Tf')
     await runner.setup()
     await web.TCPSite(runner, "0.0.0.0", config.PORT).start()
     log.info("HTTP API listening on port %s", config.PORT)

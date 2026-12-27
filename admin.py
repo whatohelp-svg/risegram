@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import asyncio
+from contextvars import ContextVar
 import logging
 import math
 import re
@@ -93,8 +94,29 @@ def pager(prefix: str, page: int, total: int):
     return row
 
 
+_actor_id = ContextVar("admin_actor_id", default=0)
+
+
+async def _audit_actor(handler, event, data):
+    # Both the web panel and Telegram supply the authenticated local account.
+    user = data.get("user") or {}
+    uid = int(user.get("tg_id") or 0)
+    if not uid and event.from_user:
+        linked = await db.get_by_telegram(event.from_user.id)
+        uid = int(linked["tg_id"]) if linked else 0
+    mark = _actor_id.set(uid)
+    try:
+        return await handler(event, data)
+    finally:
+        _actor_id.reset(mark)
+
+
+admin_router.message.middleware(_audit_actor)
+admin_router.callback_query.middleware(_audit_actor)
+
+
 async def audit(text: str):
-    await db.log_admin_action(config.OWNER_ID, text)
+    await db.log_admin_action(_actor_id.get(), text)
 
 
 def user_line(u: dict) -> str:
@@ -1067,14 +1089,16 @@ async def screen_features(call: CallbackQuery):
 
 async def screen_logs(call: CallbackQuery, page: int):
     total = await db.scalar("SELECT COUNT(*) FROM admin_logs")
+    # Stale navigation buttons must not make an existing journal look empty.
+    page = min(max(0, page), max(0, (total - 1) // PAGE))
     logs = await db.get_logs(PAGE, page * PAGE)
     table = getattr(call, "workspace_table", None)
     if table:
         return table(f"Журнал · {total}", ["Операция", "Дата, UTC"], [
-            ([item["action_text"], item["created_at"]], []) for item in logs
+            ([f"#{item['id']} · {item['action_text']}", item["created_at"]], []) for item in logs
         ], [pager("adm:logs", page, total)], kind="timeline")
     text = f"📜 <b>Логи</b> ({total})\n\n"
-    text += "\n".join(f"<code>{esc((l['created_at'] or '')[5:16])}</code> {esc(l['action_text'])}" for l in logs) or "Пусто."
+    text += "\n".join(f"<code>#{l['id']} {esc((l['created_at'] or '')[5:16])}</code> {esc((l['action_text'] or '')[:200])}" for l in logs) or "Пусто."
     await show(call, text, kb(pager("adm:logs", page, total), home_row()))
 
 

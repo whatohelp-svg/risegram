@@ -669,6 +669,32 @@ async def _migrate_legacy_telegram_keys(db, rows) -> None:
     log.info("migrated %d legacy Telegram identities to internal RiseGram IDs", len(mapping))
 
 
+async def _protect_admin_logs(db):
+    """Install after the one-time legacy ID migration, before serving requests."""
+    for operation in ("UPDATE", "DELETE"):
+        await db.execute(f"""
+            CREATE TRIGGER IF NOT EXISTS admin_logs_block_{operation.lower()}
+            BEFORE {operation} ON admin_logs
+            BEGIN SELECT RAISE(ABORT, 'admin log is append-only'); END
+        """)
+    # REPLACE may delete the conflicting record without firing DELETE triggers.
+    await db.execute("""
+        CREATE TRIGGER IF NOT EXISTS admin_logs_block_replace
+        BEFORE INSERT ON admin_logs
+        WHEN EXISTS (SELECT 1 FROM admin_logs WHERE id=NEW.id)
+        BEGIN SELECT RAISE(ABORT, 'admin log is append-only'); END
+    """)
+    async with db.execute("""
+        SELECT count(*), coalesce(max(id),0),
+               coalesce((SELECT seq FROM sqlite_sequence WHERE name='admin_logs'),0)
+        FROM admin_logs
+    """) as cursor:
+        count, last, sequence = await cursor.fetchone()
+    # Emit a checkpoint outside the app database without copying any user data.
+    log.log(logging.WARNING if count != last or sequence > last else logging.INFO,
+            "admin_audit checkpoint records=%d last_id=%d sequence=%d", count, last, sequence)
+
+
 async def init_db() -> None:
     async with connect() as db:
         await db.execute("PRAGMA journal_mode=WAL")
@@ -701,6 +727,7 @@ async def init_db() -> None:
         rows = await cur.fetchall()
         await cur.close()
         await _migrate_legacy_telegram_keys(db, rows)
+        await _protect_admin_logs(db)
         cur = await db.execute("SELECT tg_id, user_id, phone, rise_id, phone_digits FROM users")
         rows = await cur.fetchall()
         await cur.close()
@@ -1123,7 +1150,12 @@ async def set_meta(key: str, value: str) -> None:
 
 
 async def log_admin_action(admin_id: int, text: str) -> None:
-    await execute("INSERT INTO admin_logs (admin_id, action_text, created_at) VALUES (?,?,?)", (admin_id, text, now()))
+    async with connect() as db:
+        async with db.execute("INSERT INTO admin_logs (admin_id, action_text, created_at) VALUES (?,?,?)",
+                              (admin_id, text, now())) as cursor:
+            record_id = cursor.lastrowid
+        await db.commit()
+    log.info("admin_audit committed id=%d", record_id)
 
 
 async def get_logs(limit: int = 10, offset: int = 0) -> list[dict]:
