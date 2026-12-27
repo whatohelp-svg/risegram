@@ -5,6 +5,7 @@ import (
     "errors"
     "fmt"
     "iter"
+    "log"
     "sync"
     "time"
 
@@ -130,7 +131,7 @@ func (s *StarGiftLifecycleStore) flyCommitSelf(ctx context.Context,orders []*fly
         }
         if batch.Len()==0 {break}
         if batch.Len()!=len(orders) {return false,nil}
-        if err:=tx.SendBatch(ctx,&batch).Close();err!=nil{return false,nil}
+        if err:=tx.SendBatch(ctx,&batch).Close();err!=nil{flyGiftDBError("batch",err);return false,nil}
     }
     for _,o:=range orders {
         if o.ctx.Err()!=nil || o.result.Saved.ID<=0 {return false,nil}
@@ -184,4 +185,15 @@ func flyGiftDebit(ctx context.Context, tx pgx.Tx, uid, amount int64, peer domain
     if errors.Is(err,pgx.ErrNoRows){return domain.StarsBalance{},domain.ErrStarsInsufficient}
     if err!=nil{return domain.StarsBalance{},fmt.Errorf("gift debit: %w",err)}
     return result,nil
+}
+
+// Record only static schema identifiers and SQLSTATE. Never log bind values,
+// form IDs, auth/session information or the database error detail.
+func flyGiftDBError(action string,err error) {
+    var dbErr *pgconn.PgError
+    if errors.As(err,&dbErr) {
+        log.Printf("gift write action=%s sqlstate=%s table=%s constraint=%s column=%s routine=%s",action,dbErr.Code,dbErr.TableName,dbErr.ConstraintName,dbErr.ColumnName,dbErr.Routine)
+    } else if errors.Is(err,context.DeadlineExceeded) {
+        log.Printf("gift deadline action=%s",action)
+    }
 }

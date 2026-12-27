@@ -25,6 +25,7 @@ func (s *StarGiftLifecycleStore) flyBuyPrivate(ctx context.Context,req domain.St
 src = replace(src, "hooks := privateSendTxHooks{", """hooks := privateSendTxHooks{
         giftPart: part, userLanesHeld: part!=nil, giftWrite:true,""")
 src = replace(src, "sent, err := s.messages.sendPrivateTextWithHooks(ctx, messageReq, hooks)", """sent, err := s.messages.sendPrivateTextWithHooks(ctx, messageReq, hooks)
+    if part==nil && err!=nil {flyGiftDBError("purchase",err)}
     if part!=nil && (err!=nil || sent.Duplicate) {
         return domain.StarGiftPurchaseResult{},domain.ErrStarGiftUnavailable
     }""")
@@ -109,6 +110,9 @@ p=root/"star_gift_upgrade.go"
 src=p.read_text()
 anchor="var result domain.StarGiftUpgradeResult\n\thooks := privateSendTxHooks{"
 src=replace(src,anchor,anchor+"giftWrite:true,")
+start=src.index("sent, err := s.messages.sendPrivateTextWithHooks",src.index("func (s *StarGiftUpgradeStore) UpgradeStarGift"))
+end=src.index("\n",start)
+src=src[:end]+'\n    if err!=nil{flyGiftDBError("upgrade",err)}'+src[end:]
 src=replace(src, """SELECT n FROM generate_series($2::int, $3::int) AS n
 WHERE NOT EXISTS (SELECT 1 FROM reserved r WHERE r.num=n)""",""", candidates(n) AS (
     SELECT $2::int
@@ -135,4 +139,47 @@ assert block.count("tx.Exec(ctx,")==4
 src=src[:start]+"""mint:=&poolInserts{Tx:tx}
             """+block.replace("tx.Exec(ctx,", "mint.Exec(ctx,")+"""if err:=mint.flush(ctx);err!=nil{return fmt.Errorf("mint gift: %w",err)}
             """+src[end:]
+p.write_text(src)
+
+# Form and settlement only need today's price and remaining supply. The
+# preview carousel and the full attributes endpoint retain their own reads.
+p=Path("internal/rpc/payments_star_gift_unique.go")
+src=p.read_text()
+src=replace(src, "preview, found, err := r.deps.Gifts.CollectiblePreview(ctx, saved.GiftID)", """prices,err:=r.deps.Gifts.CollectibleAvailability(ctx,[]int64{saved.GiftID})
+    a,found:=prices[saved.GiftID]
+    preview:=domain.StarGiftUpgradePreview{GiftID:saved.GiftID,UpgradeStars:a.UpgradeStars,Issued:a.Issued,SupplyTotal:a.SupplyTotal}""")
+p.write_text(src)
+
+# A checkout invalidates the full catalog. Never rebuild the entire catalog
+# under the global mutex for each subsequent form in a burst.
+p=Path("internal/app/stargifts/service.go")
+src=p.read_text()
+anchor="func (s *Service) GiftByID(ctx context.Context, id int64) (domain.StarGift, bool, error) {"
+src=replace(src,anchor,"""func (s *Service) CheckoutGift(ctx context.Context,id int64)(domain.StarGift,bool,error) {
+    if s.store==nil{return s.GiftByID(ctx,id)}
+    return s.store.CatalogGift(ctx,id)
+}
+
+"""+anchor)
+p.write_text(src)
+p=Path("internal/rpc/payments_star_gifts.go")
+src=p.read_text()
+src=replace(src, """func (r *Router) starGiftFromCatalog(ctx context.Context, giftID int64) (domain.StarGift, error) {
+	gift, ok, err := r.deps.Gifts.GiftByID(ctx, giftID)""","""func (r *Router) starGiftFromCatalog(ctx context.Context, giftID int64) (domain.StarGift, error) {
+    lookup:=r.deps.Gifts.GiftByID
+    if g,ok:=r.deps.Gifts.(interface{CheckoutGift(context.Context,int64)(domain.StarGift,bool,error)});ok{
+        lookup=g.CheckoutGift
+    }
+    gift,ok,err:=lookup(ctx,giftID)""")
+p.write_text(src)
+
+# Avoid competing with a pending purchase for the same balance row when
+# the one-time grant has already been applied. All actual debits remain locked.
+p=root/"stars.go"
+src=p.read_text()
+anchor='out := domain.StarsBalance{UserID: userID}\n\tapplied := false\n\terr := withTx(ctx, s.db, "ensure stars grant"'
+src=replace(src,anchor,"""if current,err:=s.GetBalance(ctx,userID);err!=nil || current.Granted {
+        return current,false,err
+    }
+    """+anchor)
 p.write_text(src)
