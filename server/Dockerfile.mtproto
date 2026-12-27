@@ -92,6 +92,9 @@ COPY server/patches/native_admin.go /src/internal/rpc/flygram_native_admin.go
 COPY server/patches/native_admin.py /tmp/flygram_native_admin.py
 COPY server/patches/native_drop_preview.go /src/internal/rpc/flygram_native_drop_preview.go
 RUN python3 /tmp/flygram_native_admin.py && gofmt -w /src/internal/rpc/flygram_native_admin.go /src/internal/rpc/flygram_native_drop_preview.go
+COPY server/patches/fly_preview_cache.go /src/internal/store/postgres/fly_preview_cache.go
+COPY server/patches/neon-egress.patch /tmp/neon-egress.patch
+RUN git apply /tmp/neon-egress.patch
 RUN go mod download
 ENV CGO_ENABLED=0
 
