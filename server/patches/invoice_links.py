@@ -16,6 +16,16 @@ replace("botapi/projection.go",'if payment := apiSuccessfulPayment(msg.Media); p
     }
     if payment := apiSuccessfulPayment(msg.Media); payment != nil {''')
 
+# Apply the same whole-Star range to both Bot API input formats and direct
+# RPC callers. Previously issued unpaid invoices also pass through this gate.
+replace("botapi/invoice.go", "amount <= 0", "!domain.ValidBotInvoiceAmount(amount)")
+replace("botapi/invoice.go", "prices[0].Amount <= 0", "!domain.ValidBotInvoiceAmount(prices[0].Amount)")
+replace("rpc/bot_invoice.go", "if amount <= 0 {", "if !domain.ValidBotInvoiceAmount(amount) {")
+replace("rpc/bot_invoice.go", "if invoice.Paid {", """if !invoice.Settled() && !domain.ValidBotInvoiceAmount(invoice.Amount) {
+        return nil, tgerr.New(400, "INVOICE_AMOUNT_INVALID")
+    }
+    if invoice.Paid {""")
+
 # Use the buyer's message id for payment, preserving the bot's own id in the API result.
 p = Path('internal/rpc/bot_invoice.go')
 s = p.read_text()
@@ -33,6 +43,10 @@ replace("rpc/bot_invoice_settle.go",'// A real XTR purchase carries neither ship
 }
 
 func (r *Router) flySettleStored(ctx context.Context,userID int64,req *tg.PaymentsSendPaymentFormRequest, invoice domain.BotInvoice)(tg.PaymentsPaymentResultClass,bool,error) {
+    // Replays of historical settlements must keep their original receipt.
+    if !invoice.Settled() && !domain.ValidBotInvoiceAmount(invoice.Amount) {
+        return nil, true, tgerr.New(400, "INVOICE_AMOUNT_INVALID")
+    }
     // A real XTR purchase carries neither shipping nor a tip: telesrv models no''')
 replace("rpc/payments_star_gifts.go",'''case *tg.InputInvoiceMessage:
 		// A bot's own invoice''','''case *tg.InputInvoiceSlug:

@@ -30,7 +30,7 @@ type flyLink struct {
 
 func (l flyLink) valid() bool {
     i:=domain.Invoice{Title:l.Title,Description:l.Description,StartParam:l.Payload,AmountStars:l.Amount}
-    return l.BotID>0 && i.Valid() && l.Payload!="" && l.Amount<=2500000000
+    return l.BotID>0 && i.Valid() && l.Payload!="" && domain.ValidBotInvoiceAmount(l.Amount)
 }
 
 func flyInvoicePath(slug string) string {

@@ -46,6 +46,7 @@ COPY server/patches/channel-lookup.patch /tmp/channel-lookup.patch
 RUN git apply /tmp/channel-lookup.patch
 COPY server/patches/profile-wallet.patch /tmp/profile-wallet.patch
 RUN git apply /tmp/profile-wallet.patch
+COPY server/patches/invoice_amount.go /src/internal/domain/fly_invoice_amount.go
 COPY server/patches/invoice_links.py /tmp/invoice_links.py
 COPY server/patches/invoice_http.go /src/internal/botapi/fly_invoice_link.go
 COPY server/patches/invoice_links.go /src/internal/rpc/fly_invoice_link.go

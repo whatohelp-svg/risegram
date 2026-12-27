@@ -34,3 +34,37 @@ func TestFlyInvoiceLinkCheckout(t *testing.T) {
         if c.payerBalance(t)!=start-100 || c.walletBalance(t)!=wallet+100 {t.Fatal("incorrect charge")}
     }
 }
+
+func TestFlyInvoiceBillion(t *testing.T) {
+	t.Setenv("TELESRV_WALLET_STATE_DIR", t.TempDir())
+	c := newInvoiceChain(t)
+	ctx := WithUserID(context.Background(), c.buyerID)
+	const max = 1_000_000_000
+	for _, amount := range []int64{0, -1, max + 1, 2_500_000_000} {
+		if _, err := c.router.BotAPISendInvoice(ctx,c.botID,c.buyerID,"MRKT","Stars","reject",amount); err == nil {
+			t.Fatalf("sendInvoice accepted %d", amount)
+		}
+		if _, err := c.router.FlyCreateInvoiceLink(ctx,c.botID,"MRKT","Stars","reject",amount); err == nil {
+			t.Fatalf("createInvoiceLink accepted %d", amount)
+		}
+	}
+	if _, err := c.router.BotAPISendInvoice(ctx,c.botID,c.buyerID,"MRKT","Stars","chat",max); err != nil {
+		t.Fatal(err)
+	}
+	msg := &tg.InputInvoiceMessage{Peer:&tg.InputPeerUser{UserID:c.botID,AccessHash:1},MsgID:c.buyerInvoiceID(t)}
+	url, err := c.router.FlyCreateInvoiceLink(ctx,c.botID,"MRKT","Stars","link",max)
+	if err != nil { t.Fatal(err) }
+	slug := &tg.InputInvoiceSlug{Slug: strings.TrimPrefix(url,"https://t.me/$")}
+	for _, inv := range []tg.InputInvoiceClass{msg, slug} {
+		form := c.dispatch(t,c.buyerID,&tg.PaymentsGetPaymentFormRequest{Invoice:inv}).(*tg.PaymentsPaymentFormStars)
+		if form.Invoice.Currency != "XTR" || form.Invoice.Prices[0].Amount != max { t.Fatal("wrong amount") }
+		initial := c.payerBalance(t)
+		wallet := c.walletBalance(t)
+		if _,err := c.stars.Credit(ctx,c.buyerID,max,domain.StarsReasonTopup,domain.Peer{},"fixture",""); err != nil { t.Fatal(err) }
+		go c.answerNext(c.botID, domain.BotPreCheckoutAnswer{OK:true})
+		for i:=0;i<2;i++ {
+			c.dispatch(t,c.buyerID,&tg.PaymentsSendStarsFormRequest{FormID:form.FormID,Invoice:inv})
+			if c.payerBalance(t)!=initial || c.walletBalance(t)!=wallet+max { t.Fatal("wrong charge or replay") }
+		}
+	}
+}
