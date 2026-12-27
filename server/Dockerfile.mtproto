@@ -92,6 +92,9 @@ COPY server/patches/native_admin.go /src/internal/rpc/flygram_native_admin.go
 COPY server/patches/native_admin.py /tmp/flygram_native_admin.py
 COPY server/patches/native_drop_preview.go /src/internal/rpc/flygram_native_drop_preview.go
 RUN python3 /tmp/flygram_native_admin.py && gofmt -w /src/internal/rpc/flygram_native_admin.go /src/internal/rpc/flygram_native_drop_preview.go
+COPY server/patches/gift_speed.go /src/internal/store/postgres/fly_gift_speed.go
+COPY server/patches/gift_speed.py /tmp/gift_speed.py
+RUN python3 /tmp/gift_speed.py && gofmt -w internal/store/postgres/fly_gift_speed.go internal/store/postgres/star_gift_purchase.go internal/store/postgres/star_gift_upgrade.go internal/store/postgres/message_send.go
 RUN go mod download
 ENV CGO_ENABLED=0
 
