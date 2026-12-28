@@ -15,9 +15,19 @@ jobs:
           persist-credentials: false
       - name: Prepare pinned Desktop client
         run: python3 lab16/prepare.py desktop-client desktop16 --ip 127.0.0.1 --key lab16/lab-public.pem
+      - uses: actions/cache/restore@v4
+        id: dependencies
+        with:
+          path: desktop16/.ci-prefix
+          key: flygram16-linux-x64-20261208-893db4e6-v1
       - name: Compile and check Linux x86-64 binary on Arch
         run: |
           docker run --rm -v "$PWD/desktop16:/src" -v "$PWD/lab16/desktop.sh:/build.sh:ro" -w /src archlinux:base bash /build.sh
+      - uses: actions/cache/save@v4
+        if: always() && steps.dependencies.outputs.cache-hit != 'true' && hashFiles('desktop16/.ci-prefix/.rust-ready') != ''
+        with:
+          path: desktop16/.ci-prefix
+          key: flygram16-linux-x64-20261208-893db4e6-v1
       - uses: actions/upload-artifact@v4
         with:
           name: FlyGram-16-Lab-Linux-x86_64

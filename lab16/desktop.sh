@@ -13,7 +13,9 @@ runuser -u builder -- bash -eu <<'BUILD'
 export HOME=/home/builder
 export CC=clang CXX=clang++ CARGO_BUILD_JOBS=3 CARGO_PROFILE_RELEASE_OPT_LEVEL=1
 # Match snap/snapcraft.yaml for the two Rust libraries sharing one runtime.
-prefix="$HOME/.local"
+prefix="$PWD/.ci-prefix"
+export OWPENGRAM_DEPS_PREFIX="$prefix"
+if [ ! -f "$prefix/.rust-ready" ]; then
 mkdir -p "$prefix/lib" "$prefix/include/tlottie" "$prefix/include/wallet_engine"
 fetch_part() {
     local part=$1 url revision
@@ -28,6 +30,8 @@ fetch_part patches
 fetch_part tlottie
 fetch_part wallet-engine
 git -C "$HOME/wallet-engine" apply "$HOME/patches/wallet-engine.patch"
+# serde 1.0.229 has been withdrawn from the registry.
+sed -i 's/"=1.0.229"/"=1.0.230"/' "$HOME/wallet-engine/Cargo.toml"
 (
     cd "$HOME"
     cargo new --lib --vcs none tdesktop_rust
@@ -41,6 +45,8 @@ git -C "$HOME/wallet-engine" apply "$HOME/patches/wallet-engine.patch"
     cargo run --manifest-path ../wallet-engine/bindgen/cpp/bindgen/Cargo.toml --locked -- \
         --library --out-dir "$prefix/include/wallet_engine" target/release/libtdesktop_rust.so
 )
+touch "$prefix/.rust-ready"
+fi
 sed -i -e '/^set(branding_/s/OwpenGram/FlyGram/g' \
     -e 's/"OwpengramDesktop"/"FlyGramLab16"/g' \
     -e 's/org.owpengram.desktop/app.flygram.lab16/g' \
