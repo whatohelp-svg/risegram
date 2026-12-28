@@ -2,8 +2,8 @@
 # Inside an ephemeral Arch container, mounted at the client source root.
 set -euo pipefail
 source scripts/lib/build-linux-steps.sh
-# This client predates removal of the packaged WebRTC library.
-echo 'Server = https://archive.archlinux.org/repos/2026/12/08/$repo/os/$arch' > /etc/pacman.d/mirrorlist
+# tgcalls requires the pre-M159 API in libtg_owt r513, including rtc and cricket.
+echo 'Server = https://archive.archlinux.org/repos/2026/12/03/$repo/os/$arch' > /etc/pacman.d/mirrorlist
 sed -i 's/^#*ParallelDownloads.*/ParallelDownloads = 10/' /etc/pacman.conf
 pacman -Syyuu --noconfirm --needed --noprogressbar "${PACMAN_PACKAGES[@]}" \
     clang rust inetutils fmt libsrtp opus qrcodegencpp-cmake ccache glib2-devel gobject-introspection vulkan-headers boost-libs libfido2 libepoxy libva libvpx ttf-opensans
