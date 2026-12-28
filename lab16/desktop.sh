@@ -2,11 +2,45 @@
 # Inside an ephemeral Arch container, mounted at the client source root.
 set -euo pipefail
 source scripts/lib/build-linux-steps.sh
-pacman -Syu --noconfirm --needed --noprogressbar "${PACMAN_PACKAGES[@]}" clang
+# This client predates removal of the packaged WebRTC library.
+echo 'Server = https://archive.archlinux.org/repos/2026/12/08/$repo/os/$arch' > /etc/pacman.d/mirrorlist
+sed -i 's/^#*ParallelDownloads.*/ParallelDownloads = 10/' /etc/pacman.conf
+pacman -Syyuu --noconfirm --needed --noprogressbar "${PACMAN_PACKAGES[@]}" \
+    clang rust glib2-devel gobject-introspection vulkan-headers boost-libs libfido2 libepoxy libva libvpx ttf-opensans
+pacman -Scc --noconfirm
 useradd -m -o -u "$(stat -c %u .)" builder
 runuser -u builder -- bash -eu <<'BUILD'
 export HOME=/home/builder
-export CC=clang CXX=clang++
+export CC=clang CXX=clang++ CARGO_BUILD_JOBS=3 CARGO_PROFILE_RELEASE_OPT_LEVEL=1
+# Match snap/snapcraft.yaml for the two Rust libraries sharing one runtime.
+prefix="$HOME/.local"
+mkdir -p "$prefix/lib" "$prefix/include/tlottie" "$prefix/include/wallet_engine"
+fetch_part() {
+    local part=$1 url revision
+    url=$(awk -v key="$part:" '$1==key {part=1;next} part && $1=="source:" {print $2;exit}' snap/snapcraft.yaml)
+    revision=$(awk -v key="$part:" '$1==key {part=1;next} part && $1=="source-commit:" {print $2;exit}' snap/snapcraft.yaml)
+    test "${#revision}" = 40
+    git init -q "$HOME/$part"
+    git -C "$HOME/$part" fetch --depth 1 "$url" "$revision"
+    git -C "$HOME/$part" checkout -q --detach "$revision"
+}
+fetch_part patches
+fetch_part tlottie
+fetch_part wallet-engine
+git -C "$HOME/wallet-engine" apply "$HOME/patches/wallet-engine.patch"
+(
+    cd "$HOME"
+    cargo new --lib --vcs none tdesktop_rust
+    cd tdesktop_rust
+    printf 'pub use ::tlottie;\npub use ::wallet_engine;\n' >src/lib.rs
+    cargo add --path ../tlottie --features c-api
+    cargo add --path ../wallet-engine
+    cargo rustc --lib --release --crate-type staticlib --crate-type cdylib
+    objcopy --strip-debug target/release/libtdesktop_rust.a "$prefix/lib/libtdesktop_rust.a"
+    cp ../tlottie/include/tlottie.h "$prefix/include/tlottie/"
+    cargo run --manifest-path ../wallet-engine/bindgen/cpp/bindgen/Cargo.toml --locked -- \
+        --library --out-dir "$prefix/include/wallet_engine" target/release/libtdesktop_rust.so
+)
 sed -i -e '/^set(branding_/s/OwpenGram/FlyGram/g' \
     -e 's/"OwpengramDesktop"/"FlyGramLab16"/g' \
     -e 's/org.owpengram.desktop/app.flygram.lab16/g' \
