@@ -51,10 +51,19 @@ def native(root, client, host, port, public_key):
             ('DEFAULT_HOST = "57.128.193.50"', f'DEFAULT_HOST = "{host}"'),
             ('DEFAULT_PORT = 2398;', f'DEFAULT_PORT = {port};'),
             ('= "OwpenGram";', '= "FlyGram";'),
+            ("OwpenGram's own production server RSA key.", "FlyGram lab server public key."),
             ('This is a test OwpenGram server.', 'FlyGram 16.0'),
             ('s.mainDcId           = 1;', 's.mainDcId           = 2;')])
         edit(root, f+'OwpengramUpdater.java', [('return ApplicationLoader.isStandaloneBuild() && BuildVars.OWPENGRAM_BUILD > 0;', 'return false;')])
         edit(root, 'gradle.properties', [('APP_PACKAGE=com.owpengram.messenger', 'APP_PACKAGE=app.flygram.lab16')])
+        # The upstream debug variant points at a release keystore absent in a fresh clone.
+        # Let the Android Gradle plugin generate a local debug key instead.
+        edit(root, 'TMessagesProj_AppStandalone/build.gradle', [('''        debug {
+            storeFile file("../TMessagesProj/config/release.keystore")
+            storePassword RELEASE_STORE_PASSWORD
+            keyAlias RELEASE_KEY_ALIAS
+            keyPassword RELEASE_KEY_PASSWORD
+        }''', '        // Use the Android SDK debug keystore.')])
         for strings in (root/'TMessagesProj/src/main/res').glob('values*/strings.xml'):
             data = strings.read_text()
             branded = re.sub(r'(<string name="AppName(?:Beta)?">)[^<]+', r'\g<1>FlyGram', data)
@@ -73,6 +82,11 @@ def native(root, client, host, port, public_key):
             ('tr::lng_owpengram_server_official_name(tr::now)', 'u"FlyGram"_q'),
             ('tr::lng_owpengram_server_official_description(tr::now)', 'u"FlyGram 16.0"_q'),
             ('result.mainDcId = 1;', 'result.mainDcId = 2;')])
+        updater = f + 'owpengram/owpengram_updater.cpp'
+        contents = (root / updater).read_text()
+        start = contents.index('bool Enabled() {')
+        end = contents.index('\n}', start)
+        edit(root, updater, [(contents[start:end], 'bool Enabled() {\n\treturn false;')])
         edit(root, f+'core/branding.h', [
             ('"OwpenGram Desktop"', '"FlyGram Desktop"'), ('"OwpenGram"', '"FlyGram"'),
             ('"OwpengramDesktop"', '"FlyGramLab16"'), ('org.owpengram.desktop','app.flygram.lab16')])
@@ -86,7 +100,7 @@ def checkout(client, root):
     git('remote','add','origin',url)
     git('fetch','--depth=1','origin',PINS[client])
     git('checkout','--detach',PINS[client])
-    if client == 'desktop-client':
+    if client in ('android-client', 'desktop-client'):
         git('submodule','update','--init','--recursive','--depth','1')
 
 if __name__ == '__main__':

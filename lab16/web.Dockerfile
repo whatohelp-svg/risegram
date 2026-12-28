@@ -8,7 +8,7 @@ RUN pnpm install --ignore-scripts --frozen-lockfile
 RUN pnpm exec vitest run src/tests/owpengram*.test.ts --maxWorkers=2
 RUN mkdir -p /out/internal/webclient && node scripts/owpengram-web.mjs embed --server-dir /out
 # Ship exact modified sources alongside the compiled GPL client.
-RUN git ls-files -z | tar --null -T - -czf /out/internal/webclient/dist/flygram-web-source.tar.gz && cp LICENSE /out/internal/webclient/dist/COPYING.txt
+RUN git ls-files -z | tar -czf /out/internal/webclient/dist/flygram-web-source.tar.gz --null -T - && cp LICENSE /out/internal/webclient/dist/COPYING.txt
 FROM caddy:2.10.2-alpine
 COPY --from=build /out/internal/webclient/dist/ /srv/
 COPY Caddyfile /etc/caddy/Caddyfile

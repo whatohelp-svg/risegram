@@ -44,13 +44,16 @@ services:
       - native:/var/lib/telesrv
     environment:
       TELESRV_LISTEN: 0.0.0.0:2398
+      # Disable legacy signup IDs and leave @flygram available on a fresh lab database.
+      FLYGRAM_CLEAN_RELAUNCH_BOOT: "1"
+      FLYGRAM_ISOLATED_DB: flygram16_test
       TELESRV_DC: "2"
       TELESRV_ADVERTISE_IP: 127.0.0.1
       TELESRV_ADVERTISE_PORT: "2398"
-      TELESRV_PUBLIC_BASE_URL: http://127.0.0.1:8080
-      TELESRV_PUBLIC_WEB_BASE_URL: http://127.0.0.1:8080
+      TELESRV_PUBLIC_BASE_URL: http://127.0.0.1:18086
+      TELESRV_PUBLIC_WEB_BASE_URL: http://127.0.0.1:18086
       TELESRV_WEBSOCKET_ENABLE: "true"
-      TELESRV_WEBSOCKET_ALLOWED_ORIGINS: http://127.0.0.1:8080
+      TELESRV_WEBSOCKET_ALLOWED_ORIGINS: http://127.0.0.1:18086
       TELESRV_RSA_KEY: /var/lib/telesrv/server_rsa.pem
       TELESRV_RSA_IDENTITY_MODE: generated
       TELESRV_BLOB_BACKEND: localfs
@@ -70,6 +73,8 @@ services:
       TELESRV_BRAND_PRODUCT_USERNAME: flygram
       TELESRV_BRAND_ANDROID_APP_NAME: FlyGram
       TELESRV_BRAND_DESKTOP_APP_NAME: FlyGram Desktop
+      TELESRV_BRAND_WEB_A_APP_NAME: FlyGram Web
+      TELESRV_BRAND_WEB_K_APP_NAME: FlyGram Web
       TELESRV_BRAND_PREMIUM_NAME: FlyGram Premium
       TELESRV_BRAND_STARS_NAME: FlyStars
   web:
@@ -77,9 +82,37 @@ services:
       context: .
       dockerfile: web.Dockerfile
     ports:
-      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:18086:18086"
     networks: [front]
     depends_on: [mtproto]
+  gifts:
+    image: python:3.12-alpine
+    network_mode: service:mtproto
+    depends_on: [mtproto]
+    environment:
+      LAB_ADMIN_TOKEN: ${LAB_ADMIN_TOKEN:?run init.py}
+    volumes:
+      - ./seed.py:/lab/lab16/seed.py:ro
+      - ../gift_catalog.py:/lab/gift_catalog.py:ro
+      - ../data/standard:/lab/data/standard:ro
+    command: ["python", "-B", "/lab/lab16/seed.py"]
+  check:
+    profiles: [check]
+    build:
+      context: ..
+      dockerfile: server/Dockerfile.mtproto
+      target: build-base
+    network_mode: service:mtproto
+    depends_on: [mtproto]
+    volumes:
+      - ./out/server.pub.pem:/run/lab.pub:ro
+      - ./lab_history_test.go:/src/internal/loadharness/lab_history_test.go:ro
+    environment:
+      LAB_CODE: ${LAB_CODE:?run init.py}
+      LAB_KEY: /run/lab.pub
+      GOMAXPROCS: "2"
+      CGO_ENABLED: "0"
+    command: ["go", "test", "-vet=off", "-gcflags=github.com/iamxvbaba/td/tg=-N -l -dwarf=false", "-count=1", "-v", "-run", "^TestFlyGramLabHistory$$", "./internal/loadharness"]
 networks:
   state:
     internal: true
