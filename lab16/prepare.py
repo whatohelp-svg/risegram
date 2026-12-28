@@ -56,6 +56,10 @@ def native(root, client, host, port, public_key):
             ('s.mainDcId           = 1;', 's.mainDcId           = 2;')])
         edit(root, f+'OwpengramUpdater.java', [('return ApplicationLoader.isStandaloneBuild() && BuildVars.OWPENGRAM_BUILD > 0;', 'return false;')])
         edit(root, 'gradle.properties', [('APP_PACKAGE=com.owpengram.messenger', 'APP_PACKAGE=app.flygram.lab16')])
+        from android_brand import apply
+        apply(root)
+        edit(root, 'TMessagesProj_AppStandalone/build.gradle', [
+            ('versionName APP_VERSION_NAME', 'versionName "16.0-lab"')])
         # The upstream debug variant points at a release keystore absent in a fresh clone.
         # Let the Android Gradle plugin generate a local debug key instead.
         edit(root, 'TMessagesProj_AppStandalone/build.gradle', [('''        debug {

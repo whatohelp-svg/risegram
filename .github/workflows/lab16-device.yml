@@ -1,8 +1,6 @@
 name: FlyGram 16 Lab APK launch
 on:
-  push:
-    branches: [codex/flygram-16-lab]
-    paths: ['.github/workflows/lab16-device.yml']
+  workflow_call:
 permissions:
   actions: read
   contents: read
@@ -11,13 +9,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     steps:
-      - name: Fetch the tested ARM64 package
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: FlyGram-16-Lab-Android-arm64
+      - name: Verify test build
         run: |
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18023694493/zip" > apk.zip
-          unzip -p apk.zip FlyGram-16-Lab-arm64.apk > client.apk
-          echo 'af5d956721e87ad84e091b17b09a4dd5ecbfa63e0955df85faf905726d4f431b  client.apk' | sha256sum -c
+          sha256sum --check SHA256SUMS
+          cp FlyGram-16-Lab-arm64.apk client.apk
       - name: Install and launch on a disposable offline Android emulator
         run: |
           set -eu

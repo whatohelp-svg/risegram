@@ -2,9 +2,10 @@ name: FlyGram 16 Lab Android ARM64
 on:
   push:
     branches: [codex/flygram-16-lab]
-    paths: ['.github/workflows/lab16-android.yml', 'lab16/lab-public.pem', 'lab16/android.sh']
+    paths: ['.github/workflows/lab16-android.yml', 'lab16/lab-public.pem', 'lab16/android.sh', 'lab16/android_brand.py', 'lab16/flygram_launcher_*']
 permissions:
   contents: read
+  actions: read
 jobs:
   apk:
     runs-on: ubuntu-24.04
@@ -31,3 +32,6 @@ jobs:
           path: client16/artifact/
           if-no-files-found: error
           retention-days: 14
+  test:
+    needs: apk
+    uses: ./.github/workflows/lab16-device.yml
