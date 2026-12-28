@@ -41,7 +41,8 @@ jobs:
           adb shell getprop ro.product.cpu.abilist
           adb install client.apk
           adb logcat -c
-          adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p app.flygram.lab16
+          adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER app.flygram.lab16
+          adb shell monkey -p app.flygram.lab16 -c android.intent.category.LAUNCHER 1 || adb shell am start -W -n app.flygram.lab16/org.telegram.messenger.DefaultIcon
           sleep 20
           adb exec-out screencap -p > launch.png
           adb logcat -b crash -d | tail -55
