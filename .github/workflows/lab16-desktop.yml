@@ -1,0 +1,26 @@
+name: FlyGram 16 Lab Desktop Linux
+on:
+  push:
+    branches: [codex/flygram-16-lab]
+    paths: ['.github/workflows/lab16-desktop.yml', 'lab16/lab-public.pem', 'lab16/desktop.sh']
+permissions:
+  contents: read
+jobs:
+  desktop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 210
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare pinned Desktop client
+        run: python3 lab16/prepare.py desktop-client desktop16 --ip 127.0.0.1 --key lab16/lab-public.pem
+      - name: Compile and check Linux x86-64 binary on Arch
+        run: |
+          docker run --rm -v "$PWD/desktop16:/src" -v "$PWD/lab16/desktop.sh:/build.sh:ro" -w /src archlinux:base bash /build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FlyGram-16-Lab-Linux-x86_64
+          path: desktop16/artifact/
+          if-no-files-found: error
+          retention-days: 14
