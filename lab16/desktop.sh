@@ -6,7 +6,7 @@ source scripts/lib/build-linux-steps.sh
 echo 'Server = https://archive.archlinux.org/repos/2026/12/08/$repo/os/$arch' > /etc/pacman.d/mirrorlist
 sed -i 's/^#*ParallelDownloads.*/ParallelDownloads = 10/' /etc/pacman.conf
 pacman -Syyuu --noconfirm --needed --noprogressbar "${PACMAN_PACKAGES[@]}" \
-    clang rust glib2-devel gobject-introspection vulkan-headers boost-libs libfido2 libepoxy libva libvpx ttf-opensans
+    clang rust inetutils fmt glib2-devel gobject-introspection vulkan-headers boost-libs libfido2 libepoxy libva libvpx ttf-opensans
 pacman -Scc --noconfirm
 useradd -m -o -u "$(stat -c %u .)" builder
 runuser -u builder -- bash -eu <<'BUILD'
@@ -47,6 +47,9 @@ sed -i 's/"=1.0.229"/"=1.0.230"/' "$HOME/wallet-engine/Cargo.toml"
 )
 touch "$prefix/.rust-ready"
 fi
+for file in lib/xdg/org.owpengram.desktop.*; do
+    sed 's/org\.owpengram\.desktop/app.flygram.lab16/g;s/OwpenGram/FlyGramLab16/g' "$file" > "lib/xdg/app.flygram.lab16.${file#lib/xdg/org.owpengram.desktop.}"
+done
 sed -i -e '/^set(branding_/s/OwpenGram/FlyGram/g' \
     -e 's/"OwpengramDesktop"/"FlyGramLab16"/g' \
     -e 's/org.owpengram.desktop/app.flygram.lab16/g' \
@@ -55,11 +58,12 @@ sed -i -e '/^set(branding_/s/OwpenGram/FlyGram/g' \
 sed -i 's/-j"$(nproc)"/-j3/g; /-DDESKTOP_APP_USE_PACKAGED=ON/a\        "-DCMAKE_CXX_FLAGS_RELEASE=-O1 -DNDEBUG"' scripts/lib/build-linux-steps.sh
 bash scripts/build-linux.sh --release --no-monitor
 mkdir -p artifact
-test -x out/FlyGramLab16
-ldd out/FlyGramLab16 >artifact/libraries.txt
+binary=$(find out -type f -name FlyGramLab16 -executable -print -quit)
+test -x "$binary"
+ldd "$binary" >artifact/libraries.txt
 if grep -F 'not found' artifact/libraries.txt; then exit 1; fi
 pacman -Q >artifact/packages.txt
-tar -czf artifact/FlyGram-16-Lab-Linux-x86_64.tar.gz -C out FlyGramLab16
+tar -czf artifact/FlyGram-16-Lab-Linux-x86_64.tar.gz -C "$(dirname "$binary")" FlyGramLab16
 cd artifact
 sha256sum *.tar.gz | tee SHA256SUMS
 BUILD
