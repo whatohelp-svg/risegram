@@ -24,11 +24,11 @@ replace(main, '''if os.Getenv("FLYGRAM_CLEAN_RELAUNCH_BOOT") == "1" {
                 owner := os.Getenv("FLYGRAM_NATIVE_OWNER_ID")
                 if owner == "" { return nil,nil }
                 rows,err:=pool.Query(ctx,`SELECT username,id,megagroup FROM channels
-                    WHERE current_database()='flygram_fresh' AND creator_user_id::text=$1
+                    WHERE $2::boolean AND creator_user_id::text=$1
                     AND NOT deleted AND NOT join_request AND
                     ((id=1 AND username='flygram' AND broadcast AND NOT megagroup)
                      OR (id=2 AND username='group' AND megagroup AND NOT broadcast))
-                    ORDER BY id`,owner)
+                    ORDER BY id`,owner,postgres.FlyGramFreshPool(pool))
                 if err!=nil {return nil,err}
                 defer rows.Close()
                 var pins []rpc.SignupChannel
@@ -54,5 +54,3 @@ if err != nil { return err }
 defer releaseLedger()
 cfg.PostgresDSN = ledger
 migrationStatus, err := postgres.MigrateAndStatus(cfg.PostgresDSN)''')
-replace("internal/store/postgres/postgres_connection_admission.go", 'c.capacity = capacity',
-        'applyLedgerBudget(&capacity, c.dsn)\n\tc.capacity = capacity')

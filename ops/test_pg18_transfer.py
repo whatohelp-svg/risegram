@@ -24,7 +24,7 @@ class GuardTests(unittest.TestCase):
             params("host=ep-test-pooler.example.neon.tech dbname=flygram_fresh",False)
         ok=params(uri,True)
         self.assertEqual(ok["sslmode"], "verify-full")
-        self.assertEqual(ok["dbname"], "flygram_fresh")
+        self.assertEqual(ok["dbname"], "defaultdb")
         del os.environ['FLYGRAM_AIVEN_CA']
         with self.assertRaises(Stop):
             params(uri, True)

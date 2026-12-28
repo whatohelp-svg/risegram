@@ -41,6 +41,6 @@ def destination(uri):
         raise RuntimeError("Changed Aiven CA, restart required")
     if not path.exists():
         path.write_text(ca)
-    cfg.update(dbname="flygram_fresh", sslmode="verify-full", sslrootcert=str(path),
+    cfg.update(sslmode="verify-full", sslrootcert=str(path),
                gssencmode="disable")
     return cfg

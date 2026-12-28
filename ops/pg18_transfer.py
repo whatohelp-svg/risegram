@@ -234,10 +234,10 @@ def probe(src,dst,key):
     return n
 
 
-def inactive(db):
+def inactive(db, verifier_pid=0):
     db.execute("SELECT pg_stat_clear_snapshot()")
     return scalar(db,"""SELECT NOT EXISTS(SELECT FROM pg_stat_activity
-          WHERE datname=current_database() AND pid<>pg_backend_pid() AND backend_type='client backend')""")
+          WHERE datname=current_database() AND pid<>pg_backend_pid() AND pid<>%s AND backend_type='client backend')""", (verifier_pid,))
 
 
 def migrate(src,dst,cfg,cap,local=False,rollback=False,meter=None):
@@ -246,10 +246,20 @@ def migrate(src,dst,cfg,cap,local=False,rollback=False,meter=None):
     for db in (src,dst):
         configure(db)
         require(db.info.server_version//10000==18,'PostgreSQL 18 required')
-    require(not inventory(dst) and not sequences(dst) and
-            not scalar(dst,"SELECT EXISTS(SELECT FROM pg_class WHERE relnamespace='public'::regnamespace AND relkind IN ('m','p','f'))") and
-            not scalar(dst,"SELECT EXISTS(SELECT FROM pg_namespace WHERE nspname='flygram_relaunch')"),
-            'Target must be empty')
+    # defaultdb is supplied by the provider. Reject existing application objects
+    # even outside the two schemas copied by this utility.
+    require(scalar(dst, """SELECT NOT EXISTS (
+        SELECT FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+        WHERE n.nspname NOT LIKE 'pg_%' AND n.nspname <> 'information_schema'
+        AND c.relkind IN ('r','p','f','v','m','S')
+        AND NOT EXISTS (SELECT FROM pg_depend d WHERE d.classid='pg_class'::regclass
+          AND d.objid=c.oid AND d.deptype='e'))
+        AND NOT EXISTS (SELECT FROM pg_namespace WHERE nspname='flygram_relaunch')
+        AND NOT EXISTS (SELECT FROM pg_largeobject_metadata)
+        AND NOT EXISTS (SELECT FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+           WHERE n.nspname NOT LIKE 'pg_%' AND n.nspname <> 'information_schema'
+           AND NOT EXISTS (SELECT FROM pg_depend d WHERE d.classid='pg_proc'::regclass
+           AND d.objid=p.oid AND d.deptype='e'))"""),'Target must be empty')
     require(scalar(dst,"SELECT pg_try_advisory_xact_lock(7314914840179)"),'Transfer already running')
     require(inactive(src) and inactive(dst), 'Other clients present; keep all writers stopped')
     tables = inventory(src)
@@ -261,8 +271,8 @@ def migrate(src,dst,cfg,cap,local=False,rollback=False,meter=None):
         require(scalar(src, """SELECT EXISTS(SELECT FROM flygram_relaunch.realm WHERE singleton
                     AND encode(sha256(convert_to(generation,'UTF8')),'hex')=%s)""",
                     (os.environ['FLYGRAM_AIVEN_REALM_SHA256'],)), 'Source realm mismatch')
-        require(scalar(dst,"""SELECT current_database()='flygram_fresh'
-            AND current_setting('max_connections')::int=15
+        require(scalar(dst,"""SELECT current_database()='defaultdb'
+            AND current_setting('max_connections')::int=20
             AND current_setting('superuser_reserved_connections')::int=3
             AND current_setting('reserved_connections')::int=0"""), 'Unexpected slot budget')
         require(scalar(src,"SELECT count(*) FROM pg_largeobject_metadata")==0,'Large objects require separate handling')
@@ -312,15 +322,19 @@ def migrate(src,dst,cfg,cap,local=False,rollback=False,meter=None):
     require(inactive(src) and inactive(dst),'Concurrent client connected')
     require(all(fingerprint(dst,t)==v for t,v in checks.items()),'Final row mismatch')
     require(scalar(dst,'SELECT pg_database_size(current_database())')<800_000_000,'Insufficient disk reserve')
+    verifier_pid = 0
     if not local:
         # Recheck in a new transaction. A repeatable read alone cannot detect short-lived writers.
         with psycopg.connect(**cfg) as final:
             final.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
             configure(final)
+            # PostgreSQL can briefly retain the closing read-only backend in pg_stat_activity.
+            # Whitelist only our verifier. All unrelated clients still abort the copy.
+            verifier_pid = scalar(final, "SELECT pg_backend_pid()")
             require(inventory(final)==tables and structure(final)==schema and sequences(final)==start,
                     'Source metadata changed during transfer')
             require(all(fingerprint(final,t)==v for t,v in checks.items()), 'Source data changed')
-    require(inactive(src) and inactive(dst),'Client reconnected during final verification')
+    require(inactive(src, verifier_pid) and inactive(dst),'Client reconnected during final verification')
     if meter:
         print('Measured total ingress',meter.check(1_000_000),flush=True)
     if rollback:

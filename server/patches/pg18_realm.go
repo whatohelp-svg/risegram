@@ -12,19 +12,22 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 var verifiedLedger atomic.Pointer[[32]byte]
 
-func applyLedgerBudget(c *postgresConnectionCapacity, dsn string) {
-	pin := verifiedLedger.Load()
-	if pin != nil && *pin == sha256.Sum256([]byte(dsn)) && c.maxConnections == 15 &&
-		c.superuserReserved == 3 && c.serverReserved == 0 {
-		// Seven admitted sessions including the controller. Leave two for the bot
-		// and three for monitoring and maintenance, plus server reservations.
-		c.operatorReserved = 5
-		c.applicationSlots = 7
+// Gate clean-generation startup on the same DSN verified before migrations.
+func FlyGramFreshPool(pool *pgxpool.Pool) bool {
+	if pool == nil || os.Getenv("FLYGRAM_CLEAN_RELAUNCH_BOOT") != "1" {
+		return false
 	}
+	cfg := pool.Config().ConnConfig
+	pin := verifiedLedger.Load()
+	if pin == nil {
+		return cfg.Database == "flygram_fresh" && os.Getenv("FLYGRAM_AIVEN_REALM_SHA256") == ""
+	}
+	return cfg.Database == "defaultdb" && *pin == sha256.Sum256([]byte(cfg.ConnString()))
 }
 
 // Resolve only an explicit migration override. Keep the legacy DSN for rollback.
@@ -35,6 +38,10 @@ func FlyGramLedger(ctx context.Context, legacy string, min, max int) (string, fu
 	pin := os.Getenv("FLYGRAM_AIVEN_ENDPOINT_SHA256")
 	ca := os.Getenv("FLYGRAM_AIVEN_CA")
 	if raw == "" && expected == "" && pin == "" && ca == "" {
+		original, e := pgx.ParseConfig(legacy)
+		if e != nil || original.Database == "defaultdb" {
+			return "", noop, errors.New("missing verified destination settings")
+		}
 		return legacy, noop, nil
 	}
 	fail := errors.New("invalid FlyGram migration endpoint or pool")
@@ -69,13 +76,13 @@ func FlyGramLedger(ctx context.Context, legacy string, min, max int) (string, fu
 		cleanup()
 		return "", noop, fail
 	}
-	u.Path = "/flygram_fresh"
+
 	q.Set("sslmode", "verify-full")
 	q.Set("sslrootcert", f.Name())
 	u.RawQuery = q.Encode()
 	dsn := u.String()
 	cfg, err := pgx.ParseConfig(dsn)
-	if err != nil || cfg.Host != u.Hostname() || cfg.Database != "flygram_fresh" || len(cfg.Fallbacks) > 0 ||
+	if err != nil || cfg.Host != u.Hostname() || cfg.Database != "defaultdb" || len(cfg.Fallbacks) > 0 ||
 		cfg.TLSConfig == nil || cfg.TLSConfig.InsecureSkipVerify || cfg.TLSConfig.ServerName != cfg.Host {
 		cleanup()
 		return "", noop, fail
@@ -89,8 +96,8 @@ func FlyGramLedger(ctx context.Context, legacy string, min, max int) (string, fu
 	}
 	defer db.Close(ctx)
 	var ok bool
-	err = db.QueryRow(ctx, `SELECT current_database()='flygram_fresh'
- AND current_setting('max_connections')::int=15
+	err = db.QueryRow(ctx, `SELECT current_database()='defaultdb'
+ AND current_setting('max_connections')::int=20
  AND current_setting('superuser_reserved_connections')::int=3
  AND current_setting('reserved_connections')::int=0
  AND EXISTS(SELECT FROM flygram_relaunch.realm

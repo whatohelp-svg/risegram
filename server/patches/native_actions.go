@@ -52,7 +52,7 @@ func InitFly145(ctx context.Context, p *pgxpool.Pool, payments bool) {
 		return
 	}
 	name := p.Config().ConnConfig.Database
-	if name == "flygram_fresh" && os.Getenv("FLYGRAM_CLEAN_RELAUNCH_BOOT") == "1" {
+	if postgres.FlyGramFreshPool(p) {
 		if _, err := p.Exec(ctx, postgres.WinterDDL); err != nil {
 			panic("FlyGram winter schema unavailable")
 		}
