@@ -1,0 +1,10 @@
+FROM postgres:18.7-trixie
+RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-venv ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && python3 -m venv /opt/transfer \
+    && /opt/transfer/bin/pip install --no-cache-dir 'psycopg[binary]==3.3.11'
+COPY ops/flygram_destination.py /opt/transfer/flygram_destination.py
+COPY ops/pg18_transfer.py /opt/transfer/run.py
+USER postgres
+ENTRYPOINT ["/opt/transfer/bin/python", "-B", "-u", "/opt/transfer/run.py"]
+CMD []

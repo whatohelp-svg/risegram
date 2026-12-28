@@ -48,3 +48,11 @@ replace(account, 'import (', 'import (\n "os"')
 replace(account, 'if len(digits) >= MinCollectiblePhoneLength &&', 'if len(digits) >= MinLoginPhoneDigits &&')
 replace(account, 'digits := PhoneDigits(phone)\n\tif digits == "" {', '''digits := PhoneDigits(phone)
 	if len(digits) < MinLoginPhoneDigits || (len(digits) > 15 && os.Getenv("FLYGRAM_CLEAN_RELAUNCH_BOOT") == "1") {''')
+
+replace(main, 'migrationStatus, err := postgres.MigrateAndStatus(cfg.PostgresDSN)', '''ledger, releaseLedger, err := postgres.FlyGramLedger(ctx, cfg.PostgresDSN, cfg.PostgresMinConns, cfg.PostgresMaxConns)
+if err != nil { return err }
+defer releaseLedger()
+cfg.PostgresDSN = ledger
+migrationStatus, err := postgres.MigrateAndStatus(cfg.PostgresDSN)''')
+replace("internal/store/postgres/postgres_connection_admission.go", 'c.capacity = capacity',
+        'applyLedgerBudget(&capacity, c.dsn)\n\tc.capacity = capacity')
