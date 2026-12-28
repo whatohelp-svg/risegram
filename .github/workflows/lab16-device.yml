@@ -1,0 +1,55 @@
+name: FlyGram 16 Lab APK launch
+on:
+  push:
+    branches: [codex/flygram-16-lab]
+    paths: ['.github/workflows/lab16-device.yml']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  launch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    steps:
+      - name: Fetch the tested ARM64 package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18023694493/zip" > apk.zip
+          unzip -p apk.zip FlyGram-16-Lab-arm64.apk > client.apk
+          echo 'af5d956721e87ad84e091b17b09a4dd5ecbfa63e0955df85faf905726d4f431b  client.apk' | sha256sum -c
+      - name: Install and launch on a disposable offline Android emulator
+        run: |
+          set -eu
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          sudo chmod 666 /dev/kvm
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+          image='system-images;android-34;google_apis;x86_64'
+          "$sdk/sdkmanager" "emulator" "platform-tools" "$image" > /tmp/sdk.log
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$sdk/avdmanager" create avd --force --name lab16 --package "$image"
+          adb start-server
+          "$ANDROID_HOME/emulator/emulator" -avd lab16 -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect -memory 4096 > /tmp/boot.log 2>&1 &
+          timeout 120 adb wait-for-device || { tail -50 /tmp/boot.log; exit 1; }
+          timeout 240 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 3; done'
+          adb shell cmd connectivity airplane-mode enable
+          adb shell svc wifi disable
+          adb shell svc data disable
+          adb shell svc power stayon true
+          adb shell input keyevent 82
+          adb shell getprop ro.product.cpu.abilist
+          adb install client.apk
+          adb logcat -c
+          adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p app.flygram.lab16
+          sleep 20
+          adb exec-out screencap -p > launch.png
+          adb logcat -b crash -d | tail -55
+          adb shell pidof app.flygram.lab16
+          adb shell dumpsys activity activities | grep -E '(mResumedActivity|topResumedActivity).*app.flygram.lab16'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: FlyGram-16-Lab-launch
+          path: launch.png
+          retention-days: 7
