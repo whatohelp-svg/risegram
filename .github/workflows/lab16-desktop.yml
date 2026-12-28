@@ -20,6 +20,11 @@ jobs:
         with:
           path: desktop16/.ci-prefix
           key: flygram16-linux-x64-20261208-893db4e6-v1
+      - uses: actions/cache/restore@v4
+        with:
+          path: desktop16/.ci-objects
+          key: compile-16-arch-${{ github.run_id }}
+          restore-keys: compile-16-arch-
       - name: Compile and check Linux x86-64 binary on Arch
         run: |
           docker run --rm -v "$PWD/desktop16:/src" -v "$PWD/lab16/desktop.sh:/build.sh:ro" -w /src archlinux:base bash /build.sh
@@ -28,6 +33,11 @@ jobs:
         with:
           path: desktop16/.ci-prefix
           key: flygram16-linux-x64-20261208-893db4e6-v1
+      - uses: actions/cache/save@v4
+        if: failure()
+        with:
+          path: desktop16/.ci-objects
+          key: compile-16-arch-${{ github.run_id }}
       - uses: actions/upload-artifact@v4
         with:
           name: FlyGram-16-Lab-Linux-x86_64

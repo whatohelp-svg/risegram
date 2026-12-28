@@ -6,11 +6,14 @@ source scripts/lib/build-linux-steps.sh
 echo 'Server = https://archive.archlinux.org/repos/2026/12/08/$repo/os/$arch' > /etc/pacman.d/mirrorlist
 sed -i 's/^#*ParallelDownloads.*/ParallelDownloads = 10/' /etc/pacman.conf
 pacman -Syyuu --noconfirm --needed --noprogressbar "${PACMAN_PACKAGES[@]}" \
-    clang rust inetutils fmt glib2-devel gobject-introspection vulkan-headers boost-libs libfido2 libepoxy libva libvpx ttf-opensans
+    clang rust inetutils fmt libsrtp opus qrcodegencpp-cmake ccache glib2-devel gobject-introspection vulkan-headers boost-libs libfido2 libepoxy libva libvpx ttf-opensans
 pacman -Scc --noconfirm
 useradd -m -o -u "$(stat -c %u .)" builder
 runuser -u builder -- bash -eu <<'BUILD'
 export HOME=/home/builder
+export CCACHE_DIR="$PWD/.ci-objects" CCACHE_MAXSIZE=2G
+export CCACHE_SLOPPINESS=pch_defines,time_macros
+export CMAKE_CXX_COMPILER_LAUNCHER=ccache CMAKE_C_COMPILER_LAUNCHER=ccache
 export CC=clang CXX=clang++ CARGO_BUILD_JOBS=3 CARGO_PROFILE_RELEASE_OPT_LEVEL=1
 # Match snap/snapcraft.yaml for the two Rust libraries sharing one runtime.
 prefix="$PWD/.ci-prefix"
