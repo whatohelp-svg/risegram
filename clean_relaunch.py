@@ -74,8 +74,8 @@ def check_migrated_realm(settings: dict) -> None:
         raise RuntimeError('Unverified FlyGram ledger configuration')
     try:
         with psycopg.connect(**settings, connect_timeout=8, options='-c default_transaction_read_only=on') as db:
-            ok = db.execute("""SELECT current_database()='flygram_fresh'
-                AND current_setting('max_connections')::int=15
+            ok = db.execute("""SELECT current_database()='defaultdb'
+                AND current_setting('max_connections')::int=20
                 AND current_setting('superuser_reserved_connections')::int=3
                 AND current_setting('reserved_connections')::int=0
                 AND EXISTS(SELECT FROM flygram_relaunch.realm WHERE singleton

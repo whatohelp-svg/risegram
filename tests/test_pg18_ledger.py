@@ -35,7 +35,7 @@ class TestEndpoint(unittest.TestCase):
         db.execute.return_value.fetchone.return_value=(True,)
         validate()
         self.assertIn("sslmode=verify-full", os.environ["RISEGRAM_LEDGER_DSN"])
-        self.assertEqual(dial.call_args.kwargs['dbname'], "flygram_fresh")
+        self.assertEqual(dial.call_args.kwargs['dbname'], "defaultdb")
 
 
 class TestBound(unittest.IsolatedAsyncioTestCase):

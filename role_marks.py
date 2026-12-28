@@ -139,9 +139,17 @@ async def provision():
     if not config.MTPROTO_ADMIN_API_TOKEN:
         return
     async with economy.transaction() as conn:
-        if fresh and not await (await conn.execute(
-                "SELECT 1 WHERE current_database()='flygram_fresh'")).fetchone():
-            raise ValueError("Unexpected role database")
+        if fresh:
+            import os
+            expected = os.getenv("FLYGRAM_AIVEN_REALM_SHA256", "")
+            if expected:
+                ok = await (await conn.execute("""SELECT 1 FROM flygram_relaunch.realm WHERE singleton
+                    AND current_database()='defaultdb' AND encode(sha256(convert_to(generation,'UTF8')),'hex')=%s""",
+                    (expected,))).fetchone()
+            else:
+                ok = await (await conn.execute("SELECT 1 WHERE current_database()='flygram_fresh'")).fetchone()
+            if not ok:
+                raise ValueError("Unexpected role database")
         owner=await (await conn.execute("""SELECT u.id FROM users u JOIN peer_usernames p ON p.peer_id=u.id
             AND p.peer_type='user' WHERE u.id=%s AND p.username_lower='owner' AND p.active AND NOT u.is_bot AND u.deleted_at IS NULL""",(OWNER,))).fetchone()
         if not owner:
