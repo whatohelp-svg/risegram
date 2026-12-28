@@ -9,6 +9,7 @@ import os
 import re
 import time
 from aiohttp import ClientSession, ClientTimeout
+import ledger_connection
 import psycopg
 from psycopg.rows import dict_row
 
@@ -89,7 +90,7 @@ async def validate_chat_owner(uid: int, kind: str, chat_ref: str) -> dict:
     numeric = raw.isdecimal() and raw != "0"
     if not numeric:
         name = ensure_name(raw)
-    async with await psycopg.AsyncConnection.connect(
+    async with ledger_connection.connect(
         os.environ["RISEGRAM_LEDGER_DSN"], connect_timeout=8, row_factory=dict_row
     ) as conn:
         await conn.execute("SET TRANSACTION READ ONLY")
@@ -124,7 +125,7 @@ async def check_chat_username(name: str) -> str:
     name = ensure_name(name)
     if config.is_reserved_username(name):
         raise NativePurchaseError("Служебные имена не продаются")
-    async with await psycopg.AsyncConnection.connect(
+    async with ledger_connection.connect(
         os.environ["RISEGRAM_LEDGER_DSN"], connect_timeout=8, row_factory=dict_row
     ) as conn:
         await conn.execute("SET TRANSACTION READ ONLY")
@@ -182,7 +183,7 @@ async def issue_profile_club(uid: int, charge: str) -> dict:
     issuer = await db.get_meta("native_issuer:risegramclub")
     if not issuer or not str(issuer).isdigit():
         raise NativePurchaseError("FlyGram Club ещё не настроен на сервере")
-    async with await psycopg.AsyncConnection.connect(
+    async with ledger_connection.connect(
         os.environ["RISEGRAM_LEDGER_DSN"], connect_timeout=8, row_factory=dict_row
     ) as conn:
         await conn.execute("SET TRANSACTION READ ONLY")
@@ -210,7 +211,7 @@ async def change_risk_label(target: str, kind: str, label: str,
     from nft_username_admin import resolve_target
     peer = await resolve_target(kind, target)
     table = "users" if kind == "user" else "channels"
-    async with await psycopg.AsyncConnection.connect(
+    async with ledger_connection.connect(
         os.environ["RISEGRAM_LEDGER_DSN"], connect_timeout=8, row_factory=dict_row
     ) as conn:
         await conn.execute("SET TRANSACTION READ ONLY")

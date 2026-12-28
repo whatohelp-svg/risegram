@@ -16,6 +16,7 @@ import re
 import secrets
 from datetime import datetime, timezone
 
+import ledger_connection
 import psycopg
 from psycopg.rows import dict_row
 from aiohttp import web
@@ -115,7 +116,7 @@ async def h_appeal_post(request: web.Request) -> web.Response:
     if any(ord(ch) < 32 and ch not in "\n\t" for ch in message):
         return _page("Неверный текст", "<p>Уберите управляющие символы</p>", 400)
     try:
-        async with await psycopg.AsyncConnection.connect(
+        async with ledger_connection.connect(
             _dsn(), connect_timeout=8, row_factory=dict_row
         ) as conn:
             async with conn.transaction():
@@ -165,7 +166,7 @@ async def h_appeal_post(request: web.Request) -> web.Response:
 async def sync_once() -> int:
     """Give existing and new frozen accounts private HTTPS appeal URLs."""
     updates = 0
-    async with await psycopg.AsyncConnection.connect(
+    async with ledger_connection.connect(
         _dsn(), connect_timeout=8, row_factory=dict_row
     ) as conn:
         await conn.execute("""

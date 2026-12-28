@@ -73,6 +73,7 @@ if __name__ == "__main__":
             # Idempotent native bot creation, no secrets in logs or source.
             import config
             import database as db
+            import ledger_connection
             import psycopg
             from psycopg.rows import dict_row
             from aiohttp import ClientSession, ClientTimeout
@@ -82,7 +83,7 @@ if __name__ == "__main__":
                 await db.ensure_owner()
                 # Group bots belong to the verified native project owner,
                 # not the separately linked support account in the bot DB.
-                async with await psycopg.AsyncConnection.connect(recovery.ledger_dsn(), row_factory=dict_row, connect_timeout=5) as conn:
+                async with ledger_connection.connect(recovery.ledger_dsn(), row_factory=dict_row, connect_timeout=5) as conn:
                     peer = await (await conn.execute("""SELECT u.id FROM users u JOIN peer_usernames p
                       ON p.peer_id=u.id AND p.peer_type='user'
                       WHERE u.id=%s AND p.username_lower='owner' AND p.active
@@ -94,7 +95,7 @@ if __name__ == "__main__":
                 async with ClientSession(headers={"Authorization": "Bearer " + config.MTPROTO_ADMIN_API_TOKEN},
                                          timeout=ClientTimeout(total=15)) as session:
                     for username, name in (("TypeVirtBot","TypeVirt"),("RiseIrisBot","FlyIris")):
-                        async with await psycopg.AsyncConnection.connect(recovery.ledger_dsn(), row_factory=dict_row, connect_timeout=5) as conn:
+                        async with ledger_connection.connect(recovery.ledger_dsn(), row_factory=dict_row, connect_timeout=5) as conn:
                             row = await (await conn.execute("""SELECT u.id,u.is_bot,b.owner_user_id
                               FROM users u LEFT JOIN bots b ON b.bot_user_id=u.id
                               WHERE lower(u.username)=%s AND u.deleted_at IS NULL""",(username.lower(),))).fetchone()

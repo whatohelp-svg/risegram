@@ -5,6 +5,7 @@ from decimal import Decimal
 import time
 import uuid
 
+import ledger_connection
 import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
@@ -19,7 +20,7 @@ class WalletError(ValueError):
 
 @asynccontextmanager
 async def transaction():
-    async with await psycopg.AsyncConnection.connect(os.environ["RISEGRAM_LEDGER_DSN"], row_factory=dict_row,
+    async with ledger_connection.connect(os.environ["RISEGRAM_LEDGER_DSN"], row_factory=dict_row,
                                                      connect_timeout=8, client_encoding="UTF8") as conn:
         yield conn
 

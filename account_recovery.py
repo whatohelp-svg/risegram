@@ -12,6 +12,7 @@ import logging
 import os
 from datetime import datetime, timedelta, timezone
 
+import ledger_connection
 import psycopg
 from psycopg.rows import dict_row
 from aiohttp import ClientSession, ClientTimeout
@@ -57,7 +58,7 @@ def ledger_dsn() -> str:
 
 async def native_info(phone: str) -> dict | None:
     """Resolve exact current phone, not a username or recycled alias."""
-    async with await psycopg.AsyncConnection.connect(
+    async with ledger_connection.connect(
         ledger_dsn(), connect_timeout=8, row_factory=dict_row
     ) as conn:
         await conn.execute("SET TRANSACTION READ ONLY")
@@ -75,7 +76,7 @@ async def native_info(phone: str) -> dict | None:
 async def native_pending(user_id: int) -> dict | None:
     if user_id <= 0:
         return None
-    async with await psycopg.AsyncConnection.connect(
+    async with ledger_connection.connect(
         ledger_dsn(), connect_timeout=8, row_factory=dict_row
     ) as conn:
         await conn.execute("SET TRANSACTION READ ONLY")
@@ -89,7 +90,7 @@ async def native_pending(user_id: int) -> dict | None:
 async def native_flags(user_id: int) -> dict | None:
     if user_id <= 0:
         return None
-    async with await psycopg.AsyncConnection.connect(
+    async with ledger_connection.connect(
         ledger_dsn(), connect_timeout=8, row_factory=dict_row
     ) as conn:
         await conn.execute("SET TRANSACTION READ ONLY")
@@ -100,7 +101,7 @@ async def native_flags(user_id: int) -> dict | None:
 
 
 async def native_by_id(user_id: int) -> dict | None:
-    async with await psycopg.AsyncConnection.connect(
+    async with ledger_connection.connect(
         ledger_dsn(), connect_timeout=8, row_factory=dict_row
     ) as conn:
         await conn.execute("SET TRANSACTION READ ONLY")
@@ -276,7 +277,7 @@ async def _cancel_native_pending(user_id: int, actor: int) -> bool:
     uses the authenticated admin API for session revocation instead of raw
     deleting auth tables. Never expose hashes or tokens to the bot UI.
     """
-    async with await psycopg.AsyncConnection.connect(
+    async with ledger_connection.connect(
         ledger_dsn(), connect_timeout=8, row_factory=dict_row
     ) as conn:
         await conn.execute("SET TRANSACTION READ ONLY")
@@ -295,7 +296,7 @@ async def _cancel_native_pending(user_id: int, actor: int) -> bool:
         await native_action("revoke-sessions",
                             "rg-admin-restore-requester-" + str(row["id"]),
                             actor, {"user_id": user_id, "hash": int(row["auth_hash"])})
-    async with await psycopg.AsyncConnection.connect(
+    async with ledger_connection.connect(
         ledger_dsn(), connect_timeout=8, row_factory=dict_row
     ) as conn:
         async with conn.transaction():

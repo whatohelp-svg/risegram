@@ -8,6 +8,7 @@ import os
 import re
 import time
 
+import ledger_connection
 import psycopg
 from psycopg.rows import dict_row
 from aiohttp import ClientSession, ClientTimeout
@@ -50,7 +51,7 @@ async def resolve_target(kind: str, target: str) -> dict:
         raise NFTUsernameAdminError("Тип должен быть user, group или channel.")
     raw = target.strip()
     numeric = re.fullmatch(r"(?:-100)?[1-9][0-9]{0,18}", raw)
-    async with await psycopg.AsyncConnection.connect(
+    async with ledger_connection.connect(
         os.environ["RISEGRAM_LEDGER_DSN"], row_factory=dict_row, connect_timeout=8,
     ) as conn:
         await conn.execute("SET TRANSACTION READ ONLY")

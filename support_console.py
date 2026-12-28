@@ -10,6 +10,7 @@ import re
 import secrets
 import time
 
+import ledger_connection
 import psycopg
 from psycopg.rows import dict_row
 from aiogram import F, Router
@@ -75,7 +76,7 @@ def render(rows):
 
 
 async def sql(query, args=()):
-    async with await psycopg.AsyncConnection.connect(
+    async with ledger_connection.connect(
         recovery.ledger_dsn(), connect_timeout=6, row_factory=dict_row
     ) as conn:
         await conn.execute("SET TRANSACTION READ ONLY")
