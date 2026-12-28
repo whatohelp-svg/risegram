@@ -14,3 +14,6 @@ tests/
 *.sqlite3
 .venv/
 __pycache__/
+
+# Local isolated FlyGram lab (including .env)
+lab16/

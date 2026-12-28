@@ -1,0 +1,21 @@
+{
+    admin off
+    auto_https off
+}
+
+http://127.0.0.1:8080 {
+    header {
+        X-Content-Type-Options nosniff
+        Referrer-Policy no-referrer
+        X-Frame-Options DENY
+    }
+    @edge path /apiws /apiws_premium /apiws_test /apiws_test_premium /owpengram/server-info /owpengram/server-icon
+    handle @edge {
+        reverse_proxy {$EDGE:mtproto:2398}
+    }
+    handle {
+        root * {$WEB_ROOT:/srv}
+        encode gzip
+        file_server
+    }
+}
