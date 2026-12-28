@@ -101,7 +101,13 @@ def checkout(client, root):
     git('fetch','--depth=1','origin',PINS[client])
     git('checkout','--detach',PINS[client])
     if client in ('android-client', 'desktop-client'):
-        git('submodule','update','--init','--recursive','--depth','1')
+        for attempt in range(3):
+            try:
+                git('submodule','update','--init','--recursive','--depth','1','--jobs','4')
+                break
+            except subprocess.CalledProcessError:
+                if attempt == 2:
+                    raise
 
 if __name__ == '__main__':
     ap = argparse.ArgumentParser()

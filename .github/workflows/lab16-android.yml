@@ -1,0 +1,33 @@
+name: FlyGram 16 Lab Android ARM64
+on:
+  push:
+    branches: [codex/flygram-16-lab]
+    paths: ['.github/workflows/lab16-android.yml', 'lab16/lab-public.pem', 'lab16/android.sh']
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Prepare pinned Android client for isolated local server
+        run: python3 lab16/prepare.py android-client client16 --ip 127.0.0.1 --key lab16/lab-public.pem
+      - name: Install SDK and NDK
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0' 'cmake;3.22.1' 'ndk;27.2.12479018'
+      - name: Build and verify APK
+        working-directory: client16
+        run: bash ../lab16/android.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FlyGram-16-Lab-Android-arm64
+          path: client16/artifact/
+          if-no-files-found: error
+          retention-days: 14
