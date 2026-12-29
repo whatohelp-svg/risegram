@@ -42,6 +42,8 @@ services:
       - "127.0.0.1:2398:2398"
     volumes:
       - native:/var/lib/telesrv
+      - ./identity.json:/etc/flygram/identity.json:ro
+      - ./flygram_launcher_art.png:/etc/flygram/icon.png:ro
     environment:
       TELESRV_LISTEN: 0.0.0.0:2398
       # Disable legacy signup IDs and leave @flygram available on a fresh lab database.
@@ -59,7 +61,7 @@ services:
       TELESRV_BLOB_BACKEND: localfs
       TELESRV_BLOB_DIR: /var/lib/telesrv/blobs
       TELESRV_BLOB_STAGING_DIR: /var/lib/telesrv/blob-staging
-      TELESRV_IDENTITY_DIR: /var/lib/telesrv/identity
+      TELESRV_IDENTITY_DIR: /etc/flygram
       TELESRV_LANGPACK_SEED_DIR: /usr/share/telesrv/langpack
       TELESRV_POSTGRES_DSN: postgres://flylab:${LAB_DB_PASSWORD:?run init.py}@postgres:5432/flygram16_test?sslmode=disable
       TELESRV_REDIS_ADDR: redis:6379
@@ -79,8 +81,12 @@ services:
       TELESRV_BRAND_STARS_NAME: FlyStars
   web:
     build:
-      context: .
+      context: ${FLYGRAM_WEB_CONTEXT:-.}
       dockerfile: web.Dockerfile
+    environment:
+      # The private Compose upstream never goes to an outbound HTTP proxy.
+      NO_PROXY: mtproto,localhost,127.0.0.1
+      no_proxy: mtproto,localhost,127.0.0.1
     ports:
       - "127.0.0.1:18086:18086"
     networks: [front]
