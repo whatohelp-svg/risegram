@@ -7,6 +7,7 @@ import re
 import subprocess
 
 ROOT = Path(__file__).resolve().parent
+PROJECT_URL = 'https://github.com/whatohelp-svg/risegram/tree/codex/flygram-16-lab/lab16'
 PINS = json.loads((ROOT / 'sources.json').read_text())
 
 def edit(root, name, changes):
@@ -57,7 +58,7 @@ def native(root, client, host, port, public_key):
         edit(root, f+'OwpengramUpdater.java', [('return ApplicationLoader.isStandaloneBuild() && BuildVars.OWPENGRAM_BUILD > 0;', 'return false;')])
         edit(root, 'gradle.properties', [('APP_PACKAGE=com.owpengram.messenger', 'APP_PACKAGE=app.flygram.lab16')])
         from android_brand import apply
-        apply(root)
+        apply(root, edit, PROJECT_URL)
         edit(root, 'TMessagesProj_AppStandalone/build.gradle', [
             ('versionName APP_VERSION_NAME', 'versionName "16.0-lab"')])
         # The upstream debug variant points at a release keystore absent in a fresh clone.
@@ -68,11 +69,6 @@ def native(root, client, host, port, public_key):
             keyAlias RELEASE_KEY_ALIAS
             keyPassword RELEASE_KEY_PASSWORD
         }''', '        // Use the Android SDK debug keystore.')])
-        for strings in (root/'TMessagesProj/src/main/res').glob('values*/strings.xml'):
-            data = strings.read_text()
-            branded = re.sub(r'(<string name="AppName(?:Beta)?">)[^<]+', r'\g<1>FlyGram', data)
-            if data != branded:
-                strings.write_text(branded)
     else:
         f = 'Telegram/SourceFiles/'
         name = f+'owpengram/owpengram_servers.cpp'

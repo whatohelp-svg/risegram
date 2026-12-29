@@ -6,7 +6,7 @@ from shutil import copyfile
 ASSETS = Path(__file__).resolve().parent
 
 
-def apply(root):
+def apply(root, edit, project_url):
     res = root / 'TMessagesProj/src/main/res'
     for icon in ('background', 'foreground'):
         name = f'flygram_launcher_{icon}.xml'
@@ -21,19 +21,48 @@ def apply(root):
         for legacy in res.glob(f'mipmap-*/{name}.webp'):
             copyfile(artwork, legacy.with_suffix('.png'))
             legacy.unlink()
-    # Only change user-facing values, preserving resource IDs, URLs and attribution.
+    java = 'TMessagesProj/src/main/java/org/telegram/'
+    edit(root, java + 'owpengram/OwpengramServers.java', [
+        ('https://github.com/owpengram/owpengram-server', project_url)])
+    edit(root, java + 'ui/SettingsActivity.java', [
+        ('R.drawable.github_logo, "OwpenGram"', 'R.drawable.github_logo, "FlyGram"'),
+        ('return "OwpenGram " + String.format', 'return "FlyGram " + String.format'),
+        ('versionName += BuildVars.OWPENGRAM_BUILD > 0 ? "_O" + BuildVars.owpengramBuildLabel(BuildVars.OWPENGRAM_BUILD) : "_dev";',
+         '// The Standalone versionName already identifies the lab build.')])
+    edit(root, java + 'ui/ProfileActivity.java', [
+        ('"OwpenGram", R.drawable.github_logo', '"FlyGram", R.drawable.github_logo')])
+    edit(root, java + 'messenger/MessagesController.java', [
+        ('user.first_name = "OwpenGram";', 'user.first_name = "FlyGram";')])
+
+    # Preserve app storage paths, protocol/server IDs, attribution, and URLs.
+    protected = re.compile(r'https?://[^\s<>"\\]+|<[^>]+>')
     def display(m):
-        body = m[2]
-        if any(word in body.lower() for word in ('github.', '://', 'license', 'copyright', 'open source')):
+        tag, body, close = m.groups()
+        if any(word in body.lower() for word in ('license', 'copyright', 'open source')):
             return m[0]
-        return m[1] + body.replace('OwpenGram', 'FlyGram') + m[3]
+        if re.search(r'name="(?:AppName(?:Beta)?|Page1Title)"', tag):
+            return tag + 'FlyGram' + close
+        if 'name="TelegramFeaturesUrl"' in tag and body == 'https://t.me/OwpenGramTips':
+            return tag + project_url + close
+        # Translate only the app references in the local sign-in flow.
+        login = re.search(r'name="(?:SentAppCode\w*|OtherLoginCode|StartMessaging|Page\d+(?:Title|Message))"', tag)
+        def rename(text):
+            text = text.replace('OwpenGram', 'FlyGram')
+            return re.sub(r'\bTelegram\b', 'FlyGram', text) if login else text
+        pieces = []
+        start = 0
+        for match in protected.finditer(body):
+            pieces.extend((rename(body[start:match.start()]), match[0]))
+            start = match.end()
+        return tag + ''.join(pieces) + rename(body[start:]) + close
+
     for strings in res.glob('values*/strings.xml'):
         data = strings.read_text()
         branded = re.sub(r'(<string\s[^>]*>)(.*?)(</string>)', display, data, flags=re.S)
         if strings.parent.name in ('values', 'values-ru'):
-            text = ('Тестовая версия 16.0. Для входа нужен сервер FlyGram Lab.'
+            text = ('Версия 16.0 для тестового сервера FlyGram. Используйте вымышленный номер.'
                     if strings.parent.name == 'values-ru' else
-                    'Test build 16.0. Sign in with a FlyGram Lab server.')
+                    'Version 16.0 for the FlyGram test server. Use a fictional phone number.')
             branded = re.sub(r'(<string name="Page1Message">).*?</string>',
                              lambda m: m[1] + text + '</string>', branded, flags=re.S)
         if data != branded:
