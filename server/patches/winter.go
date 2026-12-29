@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"crypto/rand"
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"github.com/jackc/pgx/v5"
@@ -11,7 +12,13 @@ import (
 	"strings"
 )
 
-const WinterDDL = `CREATE TABLE IF NOT EXISTS flygram_trades(
+// Recompute only derived fields at boot. Do not advance the global schema
+// version past the one understood by the previous MTProto image.
+//
+//go:embed fly_rating.sql
+var FlyRatingScale string
+
+var WinterDDL = FlyRatingScale + AdventDDL + `CREATE TABLE IF NOT EXISTS flygram_trades(
             id uuid PRIMARY KEY, initiator bigint NOT NULL CHECK(initiator>0),
             recipient bigint NOT NULL CHECK(recipient>0 AND initiator<>recipient),
             revision integer NOT NULL DEFAULT 1 CHECK(revision>0),

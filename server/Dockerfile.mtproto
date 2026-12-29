@@ -86,6 +86,7 @@ RUN gofmt -w /src/internal/rpc/risegram_owner_gift_permit.go
 COPY server/patches/gift_value_preferences.go /src/internal/rpc/risegram_gift_value_preferences.go
 RUN gofmt -w /src/internal/rpc/risegram_gift_value_preferences.go
 COPY server/patches/native_actions.go /src/internal/rpc/flygram_actions.go
+COPY server/patches/advent.go /src/internal/store/postgres/flygram_advent.go
 COPY server/patches/winter.go /src/internal/store/postgres/flygram_winter.go
 COPY server/patches/fly_store.go /src/internal/store/postgres/fly_store.go
 COPY server/patches/native_admin.go /src/internal/rpc/flygram_native_admin.go
@@ -95,6 +96,12 @@ RUN python3 /tmp/flygram_native_admin.py && gofmt -w /src/internal/rpc/flygram_n
 COPY server/patches/gift_speed.go /src/internal/store/postgres/fly_gift_speed.go
 COPY server/patches/gift_speed.py /tmp/gift_speed.py
 RUN python3 /tmp/gift_speed.py && gofmt -w internal/store/postgres/fly_gift_speed.go internal/store/postgres/star_gift_purchase.go internal/store/postgres/star_gift_upgrade.go internal/store/postgres/message_send.go internal/store/postgres/stars.go internal/rpc/payments_star_gifts.go internal/rpc/payments_star_gift_unique.go internal/app/stargifts/service.go
+COPY server/patches/fly_preview_cache.go /src/internal/store/postgres/fly_preview_cache.go
+COPY server/patches/neon-egress.patch /tmp/neon-egress.patch
+RUN git apply /tmp/neon-egress.patch
+COPY server/patches/rating500.patch /tmp/rating500.patch
+RUN git apply /tmp/rating500.patch
+COPY server/patches/20261229010000_flygram_rating.up.sql /src/internal/store/postgres/fly_rating.sql
 RUN go mod download
 ENV CGO_ENABLED=0
 

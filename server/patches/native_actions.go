@@ -139,11 +139,14 @@ func (r *Router) flyAction(ctx context.Context, raw string) (*tg.DataJSON, error
 		return nil, internalErr()
 	}
 	defer tx.Rollback(ctx)
-	if !flyActive(ctx, tx, uid) || (!winter && !flyRoleLocked(ctx, tx, uid)) {
+	now, active := flyActiveAt(ctx, tx, uid)
+	if !active || (!winter && !flyRoleLocked(ctx, tx, uid)) {
 		return nil, methodInvalidErr()
 	}
 	var data flyReply
-	if winter {
+	if winter && strings.HasPrefix(c.Action, "winter.advent") {
+		data, e = postgres.FlyAdvent(ctx, tx, uid, strings.TrimPrefix(c.Action, "winter."), c.Target, sessionIDOrZero(ctx), now, os.Getenv("FLYGRAM_ADVENT_RELEASED_AT"))
+	} else if winter {
 		var hash [32]byte
 		if len(c.Auth) == 32 {
 			hash = sha256.Sum256(c.Auth)
@@ -181,9 +184,15 @@ func (r *Router) flyAction(ctx context.Context, raw string) (*tg.DataJSON, error
 }
 
 func flyActive(ctx context.Context, tx pgx.Tx, uid int64) bool {
-	var id int64
-	return tx.QueryRow(ctx, `SELECT id FROM users WHERE id=$1 AND deleted_at IS NULL AND NOT is_bot
- AND NOT EXISTS(SELECT 1 FROM account_restrictions WHERE user_id=$1 AND frozen) FOR UPDATE`, uid).Scan(&id) == nil
+	_, ok := flyActiveAt(ctx, tx, uid)
+	return ok
+}
+
+func flyActiveAt(ctx context.Context, tx pgx.Tx, uid int64) (time.Time, bool) {
+	var now time.Time
+	err := tx.QueryRow(ctx, `SELECT statement_timestamp() FROM users WHERE id=$1 AND deleted_at IS NULL AND NOT is_bot
+ AND NOT EXISTS(SELECT 1 FROM account_restrictions WHERE user_id=$1 AND frozen) FOR UPDATE`, uid).Scan(&now)
+	return now, err == nil
 }
 func verifiedDrop(ctx context.Context, tx pgx.Tx, spec string, due bool) (flyAdminPreviewDraft, flyAdminDropPreview, error) {
 	d, ok := parseFlyAdminDropPreview(flyAdminPreviewPrefix + spec)

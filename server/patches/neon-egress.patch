@@ -1,0 +1,260 @@
+--- a/internal/store/postgres/channel_read.go
++++ b/internal/store/postgres/channel_read.go
+@@ -185,8 +185,9 @@
+ 		args = append(args, member.AvailableMinID)
+ 		where += fmt.Sprintf(" AND id > $%d", len(args))
+ 	}
++	columns, lean := flyUpdateColumns(channel, req.UpdatesOnly)
+ 	rows, err := tx.Query(ctx, `
+-SELECT `+channelMessageColumns+`
++SELECT `+columns+`
+ FROM channel_messages
+ WHERE `+where+`
+ ORDER BY id DESC`, args...)
+@@ -195,7 +196,7 @@
+ 	}
+ 	messages := make([]domain.ChannelMessage, 0, len(id32))
+ 	for rows.Next() {
+-		msg, err := scanChannelMessage(rows)
++		msg, err := scanFlyUpdate(rows, lean)
+ 		if err != nil {
+ 			rows.Close()
+ 			return domain.ReadChannelMessageContentsResult{}, err
+@@ -219,11 +220,13 @@
+ 	if err != nil {
+ 		return domain.ReadChannelMessageContentsResult{}, err
+ 	}
+-	if len(cleared) > 0 {
++	if len(cleared) > 0 && !lean {
+ 		if err := s.populateChannelMessageReplies(ctx, tx, req.UserID, channel, messages); err != nil {
+ 			return domain.ReadChannelMessageContentsResult{}, err
+ 		}
+-		if err := s.populateChannelMessagesReactions(ctx, tx, req.UserID, []domain.Channel{channel}, messages); err != nil {
++	}
++	if len(cleared) > 0 {
++		if err := s.populateChannelMessagesReactionsWhere(ctx, tx, req.UserID, []domain.Channel{channel}, messages, nil, lean); err != nil {
+ 			return domain.ReadChannelMessageContentsResult{}, err
+ 		}
+ 	}
+--- a/internal/store/postgres/star_gift_collectibles_integration_test.go
++++ b/internal/store/postgres/star_gift_collectibles_integration_test.go
+@@ -81,6 +81,13 @@
+ 		fullProjection.Patterns[0].Animation == nil || len(fullProjection.Patterns[0].Animation.JSON) != 0 {
+ 		t.Fatalf("complete collectible projection = found:%v err:%v value:%+v", found, err, fullProjection)
+ 	}
++	original := fullProjection.Models[0].Document.ID
++	fullProjection.Models[0].Document.ID = -1
++	again, hit, err := gifts.ActiveCollectibleProjection(ctx, entry.Gift.ID, 0)
++	if err != nil || !hit || again.Models[0].Document.ID != original {
++		t.Fatalf("shared preview document or reload error: %v", err)
++	}
++	fullProjection.Models[0].Document.ID = original
+ 	sampleProjection, found, err := gifts.ActiveCollectibleProjection(ctx, entry.Gift.ID, 1)
+ 	if err != nil || !found || len(sampleProjection.Models) != 1 || len(sampleProjection.Patterns) != 1 || len(sampleProjection.Backdrops) != 1 ||
+ 		sampleProjection.Models[0].Crafted || sampleProjection.Models[0].RarityKind != domain.StarGiftRarityPermille ||
+--- a/internal/store/postgres/channel_read_integration_test.go
++++ b/internal/store/postgres/channel_read_integration_test.go
+@@ -1115,6 +1115,12 @@
+ 	}); err != nil {
+ 		t.Fatalf("set channel reaction: %v", err)
+ 	}
++	lean, err := channels.GetChannelMessageReactions(ctx, domain.ChannelMessageReactionsRequest{
++		UserID: owner.ID, ChannelID: channelID, IDs: []int{sent.Message.ID}, UpdatesOnly: true,
++	})
++	if err != nil || lean.Message.ID != sent.Message.ID || len(lean.Reactions.Results) != 1 || lean.Reactions.Results[0].Count != 1 {
++		t.Fatalf("lean reaction update: %+v, %v", lean, err)
++	}
+ 	dialogs, err := channels.GetChannelDialogs(ctx, owner.ID, []int64{channelID})
+ 	if err != nil {
+ 		t.Fatalf("get owner dialogs: %v", err)
+@@ -1134,9 +1140,10 @@
+ 	}
+ 
+ 	read, err := channels.ReadChannelMessageContents(ctx, domain.ReadChannelMessageContentsRequest{
+-		UserID:    owner.ID,
+-		ChannelID: channelID,
+-		IDs:       []int{sent.Message.ID},
++		UpdatesOnly: true,
++		UserID:      owner.ID,
++		ChannelID:   channelID,
++		IDs:         []int{sent.Message.ID},
+ 	})
+ 	if err != nil {
+ 		t.Fatalf("read channel message contents: %v", err)
+--- a/internal/store/postgres/channel_reaction_messages.go
++++ b/internal/store/postgres/channel_reaction_messages.go
+@@ -891,8 +891,9 @@
+ 		args = append(args, string(domain.PeerTypeUser), req.UserID)
+ 		where += fmt.Sprintf(" AND saved_peer_type = $%d AND saved_peer_id = $%d", len(args)-1, len(args))
+ 	}
++	columns, lean := flyUpdateColumns(channel, req.UpdatesOnly)
+ 	rows, err := s.db.Query(ctx, `
+-SELECT `+channelMessageColumns+`
++SELECT `+columns+`
+ FROM channel_messages
+ WHERE `+where+`
+ ORDER BY id DESC`, args...)
+@@ -902,7 +903,7 @@
+ 	defer rows.Close()
+ 	messages := make([]domain.ChannelMessage, 0, len(req.IDs))
+ 	for rows.Next() {
+-		msg, err := scanChannelMessage(rows)
++		msg, err := scanFlyUpdate(rows, lean)
+ 		if err != nil {
+ 			return domain.ChannelMessageReactionsResult{}, err
+ 		}
+@@ -911,7 +912,7 @@
+ 	if err := rows.Err(); err != nil {
+ 		return domain.ChannelMessageReactionsResult{}, err
+ 	}
+-	if err := s.populateChannelMessagesReactions(ctx, s.db, req.UserID, []domain.Channel{channel}, messages); err != nil {
++	if err := s.populateChannelMessagesReactionsWhere(ctx, s.db, req.UserID, []domain.Channel{channel}, messages, nil, lean); err != nil {
+ 		return domain.ChannelMessageReactionsResult{}, err
+ 	}
+ 	res := domain.ChannelMessageReactionsResult{Channel: channel, Messages: messages}
+@@ -1059,3 +1060,23 @@
+ 		Channel: channel, Message: message, Reactions: reactions,
+ 	}, len(reactions) > 0, nil
+ }
++
++// Updates never render bodies or attachments. Keep full projection for topics
++// and monoforums so that reply and saved-peer semantics stay unchanged.
++func flyUpdateColumns(channel domain.Channel, updatesOnly bool) (string, bool) {
++	if updatesOnly && !channel.Forum && !channel.Monoforum {
++		return "channel_id, id, saved_peer_type, saved_peer_id", true
++	}
++	return channelMessageColumns, false
++}
++
++func scanFlyUpdate(row rowScanner, lean bool) (domain.ChannelMessage, error) {
++	if !lean {
++		return scanChannelMessage(row)
++	}
++	var msg domain.ChannelMessage
++	var peerType string
++	err := row.Scan(&msg.ChannelID, &msg.ID, &peerType, &msg.SavedPeer.ID)
++	msg.SavedPeer.Type = domain.PeerType(peerType)
++	return msg, err
++}
+--- a/internal/store/postgres/star_gift_collectibles.go
++++ b/internal/store/postgres/star_gift_collectibles.go
+@@ -194,7 +194,7 @@
+ 	if err != nil || !ok {
+ 		return domain.StarGiftCollectibleRevision{}, ok, err
+ 	}
+-	revision, err := collectibleRevisionProjectionByID(ctx, s.db, revisionID, samplePerKind)
++	revision, err := s.collectibleRevisionProjectionByID(ctx, s.db, revisionID, samplePerKind)
+ 	if err != nil {
+ 		return domain.StarGiftCollectibleRevision{}, false, err
+ 	}
+@@ -247,11 +247,12 @@
+ 	return readCollectibleRevisionByID(ctx, db, revisionID, collectibleRevisionReadOptions{includeAnimationJSON: true})
+ }
+ 
+-func collectibleRevisionProjectionByID(ctx context.Context, db sqlcgen.DBTX, revisionID int64, samplePerKind int) (domain.StarGiftCollectibleRevision, error) {
+-	return readCollectibleRevisionByID(ctx, db, revisionID, collectibleRevisionReadOptions{samplePerKind: samplePerKind})
++func (s *StarGiftStore) collectibleRevisionProjectionByID(ctx context.Context, db sqlcgen.DBTX, revisionID int64, samplePerKind int) (domain.StarGiftCollectibleRevision, error) {
++	return readCollectibleRevisionByID(ctx, db, revisionID, collectibleRevisionReadOptions{samplePerKind: samplePerKind, cache: &s.previews})
+ }
+ 
+ type collectibleRevisionReadOptions struct {
++	cache                *flyPreviewCache
+ 	includeAnimationJSON bool
+ 	samplePerKind        int
+ }
+@@ -274,6 +275,11 @@
+ 	if publishedAt.Valid {
+ 		revision.PublishedAt = publishedAt.Time
+ 	}
++	// Always refresh the active revision, price, status and issued count.
++	cacheable := options.cache != nil && revision.Published && options.samplePerKind == 0 && !options.includeAnimationJSON
++	if cacheable && options.cache.load(&revision) {
++		return revision, nil
++	}
+ 	var err error
+ 	if revision.Models, err = listAnimatedCollectibleAttributes(ctx, db, revisionID, domain.StarGiftCollectibleModel, options); err != nil {
+ 		return domain.StarGiftCollectibleRevision{}, err
+@@ -284,6 +290,9 @@
+ 	if revision.Backdrops, err = listCollectibleBackdrops(ctx, db, revisionID, options); err != nil {
+ 		return domain.StarGiftCollectibleRevision{}, err
+ 	}
++	if cacheable {
++		options.cache.save(revision)
++	}
+ 	return revision, nil
+ }
+ 
+--- a/internal/store/postgres/star_gift.go
++++ b/internal/store/postgres/star_gift.go
+@@ -14,7 +14,8 @@
+ 
+ // StarGiftStore implements store.StarGiftStore with PostgreSQL (Star gift instances received by a peer).
+ type StarGiftStore struct {
+-	db sqlcgen.DBTX
++	previews flyPreviewCache
++	db       sqlcgen.DBTX
+ }
+ 
+ // NewStarGiftStore creates a StarGiftStore on top of a pgx pool (or transaction).
+--- a/internal/rpc/channels_read_reactions.go
++++ b/internal/rpc/channels_read_reactions.go
+@@ -23,9 +23,10 @@
+ 		return false, err
+ 	}
+ 	read, err := r.deps.Channels.ReadMessageContents(ctx, userID, domain.ReadChannelMessageContentsRequest{
+-		UserID:    userID,
+-		ChannelID: channelID,
+-		IDs:       req.ID,
++		UpdatesOnly: true,
++		UserID:      userID,
++		ChannelID:   channelID,
++		IDs:         req.ID,
+ 	})
+ 	if err != nil {
+ 		if errors.Is(err, domain.ErrMessageIDInvalid) {
+--- a/internal/rpc/messages_reactions_lists.go
++++ b/internal/rpc/messages_reactions_lists.go
+@@ -106,9 +106,10 @@
+ 	}
+ 	if peer.Type == domain.PeerTypeChannel && r.deps.Channels != nil {
+ 		res, err := r.deps.Channels.GetMessageReactions(ctx, userID, domain.ChannelMessageReactionsRequest{
+-			UserID:    userID,
+-			ChannelID: peer.ID,
+-			IDs:       append([]int(nil), req.ID...),
++			UpdatesOnly: true,
++			UserID:      userID,
++			ChannelID:   peer.ID,
++			IDs:         append([]int(nil), req.ID...),
+ 		})
+ 		if err != nil {
+ 			return nil, channelInvalidErr(err)
+--- a/internal/domain/channel.go
++++ b/internal/domain/channel.go
+@@ -941,9 +941,10 @@
+ 
+ // ChannelMessageReactionsRequest fetches reaction summaries for exact message ids.
+ type ChannelMessageReactionsRequest struct {
+-	UserID    int64
+-	ChannelID int64
+-	IDs       []int
++	UpdatesOnly bool // Only reaction updates, no full message projection.
++	UserID      int64
++	ChannelID   int64
++	IDs         []int
+ }
+ 
+ // ChannelMessageReactionsListRequest pages per-peer reactions for one message.
+@@ -1824,9 +1825,10 @@
+ 
+ // ReadChannelMessageContentsRequest marks channel/supergroup content-read hints for one viewer.
+ type ReadChannelMessageContentsRequest struct {
+-	UserID    int64
+-	ChannelID int64
+-	IDs       []int
++	UpdatesOnly bool // Only IDs and reaction updates are consumed by the RPC.
++	UserID      int64
++	ChannelID   int64
++	IDs         []int
+ }
+ 
+ // ReadChannelMessageContentsResult contains visible messages whose content-read hint can be synced.
