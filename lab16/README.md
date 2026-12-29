@@ -60,6 +60,37 @@ adb reverse tcp:2398 tcp:2398
 
 В списке серверов выбирайте **FlyGram**. Предусмотрены собственный идентификатор `app.flygram.lab16`, заданный при сборке адрес, DC и публичный ключ. Автообновление из OwpenGram отключено. Встроенный выбор других серверов сохранён. Перед подключением к другому серверу проверяйте его ключ независимо.
 
+## Windows 10 и 11 x64
+
+Откройте [проверенную сборку Windows](https://github.com/whatohelp-svg/risegram/actions/runs/52487521766) и скачайте архив `FlyGram-16-Windows-x64`. Распакуйте его и запустите `FlyGram.exe`. Это переносимая тестовая версия без цифровой подписи. Среда .NET встроена. Нужен [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
+
+Приложение открывает локальный FlyGram Web в отдельном окне с профилем в `%LOCALAPPDATA%\FlyGram\Lab16\Profile`. Сервер запускается отдельно. В Windows удобно использовать Docker Desktop с интеграцией WSL 2. Запустите `./verify.sh` из папки `lab16` в WSL, затем нажмите «Подключиться». Клиент проверяет имя FlyGram, DC 2 и заголовок страницы на `127.0.0.1:18086`. Это проверка конфигурации. Запускайте стенд только на доверенном компьютере.
+
+Для пересборки нужны .NET SDK 8, Python 3 и ImageMagick 7. Из каталога `lab16` в PowerShell выполните
+
+```powershell
+cd windows
+python make_icon.py
+dotnet publish FlyGram.csproj -c Release -r win-x64 -o release
+```
+
+Скрипт `windows/smoke.py` запускайте только в одноразовой среде Windows без пользовательского профиля FlyGram и со свободным портом 18086. Он трижды открывает приложение и проверяет поведение без сервера, с чужим именем и с имитацией локального FlyGram.
+
+### Сборка клиента на Qt под Windows
+
+Это отдельная цель для разработчиков. Нужны Visual Studio с MSVC 14.44, Windows SDK, Git, Python, OpenSSL и ImageMagick. В PowerShell из каталога `lab16` с публичным ключом своего стенда выполните
+
+```powershell
+$env:PYTHONUTF8 = "1"
+python prepare.py desktop-client out/desktop-win --ip 127.0.0.1 --key out/server.pub.pem
+python prepare_windows.py out/desktop-win
+$env:OWPENGRAM_BUILD = "0"
+cd out/desktop-win
+.\scripts\build-windows.ps1 -NoMonitor -Configuration Release
+```
+
+Скрипт подготовки задаёт значок и свойства файла FlyGram. Ожидаемый результат сборки Qt находится в `out\Release\FlyGramLab16.exe` внутри каталога клиента. Сборка Qt для Windows пока не подтверждена.
+
 ## FAQ
 
 **Можно войти в действующий аккаунт FlyGram 15?** В тестовом окружении отдельная база. Используйте вымышленный номер и локальный тестовый код.
