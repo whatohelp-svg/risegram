@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>FlyGram</title>
+<style>
+* { box-sizing: border-box }
+body { margin: 0; font: 16px/1.5 "Segoe UI",sans-serif; color: #f2f6fb; background: #101923; }
+main { min-height: 100vh; display: grid; place-items: center; padding: 36px; background: radial-gradient(ellipse 52% 70% at 50% 15%, #1b3654, transparent); }
+article { width: min(100%,410px); text-align: center }
+img { width: 105px; height: 105px }
+h1 { margin: 13px 0 6px; font-size: 35px; font-weight: 650; letter-spacing: -1px }
+p { margin: 0 auto; color: #b8cadd; max-width: 340px }
+section { margin: 30px 0 18px; background: #1b2b3c; border: 1px solid #263b51; border-radius: 16px; padding: 17px 20px; text-align: left }
+#state { display: flex; align-items: center; gap: 10px; font-weight: 600 }
+#state::before { content: ""; border-radius:50%; width:9px; height:9px; background:#ffc469 }
+#state[data-busy=true]::before { background:#5cb8ff }
+code { color:#95abc2; display:block; margin:4px 0 0 19px; font:14px Consolas, monospace }
+button { width:100%; background:#2685ed; border:0; border-radius:13px; color:white; cursor:pointer; padding:14px; font:600 16px "Segoe UI", sans-serif }
+button:hover { background:#3595fc }
+button:disabled { opacity:.65; cursor:wait }
+details { text-align:left; font-size:14px; color:#b8cadd; margin-top:19px; }
+summary { cursor:pointer; color:#70baff; text-align:center }
+li { margin:6px 0 }
+footer { color:#859cb4; font-size:13px; margin-top:27px }
+</style>
+<main><article>
+<img src="data:image/png;base64,LOGO_DATA" alt="">
+<h1>FlyGram</h1>
+<p>Для входа запусти тестовый сервер на этом компьютере. Используй вымышленный номер.</p>
+<section><div id="state" role="status" aria-live="polite">Проверяем подключение…</div><code>127.0.0.1:18086</code></section>
+<button id="retry" disabled>Подключиться</button>
+<details><summary>Как запустить сервер?</summary><ol>
+<li>Запусти Docker Desktop с поддержкой WSL 2.</li>
+<li>В терминале WSL перейди в папку lab16 из ветки FlyGram 16 и выполни <b>./verify.sh</b>.</li>
+<li>Дождись завершения проверки и нажми «Подключиться». Код входа LAB_CODE хранится в локальном файле .env.</li>
+</ol></details>
+<footer>FlyGram 16.0 · Windows x64 · Тестовая версия</footer>
+</article></main>
+<script>
+const statusLine = document.getElementById('state'), retry = document.getElementById('retry');
+retry.onclick = () => window.chrome.webview.postMessage('retry');
+window.chrome.webview.addEventListener('message', ({data}) => {
+  statusLine.textContent = data.text;
+  statusLine.dataset.busy = retry.disabled = data.busy;
+});
+</script>
+</html>

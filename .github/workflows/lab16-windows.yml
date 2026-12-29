@@ -1,0 +1,58 @@
+name: FlyGram 16 Windows x64
+on:
+  push:
+    branches: [codex/flygram-16-lab]
+    paths: ['.github/workflows/lab16-windows.yml', 'lab16/windows/**', 'lab16/flygram_launcher_art.png']
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 18
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: lab16/windows
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Publish portable FlyGram.exe
+        run: |
+          if (!(Get-Command magick -ErrorAction SilentlyContinue)) {
+            choco install imagemagick -y --no-progress
+            if ($LASTEXITCODE) { throw 'ImageMagick installation failed' }
+            $env:Path = [Environment]::GetEnvironmentVariable("Path","Machine") + ";" + $env:Path
+          }
+          python make_icon.py
+          if ($LASTEXITCODE) { throw 'Icon generation failed' }
+          dotnet publish FlyGram.csproj -c Release -r win-x64 -o release
+          if ($LASTEXITCODE) { throw 'Publish failed' }
+          $exe = Get-Item release/FlyGram.exe
+          if ($exe.VersionInfo.ProductName -ne 'FlyGram Desktop Lab') { throw 'Unexpected product' }
+          Copy-Item README-RU.txt release
+          (Get-FileHash $exe.FullName).Hash.ToLower() + '  FlyGram.exe' | Set-Content release/SHA256SUMS -Encoding ascii
+          Get-ChildItem release
+      - name: Check WebView2 runtime
+        run: |
+          if (!(Test-Path "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe")) {
+            Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile runtime.exe
+            $sig = Get-AuthenticodeSignature ./runtime.exe
+            if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation,') { throw 'WebView2 installer signature invalid' }
+            Start-Process .\runtime.exe -ArgumentList '/silent','/install' -Wait
+          }
+      - name: Launch offline and check connection to a disposable local site
+        run: |
+          $env:PYTHONUTF8 = '1'
+          python smoke.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FlyGram-16-Windows-x64
+          path: |
+            lab16/windows/release/*
+            !lab16/windows/release/*.pdb
+          if-no-files-found: error
+          retention-days: 14
