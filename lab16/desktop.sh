@@ -50,13 +50,10 @@ sed -i 's/"=1.0.229"/"=1.0.230"/' "$HOME/wallet-engine/Cargo.toml"
 )
 touch "$prefix/.rust-ready"
 fi
-for file in lib/xdg/org.owpengram.desktop.*; do
-    sed 's/org\.owpengram\.desktop/app.flygram.lab16/g;s/OwpenGram/FlyGramLab16/g' "$file" > "lib/xdg/app.flygram.lab16.${file#lib/xdg/org.owpengram.desktop.}"
-done
-sed -i -e '/^set(branding_/s/OwpenGram/FlyGram/g' \
-    -e 's/"OwpengramDesktop"/"FlyGramLab16"/g' \
-    -e 's/org.owpengram.desktop/app.flygram.lab16/g' \
-    -e 's/set(output_name "OwpenGram")/set(output_name "FlyGramLab16")/' Telegram/CMakeLists.txt
+# Local builds and CI both use the metadata prepared alongside the source tree.
+grep -Fx 'Name=FlyGram' lib/xdg/app.flygram.lab16.desktop
+grep -Fx 'TryExec=FlyGramLab16' lib/xdg/app.flygram.lab16.desktop
+grep -F 'set(output_name "FlyGramLab16")' Telegram/CMakeLists.txt
 # Cap compile parallelism for the hosted runner and use lower optimisation for lab builds.
 sed -i 's/-j"$(nproc)"/-j3/g; /-DDESKTOP_APP_USE_PACKAGED=ON/a\        "-DCMAKE_CXX_FLAGS_RELEASE=-O1 -DNDEBUG"' scripts/lib/build-linux-steps.sh
 bash scripts/build-linux.sh --release --no-monitor

@@ -2,3 +2,6 @@
 !sources.json
 !prepare.py
 !Caddyfile
+!brand_assets.py
+!flygram_launcher_art.png
+!flygram_launcher_foreground.xml

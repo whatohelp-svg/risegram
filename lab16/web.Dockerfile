@@ -1,7 +1,7 @@
 FROM node:24-bookworm-slim AS build
-RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates python3 && npm install -g pnpm@11.16.0
+RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates python3 imagemagick && npm install -g pnpm@11.16.0
 WORKDIR /build
-COPY prepare.py sources.json ./
+COPY prepare.py sources.json brand_assets.py flygram_launcher_art.png flygram_launcher_foreground.xml ./
 RUN python3 prepare.py web-client /build/client
 WORKDIR /build/client
 RUN pnpm install --ignore-scripts --frozen-lockfile

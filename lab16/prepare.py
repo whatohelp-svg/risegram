@@ -22,9 +22,11 @@ def edit(root, name, changes):
 def web(root):
     if '"layer":233}' not in (root / 'src/lib/mtproto/schema.ts').read_text():
         raise ValueError('Unsupported Web layer')
+    from brand_assets import web_assets
+    web_assets(root, edit, PROJECT_URL)
     for name in ['vite.config.ts', 'src/lib/serviceWorker/push.ts',
                  'src/lib/appManagers/apiUpdatesManager.ts', 'src/lang.ts',
-                 'src/config/app.ts', 'public/site.webmanifest', 'public/site_apple.webmanifest',
+                 'src/config/app.ts',
                  'src/tests/owpengramVersionText.test.ts']:
         edit(root, name, [('OwpenGram Web', 'FlyGram Web')])
     edit(root, 'src/lib/owpengram/identity.ts', [("DEFAULT_PRODUCT_NAME = 'OwpenGram'", "DEFAULT_PRODUCT_NAME = 'FlyGram'")])
@@ -70,6 +72,8 @@ def native(root, client, host, port, public_key):
             keyPassword RELEASE_KEY_PASSWORD
         }''', '        // Use the Android SDK debug keystore.')])
     else:
+        from brand_assets import desktop_assets
+        desktop_assets(root, edit, PROJECT_URL)
         f = 'Telegram/SourceFiles/'
         name = f+'owpengram/owpengram_servers.cpp'
         data = (root/name).read_text()

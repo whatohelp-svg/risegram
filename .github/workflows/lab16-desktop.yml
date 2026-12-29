@@ -2,7 +2,7 @@ name: FlyGram 16 Lab Desktop Linux
 on:
   push:
     branches: [codex/flygram-16-lab]
-    paths: ['.github/workflows/lab16-desktop.yml', 'lab16/lab-public.pem', 'lab16/desktop.sh']
+    paths: ['.github/workflows/lab16-desktop.yml', 'lab16/lab-public.pem', 'lab16/desktop.sh', 'lab16/brand_assets.py', 'lab16/prepare.py', 'lab16/sources.json', 'lab16/flygram_launcher_*']
 permissions:
   contents: read
 jobs:
@@ -13,6 +13,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Install icon tools when missing
+        run: |
+          if ! command -v magick && ! command -v convert; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends imagemagick
+          fi
       - name: Prepare pinned Desktop client
         run: python3 lab16/prepare.py desktop-client desktop16 --ip 127.0.0.1 --key lab16/lab-public.pem
       - uses: actions/cache/restore@v4
