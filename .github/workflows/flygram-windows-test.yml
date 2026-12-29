@@ -1,0 +1,51 @@
+name: FlyGram 15 Windows x64
+on:
+  push:
+    branches: [codex/flygram-15-advent]
+    paths: ['desktop15/**', '.github/workflows/flygram-windows-test.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  desktop:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: desktop15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: desktop15/go.mod
+          cache-dependency-path: desktop15/go.sum
+      - name: Build and test
+        shell: bash
+        run: |
+          sh build.sh
+          sha256sum *.exe
+      - name: Check window and WebView2 startup
+        shell: pwsh
+        run: |
+          $p = Start-Process .\FlyGram-15-Windows-x64.exe -PassThru
+          try {
+            Start-Sleep -Seconds 12
+            $p.Refresh()
+            if ($p.HasExited -or !$p.Responding -or $p.MainWindowTitle -ne 'FlyGram 15.0') {
+              throw 'FlyGram window did not open'
+            }
+            $child = Get-CimInstance Win32_Process -Filter "ParentProcessId = $($p.Id) AND Name = 'msedgewebview2.exe'"
+            if (!$child) { throw 'WebView2 process missing' }
+            if (!$p.CloseMainWindow() -or !$p.WaitForExit(7000) -or $p.ExitCode -ne 0) {
+              throw 'Window failed to close'
+            }
+          } finally {
+            if (!$p.HasExited) { $p.Kill() }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FlyGram-15-Windows-x64
+          path: |
+            desktop15/*.exe
+            desktop15/README.md
+            desktop15/THIRD-PARTY.txt
