@@ -31,10 +31,4 @@ patch('cmd/telesrv/main.go', 'rpc.InitFlyGramNativeAdmin(pool)',
 patch('internal/rpc/help_app_update.go', 'Text:     resolved.Text,', 'Text:     flyUpdateText(resolved.Text),')
 
 patch("cmd/telesrv/main.go", "rpc.InitFly145(ctx, pool, cfg.WalletInternalTransfers)", """rpc.InitFly145(ctx, pool, cfg.WalletInternalTransfers)
-    if pool != nil && pool.Config().ConnConfig.Database == "flygram_fresh" {
-        if err := rpc.SeedSantaBear(ctx, pool, blobBackend, cfg.DC); err != nil {
-            logger.Warn("Santa Bear catalog import failed", zap.Error(err))
-        } else {
-            giftsService.InvalidateStarGiftCatalog()
-        }
-    }""")
+    go rpc.RunSantaBear(ctx, pool, blobBackend, cfg.DC, giftsService, logger)""")

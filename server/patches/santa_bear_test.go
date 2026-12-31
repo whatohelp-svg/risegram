@@ -3,9 +3,11 @@ package rpc
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"telesrv/internal/app/files"
@@ -46,9 +48,19 @@ func TestSantaBearCatalog(t *testing.T) {
 		t.Fatal("accepted wrong animation")
 	}
 	guard := files.NewGuardedBlobBackend(local, files.NewLocalDiskSpaceGuard(t.TempDir(), 1<<30))
+	if santaBearRelease.Format(time.RFC3339) != "2026-12-31T14:00:00Z" {
+		t.Fatal("unexpected release date")
+	}
+	if e = seedSantaBear(ctx, pool, guard, 2, time.Now().Add(time.Hour)); !errors.Is(e, errBearEarly) {
+		t.Fatal("early release", e)
+	}
+	var nBefore int
+	if e = pool.QueryRow(ctx, "SELECT count(*) FROM star_gift_catalog_revisions WHERE command_id=$1", santaBearCommand).Scan(&nBefore); e != nil || nBefore != 0 {
+		t.Fatal("offer appeared before release", nBefore, e)
+	}
 	done := make(chan error, 2)
 	for i := 0; i < 2; i++ {
-		go func() { done <- SeedSantaBear(ctx, pool, guard, 2) }()
+		go func() { done <- seedSantaBear(ctx, pool, guard, 2, time.Now().Add(-time.Minute)) }()
 	}
 	for i := 0; i < 2; i++ {
 		if e = <-done; e != nil {
