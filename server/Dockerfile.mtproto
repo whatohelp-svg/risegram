@@ -89,6 +89,7 @@ COPY server/patches/native_actions.go /src/internal/rpc/flygram_actions.go
 COPY server/patches/advent.go /src/internal/store/postgres/flygram_advent.go
 COPY server/patches/winter.go /src/internal/store/postgres/flygram_winter.go
 COPY server/patches/fly_store.go /src/internal/store/postgres/fly_store.go
+COPY server/patches/santa_bear.go /src/internal/rpc/santa_bear.go
 COPY server/patches/native_admin.go /src/internal/rpc/flygram_native_admin.go
 COPY server/patches/native_admin.py /tmp/flygram_native_admin.py
 COPY server/patches/native_drop_preview.go /src/internal/rpc/flygram_native_drop_preview.go
