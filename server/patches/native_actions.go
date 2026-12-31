@@ -105,11 +105,14 @@ type flyReply = map[string]any
 var flyDenied = errors.New("action unavailable")
 
 func (r *Router) flyAction(ctx context.Context, raw string) (*tg.DataJSON, error) {
-	if len(raw) > 2048 || flyAdmin.pool == nil {
+	if len(raw) > 710000 || flyAdmin.pool == nil {
+		return nil, methodInvalidErr()
+	}
+	if len(raw) > 2048 && !strings.HasPrefix(raw, `{"action":"studio.drop",`) {
 		return nil, methodInvalidErr()
 	}
 	var c flyCommand
-	if json.Unmarshal([]byte(raw), &c) != nil {
+	if json.Unmarshal([]byte(raw), &c) != nil || len(raw) > 2048 && c.Action != "studio.drop" {
 		return nil, inputRequestInvalidErr()
 	}
 	defer clear(c.Auth)
@@ -154,6 +157,8 @@ func (r *Router) flyAction(ctx context.Context, raw string) (*tg.DataJSON, error
 		data, e = postgres.FlyWinter(ctx, tx, uid, strings.TrimPrefix(c.Action, "winter."), c.Target, c.Version, key, sessionIDOrZero(ctx), hash, flyPayments)
 	} else {
 		switch c.Action {
+		case "studio.info", "studio.stars", "studio.drop":
+			data, e = studioAction(ctx, tx, uid, c, now)
 		case "summary", "team", "lookup", "grant", "revoke", "access_log":
 			data, e = flyTeamAction(ctx, tx, uid, c)
 
@@ -179,6 +184,9 @@ func (r *Router) flyAction(ctx context.Context, raw string) (*tg.DataJSON, error
 	b, e := json.Marshal(data)
 	if e != nil || len(b) > 65536 || tx.Commit(ctx) != nil {
 		return nil, internalErr()
+	}
+	if c.Action == "studio.drop" && studioCatalog != nil {
+		studioCatalog.InvalidateStarGiftCatalog()
 	}
 	return &tg.DataJSON{Data: string(b)}, nil
 }

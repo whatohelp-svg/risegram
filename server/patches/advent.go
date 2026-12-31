@@ -199,3 +199,12 @@ func adventAt(ctx context.Context, tx pgx.Tx, uid int64, op, target string, sess
 	out["days"] = entries
 	return out, rows.Err()
 }
+
+// This is only callable from an authorized, journaled self-credit transaction.
+func FlyStudioCredit(ctx context.Context, tx pgx.Tx, actor, amount int64, now time.Time) error {
+	if actor <= 0 || amount < 1 || amount > 1000000 {
+		return errFlyInvalid
+	}
+	prize := domain.StarGiftAmount{Currency: domain.StarGiftCurrencyStars, Amount: amount}
+	return NewStarGiftLifecycleStore(tx, nil, 0).creditLifecycleAmount(ctx, tx, actor, prize, domain.StarsReasonAdjust, domain.Peer{}, int(now.Unix()), "FlyGram Admin")
+}

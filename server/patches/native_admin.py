@@ -27,5 +27,5 @@ patch('internal/rpc/bots_longtail.go', handler, handler + '''
         return r.flyAction(ctx, req.Params.Data)
     }''')
 patch('cmd/telesrv/main.go', 'rpc.InitFlyGramNativeAdmin(pool)',
-      'rpc.InitFlyGramNativeAdmin(pool)\n\trpc.InitFly145(ctx, pool, cfg.WalletInternalTransfers)')
+      'rpc.InitFlyGramNativeAdmin(pool)\n\trpc.InitFly145(ctx, pool, cfg.WalletInternalTransfers)\n\trpc.InitFlyStudio(giftsService, blobBackend, cfg.DC)')
 patch('internal/rpc/help_app_update.go', 'Text:     resolved.Text,', 'Text:     flyUpdateText(resolved.Text),')
